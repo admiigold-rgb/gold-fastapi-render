@@ -284,6 +284,7 @@ class StaffPayload(BaseModel):
     can_view_360_search: bool = False
     can_view_bank_passbook: bool = False
     can_access_mis: bool = False
+    can_manage_bullion: bool = False
 
 class CompanyBankPayload(BaseModel):
     bank_name: str
@@ -689,7 +690,8 @@ def staff_unified_login(data: LoginRequest):
                 "can_view_loan_reminders": bool(user.get("can_view_loan_reminders", False)),
                 "can_view_360_search": bool(user.get("can_view_360_search", False)),
                 "can_view_bank_passbook": bool(user.get("can_view_bank_passbook", False)),
-                "can_access_mis": bool(user.get("can_access_mis", False))
+                "can_access_mis": bool(user.get("can_access_mis", False)),
+                "can_manage_bullion": bool(user.get("can_manage_bullion", False))
             }
         }
         return {"status": "success", "message": "உள்நுழைவு முடிந்தது!", "user": user_profile}
@@ -3247,6 +3249,7 @@ def update_staff(staff_id: int, data: dict):
             "can_view_360_search": bool(data.get("can_view_360_search", False)),
             "can_view_bank_passbook": bool(data.get("can_view_bank_passbook", False)),
             "can_access_mis": bool(data.get("can_access_mis", False)),
+            "can_manage_bullion": bool(data.get("can_manage_bullion", False)),
         }
         if data.get("password"):
             update_dict["password"] = data.get("password")

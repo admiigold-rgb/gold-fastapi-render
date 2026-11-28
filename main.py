@@ -788,9 +788,10 @@ def get_customer_active_loans(customer_id: int):
             .execute()
         
         loans = res.data or []
+        valid_active_loans = []
         for loan in loans:
             history = []
-            for tbl_name in ["mg_gold_loan_repayments", "mg_gold_loan_transactions", "mg_loan_repayments"]:
+            for tbl_name in ["mg_loan_repayments", "mg_gold_loan_repayments", "mg_gold_loan_transactions"]:
                 try:
                     h_res = supabase.table(tbl_name) \
                         .select("*") \
@@ -802,9 +803,27 @@ def get_customer_active_loans(customer_id: int):
                         break
                 except Exception:
                     continue
-            loan["repayment_history"] = history
 
-        return {"status": "success", "data": loans}
+            # 🛡️ பாதுகாப்புச் சரிபார்ப்பு: வரலாற்றில் FULL_CLOSURE இருந்தாலோ அல்லது அசல் முழுவதும் கட்டப்பட்டிருந்தாலோ தானாகவே CLOSED ஆக்குதல்
+            total_prin_paid = sum(float(h.get("principal_paid") or 0) for h in history)
+            orig_amt = float(loan.get("loan_amount") or 0)
+            has_full_closure = any(str(h.get("action_type") or "").upper() == "FULL_CLOSURE" for h in history)
+
+            if has_full_closure or (orig_amt > 0 and total_prin_paid >= orig_amt):
+                last_dt = history[-1].get("transaction_date") if history else None
+                supabase.table("mg_gold_loans").update({
+                    "status": "CLOSED",
+                    "outstanding_principal": 0,
+                    "closed_date": last_dt
+                }).eq("id", loan["id"]).execute()
+                if loan.get("loan_no"):
+                    supabase.table("mg_gold_packets").update({"is_loan_closed": True}).eq("loan_no", loan["loan_no"]).execute()
+                continue
+
+            loan["repayment_history"] = history
+            valid_active_loans.append(loan)
+
+        return {"status": "success", "data": valid_active_loans}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -1832,27 +1851,55 @@ def settle_with_otp(data: SettleWithOtpPayload):
                     prin_paid = float(meta.get("principal_paid", 0))
                     disc_amt = float(meta.get("discount_amount", 0))
 
-                    supabase.table("mg_loan_repayments").insert({
-                        "visit_id": target_visit_id,
-                        "loan_id": loan_id,
-                        "customer_id": data.customer_id,
-                        "branch_id": data.branch_id,
-                        "action_type": action_type,
-                        "interest_paid": int_paid,
-                        "principal_paid": prin_paid,
-                        "discount_amount": disc_amt,
-                        "other_charges": float(meta.get("other_charges", 0)),
-                        "auction_notice_charges": float(meta.get("auction_charges", 0)),
-                        "days_calculated": meta.get("days_calculated", 0),
-                        "rate_applied": meta.get("rate_applied", 0),
-                        "transaction_date": txn_date
-                    }).execute()
+                    _retry_db_call(
+                        lambda: supabase.table("mg_loan_repayments").insert({
+                            "visit_id": target_visit_id,
+                            "loan_id": loan_id,
+                            "customer_id": data.customer_id,
+                            "branch_id": data.branch_id,
+                            "action_type": action_type,
+                            "interest_paid": int_paid,
+                            "principal_paid": prin_paid,
+                            "discount_amount": disc_amt,
+                            "other_charges": float(meta.get("other_charges", 0)),
+                            "auction_notice_charges": float(meta.get("auction_charges", 0)),
+                            "days_calculated": meta.get("days_calculated", 0),
+                            "rate_applied": meta.get("rate_applied", 0),
+                            "transaction_date": txn_date
+                        }).execute()
+                    )
 
-                    loan_res = supabase.table("mg_gold_loans").select("*").eq("id", loan_id).execute()
+                    loan_res = _retry_db_call(
+                        lambda: supabase.table("mg_gold_loans").select("*").eq("id", loan_id).execute()
+                    )
                     if loan_res.data:
                         loan_row = loan_res.data[0]
                         curr_prin = float(loan_row.get("outstanding_principal") or loan_row.get("loan_amount") or 0)
                         new_prin = max(0.0, curr_prin - prin_paid)
+
+                        update_fields = {
+                            "outstanding_principal": new_prin,
+                            "last_interest_paid_date": txn_date
+                        }
+                        if action_type == "FULL_CLOSURE" or new_prin <= 0:
+                            update_fields["status"] = "CLOSED"
+                            update_fields["closed_date"] = txn_date
+
+                        # முதலில் கடன் நிலுவை & CLOSED நிலையை 3 முறை Retry பாதுகாப்புடன் கட்டாயம் சேமித்தல்
+                        _retry_db_call(
+                            lambda: supabase.table("mg_gold_loans").update(update_fields).eq("id", loan_id).execute()
+                        )
+
+                        if action_type == "FULL_CLOSURE" or new_prin <= 0:
+                            try:
+                                _retry_db_call(
+                                    lambda: supabase.table("mg_gold_packets").update({
+                                        "is_loan_closed": True,
+                                        "updated_at": datetime.now(IST).isoformat()
+                                    }).eq("loan_no", loan_row["loan_no"]).execute()
+                                )
+                            except Exception as pe:
+                                warnings_list.append(f"Packet close flag warning: {str(pe)}")
 
                         if prin_paid > 0:
                             try:
@@ -1868,23 +1915,6 @@ def settle_with_otp(data: SettleWithOtpPayload):
                                 )
                             except Exception as inc_err:
                                 warnings_list.append(f"Repayment incentive warning: {str(inc_err)}")
-
-                        update_fields = {
-                            "outstanding_principal": new_prin,
-                            "last_interest_paid_date": txn_date
-                        }
-                        if action_type == "FULL_CLOSURE" or new_prin <= 0:
-                            update_fields["status"] = "CLOSED"
-                            update_fields["closed_date"] = txn_date
-                            try:
-                                supabase.table("mg_gold_packets").update({
-                                    "is_loan_closed": True,
-                                    "updated_at": datetime.now(IST).isoformat()
-                                }).eq("loan_no", loan_row["loan_no"]).execute()
-                            except Exception as pe:
-                                warnings_list.append(f"Packet close flag warning: {str(pe)}")
-
-                        supabase.table("mg_gold_loans").update(update_fields).eq("id", loan_id).execute()
 
                 elif item.get("is_gold_purchase") is True:
                     gp_meta = item.get("gp_meta") or {}

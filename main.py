@@ -511,7 +511,7 @@ def api_get_incentive_report(from_date: str = "", to_date: str = "", branch_id: 
                 ("mg_gold_purchases", "gp_no"),
                 ("mg_gold_sales", "gs_no"),
                 ("mg_customer_savings_accounts", "gss_no"),
-                ("mg_customer_rd_accounts", "rd_no"),
+                ("mg_rd_accounts", "rd_no"),
                 ("mg_si_accounts", "si_no"),
             ]:
                 try:
@@ -775,7 +775,7 @@ def get_customer_active_loans(customer_id: int):
                 supabase.table("mg_gold_packets").update({"packet_status": "CANCELLED"}).eq("customer_id", customer_id).in_("visit_id", rej_visit_ids).execute()
                 supabase.table("mg_gold_purchases").update({"status": "CANCELLED"}).eq("customer_id", customer_id).in_("visit_id", rej_visit_ids).execute()
                 supabase.table("mg_customer_savings_accounts").update({"status": "CANCELLED"}).eq("customer_id", customer_id).eq("status", "ACTIVE").in_("visit_id", rej_visit_ids).execute()
-                supabase.table("mg_customer_rd_accounts").update({"status": "CANCELLED"}).eq("customer_id", customer_id).eq("status", "ACTIVE").in_("visit_id", rej_visit_ids).execute()
+                supabase.table("mg_rd_accounts").update({"status": "CANCELLED"}).eq("customer_id", customer_id).eq("status", "ACTIVE").in_("visit_id", rej_visit_ids).execute()
                 supabase.table("mg_si_accounts").update({"status": "CANCELLED"}).eq("customer_id", customer_id).eq("status", "ACTIVE").in_("visit_id", rej_visit_ids).execute()
         except Exception as sync_err:
             print("Rejected visit cleanup note:", sync_err)
@@ -4251,7 +4251,7 @@ def process_visit_approval(data: ApprovalActionPayload):
                 rd_list = supabase.table("mg_rd_transactions").select("*").eq("visit_id", data.request_id).execute().data or []
                 for rt in rd_list:
                     if rt.get("receipt_no") and str(rt["receipt_no"]).endswith("/NEW") and rt.get("account_id"):
-                        supabase.table("mg_customer_rd_accounts").update({"status": "CANCELLED"}).eq("id", rt["account_id"]).execute()
+                        supabase.table("mg_rd_accounts").update({"status": "CANCELLED"}).eq("id", rt["account_id"]).execute()
                 if rd_list:
                     supabase.table("mg_rd_transactions").delete().eq("visit_id", data.request_id).execute()
 
@@ -4648,7 +4648,7 @@ def hq_master_audit_search(query: str = Query(..., min_length=1)):
                 ("mg_gold_purchases", "gp_no", "GOLD_PURCHASE"),
                 ("mg_gold_sales", "gs_no", "GOLD_SALE"),
                 ("mg_customer_savings_accounts", "gss_no", "GSS"),
-                ("mg_customer_rd_accounts", "rd_no", "RD"),
+                ("mg_rd_accounts", "rd_no", "RD"),
                 ("mg_si_accounts", "si_no", "SI"),
             ]:
                 try:

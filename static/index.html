@@ -1703,6 +1703,10 @@
               <input type="checkbox" id="perm_mis_menu" class="w-4 h-4 text-purple-700 rounded">
               <span class="text-xs font-bold">📊 17. MIS மெனு & கிளை நினைவூட்டல் கண்காணிப்பு அணுகல் (MIS Menu Access)</span>
             </label>
+            <label class="flex items-center space-x-2.5 font-bold text-amber-950 col-span-1 sm:col-span-2 bg-amber-50 p-2 rounded-xl border border-amber-400 hover:bg-amber-100 cursor-pointer shadow-xs">
+              <input type="checkbox" id="perm_bullion_hub" class="w-4 h-4 text-amber-700 rounded">
+              <span class="text-xs font-bold">🏆 18. Bullion, உருக்குதல், சுத்திகரிப்பு & வியாபாரி கணக்கு அணுகல் (Bullion Hub Access)</span>
+            </label>
         
             <div class="flex justify-end">
               <button type="button" onclick="submitStaffForm()" id="btnSubmitStaff" class="brand-gradient-gold-btn font-black text-xs px-6 py-2.5 rounded-xl shadow border border-yellow-500 cursor-pointer">+ பணியாளரை உருவாக்கு</button>
@@ -6505,6 +6509,8 @@
       if (elBankEdit) elBankEdit.checked = !!s.can_view_bank_passbook;
       const elMisEdit = document.getElementById('perm_mis_menu');
       if (elMisEdit) elMisEdit.checked = !!s.can_access_mis;
+      const elBullionEdit = document.getElementById('perm_bullion_hub');
+      if (elBullionEdit) elBullionEdit.checked = !!s.can_manage_bullion;
     }
 
     function cancelStaffEdit() {
@@ -6542,6 +6548,8 @@
       if (elBankCancel) elBankCancel.checked = false;
       const elMisCancel = document.getElementById('perm_mis_menu');
       if (elMisCancel) elMisCancel.checked = false;
+      const elBullionCancel = document.getElementById('perm_bullion_hub');
+      if (elBullionCancel) elBullionCancel.checked = false;
     }
 
     async function submitStaffForm() {
@@ -6575,7 +6583,8 @@
         can_view_loan_reminders: document.getElementById('perm_loan_reminders')?.checked || false,
         can_view_360_search: document.getElementById('perm_360_search')?.checked || false,
         can_view_bank_passbook: document.getElementById('perm_bank_passbook')?.checked || false,
-        can_access_mis: document.getElementById('perm_mis_menu')?.checked || false
+        can_access_mis: document.getElementById('perm_mis_menu')?.checked || false,
+        can_manage_bullion: document.getElementById('perm_bullion_hub')?.checked || false
       };
   
       try {
@@ -16977,6 +16986,56 @@
     if (document.body) obs.observe(document.body, { childList: true, subtree: true });
     setTimeout(injectHqBullionButton, 500);
     setTimeout(injectHqBullionButton, 1500);
+  })();
+</script>
+<script>
+  (function enforceStrictBullionAccessPermission() {
+    function hasBullionPermission() {
+      const u = window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || 'null');
+      if (!u) return false;
+      return Boolean(u.permissions?.can_manage_bullion === true);
+    }
+
+    function syncBullionButtonVisibility() {
+      const allowed = hasBullionPermission();
+
+      const inlineBtn = document.getElementById('btnHqBullionInline') || document.getElementById('btnOpenHqBullionHub');
+      const floatBtn = document.getElementById('btnHqBullionFloating');
+
+      if (!allowed) {
+        if (inlineBtn) inlineBtn.remove();
+        if (floatBtn) floatBtn.remove();
+        return;
+      }
+
+      if (!floatBtn) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'btnHqBullionFloating';
+        btn.innerHTML = '🏆 Bullion & உருக்குதல்';
+        btn.style.cssText = 'position:fixed; bottom:56px; right:16px; z-index:9999; background:linear-gradient(135deg,#4a1566,#723a91); color:#f7dc7c; border:2px solid #d4af37; padding:9px 15px; border-radius:12px; font-size:12px; font-weight:900; cursor:pointer; box-shadow:0 6px 18px rgba(0,0,0,0.3);';
+        btn.onclick = () => {
+          if (!hasBullionPermission()) {
+            return alert("❌ அனுமதி மறுக்கப்பட்டது: Bullion & உருக்குதல் அணுகல் உங்களுக்கு வழங்கப்படவில்லை!");
+          }
+          window.openHqBullionHubModal();
+        };
+        document.body.appendChild(btn);
+      }
+    }
+
+    const origOpenBullion = window.openHqBullionHubModal;
+    if (typeof origOpenBullion === 'function') {
+      window.openHqBullionHubModal = async function() {
+        if (!hasBullionPermission()) {
+          return alert("❌ அனுமதி மறுக்கப்பட்டது: நிர்வாகத்தில் '18. Bullion, உருக்குதல் & வியாபாரி கணக்கு அணுகல்' டிக் செய்யப்பட்ட பயனர்கள் மட்டுமே இதைப் பயன்படுத்த முடியும்!");
+        }
+        return origOpenBullion.apply(this, arguments);
+      };
+    }
+
+    setInterval(syncBullionButtonVisibility, 800);
+    setTimeout(syncBullionButtonVisibility, 300);
   })();
 </script>
 </body>

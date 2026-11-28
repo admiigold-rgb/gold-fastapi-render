@@ -2127,9 +2127,9 @@ def settle_with_otp(data: SettleWithOtpPayload):
                     if mode == "CLOSE":
                         acc_id = rd_meta.get("account_id")
                         if acc_id:
-                            supabase.table("mg_customer_rd_accounts").update({"status": "CLOSED"}).eq("id", acc_id).execute()
+                            supabase.table("mg_rd_accounts").update({"status": "CLOSED"}).eq("id", acc_id).execute()
                     else:
-                        acc_res = supabase.table("mg_customer_rd_accounts").select("*").eq("rd_no", rd_no).execute()
+                        acc_res = supabase.table("mg_rd_accounts").select("*").eq("rd_no", rd_no).execute()
                         if acc_res.data:
                             acc_row = acc_res.data[0]
                             account_id = acc_row["id"]
@@ -2141,7 +2141,7 @@ def settle_with_otp(data: SettleWithOtpPayload):
                                 "amount_paid": init_amount,
                                 "receipt_no": f"{rd_no}/INST"
                             }).execute()
-                            supabase.table("mg_customer_rd_accounts").update({
+                            supabase.table("mg_rd_accounts").update({
                                 "total_amount_paid": round(old_total + init_amount, 2)
                             }).eq("id", account_id).execute()
 
@@ -2159,12 +2159,14 @@ def settle_with_otp(data: SettleWithOtpPayload):
                             except Exception as inc_err:
                                 warnings_list.append(f"RD inst incentive warning: {str(inc_err)}")
                         else:
-                            new_acc = supabase.table("mg_customer_rd_accounts").insert({
+                            new_acc = supabase.table("mg_rd_accounts").insert({
                                 "rd_no": rd_no,
                                 "customer_id": data.customer_id,
                                 "branch_id": data.branch_id,
                                 "scheme_id": scheme_id,
                                 "start_date": txn_date,
+                                "installment_amount": round(init_amount, 2),
+                                "monthly_amount": round(init_amount, 2),
                                 "total_amount_paid": round(init_amount, 2),
                                 "nominee_name": rd_meta.get("nominee_name"),
                                 "nominee_relation": rd_meta.get("nominee_relation"),
@@ -2194,7 +2196,7 @@ def settle_with_otp(data: SettleWithOtpPayload):
                                 )
                             except Exception as inc_err:
                                 warnings_list.append(f"RD join incentive warning: {str(inc_err)}")
-
+                                
                 elif item.get("is_si_account") and item.get("si_meta"):
                     sm = item["si_meta"]
                     s_mode = sm.get("mode")
@@ -2845,7 +2847,7 @@ def verify_packet_handover_otp(data: dict):
         raise HTTPException(status_code=500, detail=str(e))
 
 # =========================================================================
-# 💰 தொடர்வைப்புத் திட்டம் (RD) API-கள்
+# 💰 தொடர்வைப்புத் திட்டம் (RD) API-கள் — mg_rd_accounts மட்டும்
 # =========================================================================
 @app.get("/api/rd/next-no")
 def get_next_rd_no(branch_id: int):
@@ -2854,22 +2856,19 @@ def get_next_rd_no(branch_id: int):
         b_code = br_res.data[0]["branch_code"].strip().upper() if br_res.data else "BR"
 
         max_num = 0
-        for tbl in ["mg_customer_rd_accounts", "mg_rd_accounts"]:
-            try:
-                res = supabase.table(tbl).select("rd_no").eq("branch_id", branch_id).execute()
-                for row in (res.data or []):
-                    rno = str(row.get("rd_no") or "").strip().upper()
-                    if "/" in rno:
-                        tail = rno.split("/")[-1]
-                        if tail.isdigit():
-                            max_num = max(max_num, int(tail))
-            except Exception:
-                continue
+        res = supabase.table("mg_rd_accounts").select("rd_no").eq("branch_id", branch_id).execute()
+        for row in (res.data or []):
+            rno = str(row.get("rd_no") or "").strip().upper()
+            if "/" in rno:
+                tail = rno.split("/")[-1]
+                if tail.isdigit():
+                    max_num = max(max_num, int(tail))
 
         seq = max_num + 1
         return {"status": "success", "next_rd_no": f"{b_code}/RD/{seq:04d}"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.get("/api/admin/rd-schemes")
 def get_rd_schemes():
@@ -2879,6 +2878,7 @@ def get_rd_schemes():
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @app.delete("/api/admin/rd-scheme/{scheme_id}")
 def delete_rd_scheme(scheme_id: int):
     try:
@@ -2886,6 +2886,7 @@ def delete_rd_scheme(scheme_id: int):
         return {"status": "success", "message": "RD திட்டம் வெற்றிகரமாக நீக்கப்பட்டது."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"RD திட்டம் நீக்குவதில் பிழை: {str(e)}")
+
 
 @app.get("/api/customer/{customer_id}/rd-accounts")
 def get_customer_rd_accounts(customer_id: int):
@@ -2897,33 +2898,55 @@ def get_customer_rd_accounts(customer_id: int):
         except Exception:
             sch_map = {}
 
-        acc_res = supabase.table("mg_customer_rd_accounts").select("*").eq("customer_id", customer_id).execute()
-        accounts = [
-            a for a in (acc_res.data or [])
-            if str(a.get("status") or "ACTIVE").upper() == "ACTIVE"
-        ]
+        acc_res = (
+            supabase.table("mg_rd_accounts")
+            .select("*")
+            .eq("customer_id", customer_id)
+            .order("id", desc=False)
+            .execute()
+        )
 
-        for acc in accounts:
-            acc["scheme_details"] = sch_map.get(acc.get("scheme_id"), {})
+        accounts = []
+        seen_nos = set()
+        for a in (acc_res.data or []):
+            st_val = str(a.get("status") or "ACTIVE").strip().upper()
+            if st_val in ["CLOSED", "CANCELLED", "INACTIVE", "MATURED"]:
+                continue
+
+            r_no = str(a.get("rd_no") or "").strip().upper()
+            if r_no and r_no in seen_nos:
+                continue
+            if r_no:
+                seen_nos.add(r_no)
+
+            a["scheme_details"] = sch_map.get(a.get("scheme_id"), {})
             txns = []
             try:
-                txn_res = supabase.table("mg_rd_transactions").select("*").eq("account_id", acc["id"]).order("id", desc=False).execute()
+                txn_res = (
+                    supabase.table("mg_rd_transactions")
+                    .select("*")
+                    .eq("account_id", a["id"])
+                    .order("id", desc=False)
+                    .execute()
+                )
                 txns = txn_res.data or []
             except Exception:
                 txns = []
-            acc["transactions"] = txns
+            a["transactions"] = txns
+            accounts.append(a)
 
         return {"status": "success", "data": accounts}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"RD கணக்குகள் பிழை: {str(e)}")
-        
+
+
 @app.post("/api/admin/rd-scheme/create")
 def create_rd_scheme(data: dict):
     try:
         code = str(data.get("scheme_code") or "").strip().upper()
         min_amt = float(data.get("min_installment_amount") or data.get("monthly_amount") or 1000)
         tenure = int(data.get("tenure_count") or data.get("tenure_months") or 12)
-        
+
         rec = {
             "scheme_code": code,
             "scheme_name": str(data.get("scheme_name") or "").strip(),
@@ -2956,13 +2979,14 @@ def create_rd_scheme(data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-        
+
+
 @app.post("/api/rd/request-maturity-benefit")
 def request_rd_maturity_benefit(data: dict):
     try:
         acc_id = int(data.get("account_id"))
         proposed = float(data.get("proposed_benefit") or 0)
-        supabase.table("mg_customer_rd_accounts").update({
+        supabase.table("mg_rd_accounts").update({
             "benefit_approval_status": "PENDING",
             "proposed_benefit_amount": proposed
         }).eq("id", acc_id).execute()
@@ -2970,10 +2994,16 @@ def request_rd_maturity_benefit(data: dict):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @app.get("/api/hq/pending-rd-benefits")
 def get_pending_rd_benefits():
     try:
-        res = supabase.table("mg_customer_rd_accounts").select("*, mg_customers(name, mobile), mg_branches(branch_name), mg_rd_schemes(scheme_name)").eq("benefit_approval_status", "PENDING").execute()
+        res = (
+            supabase.table("mg_rd_accounts")
+            .select("*, mg_customers(name, mobile), mg_branches(branch_name), mg_rd_schemes(scheme_name)")
+            .eq("benefit_approval_status", "PENDING")
+            .execute()
+        )
         out = []
         for r in (res.data or []):
             out.append({
@@ -2991,6 +3021,7 @@ def get_pending_rd_benefits():
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @app.post("/api/hq/approve-rd-benefit")
 def approve_rd_benefit(data: dict):
     try:
@@ -2998,13 +3029,13 @@ def approve_rd_benefit(data: dict):
         action = data.get("action")
         approved_amt = float(data.get("approved_amount") or 0)
         if action == "APPROVE":
-            supabase.table("mg_customer_rd_accounts").update({
+            supabase.table("mg_rd_accounts").update({
                 "benefit_approval_status": "APPROVED",
                 "approved_benefit_amount": approved_amt
             }).eq("id", acc_id).execute()
             return {"status": "success", "message": f"₹{approved_amt} RD பெனிபிட் தொகைக்கு ஒப்புதல் அளிக்கப்பட்டது!"}
         else:
-            supabase.table("mg_customer_rd_accounts").update({
+            supabase.table("mg_rd_accounts").update({
                 "benefit_approval_status": "REJECTED",
                 "approved_benefit_amount": 0
             }).eq("id", acc_id).execute()
@@ -5548,14 +5579,7 @@ def get_hq_approved_rd_print_list(branch_id: int | None = None):
         if branch_id is not None:
             rq = rq.eq("branch_id", branch_id)
         all_rds = rq.order("id", desc=True).limit(2000).execute().data or []
-        if not all_rds:
-            try:
-                crq = supabase.table("mg_customer_rd_accounts").select("*")
-                if branch_id is not None:
-                    crq = crq.eq("branch_id", branch_id)
-                all_rds = crq.order("id", desc=True).limit(2000).execute().data or []
-            except Exception:
-                all_rds = []
+    
 
         # வாடிக்கையாளர்கள், கிளைகள், திட்டங்கள் விவரங்கள்
         cust_rows = supabase.table("mg_customers").select("id, full_name, name, mobile, phone, address").execute().data or []

@@ -285,6 +285,11 @@ class StaffPayload(BaseModel):
     can_view_bank_passbook: bool = False
     can_access_mis: bool = False
     can_manage_bullion: bool = False
+    can_view_bullion_dashboard: bool = False
+    can_bullion_melt: bool = False
+    can_bullion_refine: bool = False
+    can_bullion_vendor: bool = False
+    can_bullion_stock: bool = False
 
 class CompanyBankPayload(BaseModel):
     bank_name: str
@@ -691,7 +696,12 @@ def staff_unified_login(data: LoginRequest):
                 "can_view_360_search": bool(user.get("can_view_360_search", False)),
                 "can_view_bank_passbook": bool(user.get("can_view_bank_passbook", False)),
                 "can_access_mis": bool(user.get("can_access_mis", False)),
-                "can_manage_bullion": bool(user.get("can_manage_bullion", False))
+                "can_manage_bullion": bool(user.get("can_manage_bullion", False)),
+                "can_view_bullion_dashboard": bool(user.get("can_view_bullion_dashboard", False) or user.get("can_manage_bullion", False)),
+                "can_bullion_melt": bool(user.get("can_bullion_melt", False) or user.get("can_manage_bullion", False)),
+                "can_bullion_refine": bool(user.get("can_bullion_refine", False) or user.get("can_manage_bullion", False)),
+                "can_bullion_vendor": bool(user.get("can_bullion_vendor", False) or user.get("can_manage_bullion", False)),
+                "can_bullion_stock": bool(user.get("can_bullion_stock", False) or user.get("can_manage_bullion", False))
             }
         }
         return {"status": "success", "message": "உள்நுழைவு முடிந்தது!", "user": user_profile}
@@ -3250,6 +3260,11 @@ def update_staff(staff_id: int, data: dict):
             "can_view_bank_passbook": bool(data.get("can_view_bank_passbook", False)),
             "can_access_mis": bool(data.get("can_access_mis", False)),
             "can_manage_bullion": bool(data.get("can_manage_bullion", False)),
+            "can_view_bullion_dashboard": bool(data.get("can_view_bullion_dashboard", False)),
+            "can_bullion_melt": bool(data.get("can_bullion_melt", False)),
+            "can_bullion_refine": bool(data.get("can_bullion_refine", False)),
+            "can_bullion_vendor": bool(data.get("can_bullion_vendor", False)),
+            "can_bullion_stock": bool(data.get("can_bullion_stock", False)),
         }
         if data.get("password"):
             update_dict["password"] = data.get("password")
@@ -6039,7 +6054,7 @@ def get_hq_reminder_monitoring(date_str: Optional[str] = None):
         raise HTTPException(status_code=500, detail=f"HQ நினைவூட்டல் கண்காணிப்பு பிழை: {str(e)}")
 
 # ==============================================================================
-# 🏆 HEADQUARTERS BULLION, MELTING, REFINING, VENDOR & RETAIL STOCK APIs
+# 🏆 HEADQUARTERS BULLION, MELTING, REFINING, VENDOR & RETAIL STOCK APIs (V2)
 # ==============================================================================
 
 def _next_seq_code(table_name: str, col_name: str, prefix: str) -> str:
@@ -6134,7 +6149,7 @@ def get_hq_bullion_summary():
         )
         raw_net_grams = round(sum(float(x.get("net_weight") or 0) for x in raw_items), 3)
 
-        # B. உருக்கிய கட்டித் தங்க இருப்பு (MELTED_BAR)
+        # B. உருக்கிய கட்டித் தங்க இருப்பு (MELTED_BAR) & Testing Bits
         melted_batches = (
             supabase.table("mg_gold_melting_batches")
             .select("*")
@@ -6144,8 +6159,15 @@ def get_hq_bullion_summary():
             .data or []
         )
         avail_melted = [m for m in melted_batches if m.get("status") == "MELTED_BAR"]
-        melted_bar_grams = round(sum(float(x.get("melted_bar_weight") or 0) for x in avail_melted), 3)
+        trade_bar_grams = round(sum(float(x.get("trade_bar_weight") or x.get("melted_bar_weight") or 0) for x in avail_melted), 3)
         melted_fine_grams = round(sum(float(x.get("fine_gold_grams") or 0) for x in avail_melted), 3)
+
+        # அடுத்த உருக்குதலில் சேர்க்கக்கூடிய டெஸ்டிங் கட்டிகள் (Testing Bits)
+        avail_testing_bits = [
+            m for m in melted_batches
+            if m.get("testing_bit_status") == "AVAILABLE" and float(m.get("testing_bit_weight") or 0) > 0
+        ]
+        testing_bits_grams = round(sum(float(x.get("testing_bit_weight") or 0) for x in avail_testing_bits), 3)
 
         # C. சுத்திகரித்த 100% தூய தங்க இருப்பு (AVAILABLE)
         refined_batches = (
@@ -6176,13 +6198,16 @@ def get_hq_bullion_summary():
             "cards": {
                 "raw_old_gold_grams": raw_net_grams,
                 "raw_old_gold_count": len(raw_items),
-                "melted_bar_grams": melted_bar_grams,
+                "testing_bits_grams": testing_bits_grams,
+                "testing_bits_count": len(avail_testing_bits),
+                "melted_bar_grams": trade_bar_grams,
                 "melted_fine_equivalent_grams": melted_fine_grams,
                 "pure_100_gold_grams": pure_100_grams,
                 "hq_retail_stock_grams": hq_retail_grams,
                 "branch_allocated_stock_grams": branch_retail_grams
             },
             "raw_items": raw_items,
+            "available_testing_bits": avail_testing_bits,
             "melted_batches": melted_batches,
             "refined_batches": refined_batches,
             "retail_stock": retail_stock
@@ -6192,42 +6217,70 @@ def get_hq_bullion_summary():
 
 
 # ------------------------------------------------------------------------------
-# 3. பழைய நகைகளை உருக்குதல் (Create Melting Batch)
+# 3. பழைய நகைகள் + பழைய Testing கட்டிகளை உருக்குதல் (Create Melting Batch)
 # ------------------------------------------------------------------------------
 @app.post("/api/hq/bullion/melt")
 def create_gold_melting_batch(data: dict):
     try:
         item_ids = data.get("item_ids") or []
-        melted_wt = float(data.get("melted_bar_weight") or 0)
-        avg_purity = float(data.get("average_purity_pct") or 0)
+        testing_batch_ids = data.get("testing_batch_ids") or []
+        testing_bit_wt = float(data.get("testing_bit_weight") or 0)
+        trade_bar_wt = float(data.get("trade_bar_weight") or 0)
+        avg_purity = float(data.get("average_purity_pct") or 0) # விருப்பமானது (0 எனில் பின்னர் Testing Purity பதியலாம்)
         melt_date = (data.get("melt_date") or datetime.now(IST).strftime("%Y-%m-%d"))[:10]
         remarks = str(data.get("remarks") or "").strip()
         staff_id = int(data.get("staff_id") or 1)
 
-        if not item_ids:
-            raise HTTPException(status_code=400, detail="உருக்க வேண்டிய நகைகளைத் தேர்வு செய்யவும்.")
-        if melted_wt <= 0 or avg_purity <= 0 or avg_purity > 100:
-            raise HTTPException(status_code=400, detail="உருக்கிய பின் கிடைத்த எடை மற்றும் சராசரி தரம் (%) சரியாக உள்ளிடவும்.")
+        if not item_ids and not testing_batch_ids:
+            raise HTTPException(status_code=400, detail="உருக்க வேண்டிய பழைய நகைகள் அல்லது Testing கட்டிகளைத் தேர்வு செய்யவும்.")
+        if trade_bar_wt <= 0:
+            raise HTTPException(status_code=400, detail="வியாபார கட்டி எடையை (Trade Bar Weight) சரியாக உள்ளிடவும்.")
+        if testing_bit_wt < 0:
+            raise HTTPException(status_code=400, detail="டெஸ்டிங் கட்டி எடை 0 அல்லது அதற்கு மேல் இருக்க வேண்டும்.")
+        if avg_purity < 0 or avg_purity > 100:
+            raise HTTPException(status_code=400, detail="சராசரி தரம் (%) 0 முதல் 100-க்குள் இருக்க வேண்டும்.")
 
-        items_res = supabase.table("mg_gold_purchase_items").select("id, net_weight, stock_status").in_("id", item_ids).execute()
-        valid_items = [x for x in (items_res.data or []) if x.get("stock_status") == "SENT_TO_HQ"]
-        if not valid_items:
-            raise HTTPException(status_code=400, detail="தேர்வு செய்த நகைகள் உருக்கும் நிலையில் இல்லை.")
+        valid_items = []
+        if item_ids:
+            items_res = supabase.table("mg_gold_purchase_items").select("id, net_weight, stock_status").in_("id", item_ids).execute()
+            valid_items = [x for x in (items_res.data or []) if x.get("stock_status") == "SENT_TO_HQ"]
 
-        input_net = round(sum(float(x.get("net_weight") or 0) for x in valid_items), 3)
-        if melted_wt > input_net + 0.05:
-            raise HTTPException(status_code=400, detail=f"உருக்கிய எடை ({melted_wt}g) உள்ளீட்டு எடையை ({input_net}g) விட அதிகமாக இருக்க முடியாது!")
+        valid_tbits = []
+        if testing_batch_ids:
+            tb_res = supabase.table("mg_gold_melting_batches").select("id, batch_no, testing_bit_weight, testing_bit_status").in_("id", testing_batch_ids).execute()
+            valid_tbits = [
+                x for x in (tb_res.data or [])
+                if x.get("testing_bit_status") == "AVAILABLE" and float(x.get("testing_bit_weight") or 0) > 0
+            ]
 
-        melting_loss = round(max(0.0, input_net - melted_wt), 3)
-        fine_gold = round((melted_wt * avg_purity) / 100.0, 3)
+        if not valid_items and not valid_tbits:
+            raise HTTPException(status_code=400, detail="தேர்வு செய்த நகைகள் / கட்டிகள் உருக்கும் நிலையில் இல்லை.")
+
+        in_items_wt = sum(float(x.get("net_weight") or 0) for x in valid_items)
+        in_tbits_wt = sum(float(x.get("testing_bit_weight") or 0) for x in valid_tbits)
+        input_net = round(in_items_wt + in_tbits_wt, 3)
+
+        total_output_wt = round(testing_bit_wt + trade_bar_wt, 3)
+        if total_output_wt > input_net + 0.05:
+            raise HTTPException(
+                status_code=400,
+                detail=f"வெளியீட்டு எடை (Testing {testing_bit_wt}g + வியாபார கட்டி {trade_bar_wt}g = {total_output_wt}g) உள்ளீட்டு எடையை ({input_net}g) விட அதிகமாக இருக்க முடியாது!"
+            )
+
+        melting_loss = round(max(0.0, input_net - total_output_wt), 3)
+        fine_gold = round((trade_bar_wt * avg_purity) / 100.0, 3) if avg_purity > 0 else 0.0
         batch_no = _next_seq_code("mg_gold_melting_batches", "batch_no", "MELT/")
 
         ins = supabase.table("mg_gold_melting_batches").insert({
             "batch_no": batch_no,
             "melt_date": melt_date,
             "input_item_ids": [x["id"] for x in valid_items],
+            "input_testing_batch_ids": [x["id"] for x in valid_tbits],
             "input_total_net_weight": input_net,
-            "melted_bar_weight": round(melted_wt, 3),
+            "testing_bit_weight": round(testing_bit_wt, 3),
+            "trade_bar_weight": round(trade_bar_wt, 3),
+            "melted_bar_weight": round(trade_bar_wt, 3),
+            "testing_bit_status": "AVAILABLE" if testing_bit_wt > 0 else "NONE",
             "melting_loss_grams": melting_loss,
             "average_purity_pct": round(avg_purity, 2),
             "fine_gold_grams": fine_gold,
@@ -6236,11 +6289,14 @@ def create_gold_melting_batch(data: dict):
             "created_by": staff_id
         }).execute()
 
-        supabase.table("mg_gold_purchase_items").update({"stock_status": "MELTED"}).in_("id", [x["id"] for x in valid_items]).execute()
+        if valid_items:
+            supabase.table("mg_gold_purchase_items").update({"stock_status": "MELTED"}).in_("id", [x["id"] for x in valid_items]).execute()
+        if valid_tbits:
+            supabase.table("mg_gold_melting_batches").update({"testing_bit_status": "REMELTED"}).in_("id", [x["id"] for x in valid_tbits]).execute()
 
         return {
             "status": "success",
-            "message": f"✅ உருக்குதல் பதிவு ({batch_no}) முடிந்தது! கழிவு: {melting_loss}g | தூய தங்கம் (100%): {fine_gold}g",
+            "message": f"✅ உருக்குதல் ({batch_no}) முடிந்தது! வியாபார கட்டி: {trade_bar_wt}g | Testing கட்டி: {testing_bit_wt}g | கழிவு: {melting_loss}g",
             "data": ins.data[0] if ins.data else {}
         }
     except HTTPException:
@@ -6250,7 +6306,39 @@ def create_gold_melting_batch(data: dict):
 
 
 # ------------------------------------------------------------------------------
-# 4. உருக்கிய தங்கத்தை 100% தூய தங்கமாக சுத்திகரித்தல் (Refining to 100% Pure Gold)
+# 3B. விரைவு டச் பியூரிட்டி புதுப்பித்தல் (Optional Quick Touch Purity Update)
+# ------------------------------------------------------------------------------
+@app.post("/api/hq/bullion/melt/{batch_id}/update-purity")
+def update_melting_batch_purity(batch_id: int, data: dict):
+    try:
+        purity = float(data.get("testing_purity_pct") or 0)
+        if purity <= 0 or purity > 100:
+            raise HTTPException(status_code=400, detail="சரியான Testing Purity % (0.01 - 100) உள்ளிடவும்.")
+
+        m_res = supabase.table("mg_gold_melting_batches").select("*").eq("id", batch_id).execute()
+        if not m_res.data:
+            raise HTTPException(status_code=404, detail="Melting Batch கிடைக்கவில்லை.")
+        mb = m_res.data[0]
+        t_bar = float(mb.get("trade_bar_weight") or mb.get("melted_bar_weight") or 0)
+        fine_gold = round((t_bar * purity) / 100.0, 3)
+
+        supabase.table("mg_gold_melting_batches").update({
+            "average_purity_pct": round(purity, 2),
+            "fine_gold_grams": fine_gold
+        }).eq("id", batch_id).execute()
+
+        return {
+            "status": "success",
+            "message": f"✅ {mb['batch_no']} தரம் {purity}% எனப் புதுப்பிக்கப்பட்டது! (வியாபார கட்டி Fine: {fine_gold}g | Testing கட்டிக்கும் இதே தரம் இணைக்கப்பட்டது)"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ------------------------------------------------------------------------------
+# 4. வியாபார கட்டியை 100% தூய தங்கமாக சுத்திகரித்தல் (Refining to 100% Pure Gold)
 # ------------------------------------------------------------------------------
 @app.post("/api/hq/bullion/refine")
 def create_gold_refining_batch(data: dict):
@@ -6272,9 +6360,9 @@ def create_gold_refining_batch(data: dict):
         if not valid_batches:
             raise HTTPException(status_code=400, detail="தேர்வு செய்த Batch சுத்திகரிப்புக்குத் தயாராக இல்லை.")
 
-        in_bar_wt = round(sum(float(m.get("melted_bar_weight") or 0) for m in valid_batches), 3)
+        in_bar_wt = round(sum(float(m.get("trade_bar_weight") or m.get("melted_bar_weight") or 0) for m in valid_batches), 3)
         exp_fine = round(sum(float(m.get("fine_gold_grams") or 0) for m in valid_batches), 3)
-        ref_loss = round(max(0.0, exp_fine - refined_pure_wt), 3)
+        ref_loss = round(max(0.0, exp_fine - refined_pure_wt), 3) if exp_fine > 0 else round(max(0.0, in_bar_wt - refined_pure_wt), 3)
         refine_no = _next_seq_code("mg_gold_refining_batches", "refine_no", "REF/")
 
         ins = supabase.table("mg_gold_refining_batches").insert({
@@ -6305,7 +6393,7 @@ def create_gold_refining_batch(data: dict):
 
 
 # ------------------------------------------------------------------------------
-# 5. வியாபாரிகளுடனான பரிவர்த்தனைகள் (Advance, Bullion Sale, Gold Issue, Ornament Purchase, Settlement)
+# 5. வியாபாரிகளுடனான பரிவர்த்தனைகள் (Advance, Bullion Sale + Testing Purity, Gold Issue, Ornament Purchase, Settlement)
 # ------------------------------------------------------------------------------
 @app.post("/api/hq/bullion/vendor-transaction")
 def record_bullion_vendor_transaction(data: dict):
@@ -6326,8 +6414,8 @@ def record_bullion_vendor_transaction(data: dict):
         if not v_res.data:
             raise HTTPException(status_code=404, detail="வியாபாரி கிடைக்கவில்லை.")
         vendor = v_res.data[0]
-        cur_cash_bal = float(vendor.get("cash_balance") or 0.0)       # (+) வியாபாரி நமக்குத் தர வேண்டியது | (-) நாம் வியாபாரிக்குத் தர வேண்டியது / முன்பணம்
-        cur_gold_bal = float(vendor.get("gold_balance_grams") or 0.0) # (+) ஆசாரியிடம் உள்ள நமது 100% தங்கம்
+        cur_cash_bal = float(vendor.get("cash_balance") or 0.0)
+        cur_gold_bal = float(vendor.get("gold_balance_grams") or 0.0)
 
         txn_no = _next_seq_code("mg_vendor_transactions", "txn_no", "VTX/")
         bar_grams = 0.0
@@ -6341,12 +6429,12 @@ def record_bullion_vendor_transaction(data: dict):
         melting_batch_id = data.get("melting_batch_id")
         refining_batch_id = data.get("refining_batch_id")
 
-        # வகை 1: வியாபாரியிடம் முன்பணம் பெறுதல் (Advance Received from Buyer)
+        # வகை 1: வியாபாரியிடம் முன்பணம் பெறுதல் (Advance Received)
         if txn_type == "ADVANCE_RECEIVED":
             if net_cash_bank <= 0:
                 raise HTTPException(status_code=400, detail="முன்பணத் தொகையை உள்ளிடவும்.")
             total_amt = net_cash_bank
-            cur_cash_bal = round(cur_cash_bal - net_cash_bank, 2) # முன்பணம் பெற்றதால் வியாபாரி கணக்கில் கழிவு இருப்பு (-)
+            cur_cash_bal = round(cur_cash_bal - net_cash_bank, 2)
             if pay_mode == "BANK" and comp_bank_id:
                 record_company_bank_ledger(
                     company_bank_id=comp_bank_id, category="BULLION_ADVANCE_IN",
@@ -6355,35 +6443,38 @@ def record_bullion_vendor_transaction(data: dict):
                     txn_date=txn_date, created_by=staff_id, update_bank_balance=True
                 )
 
-        # வகை 2: உருக்கிய தங்கத்தை வியாபாரிக்கு விற்பனை செய்தல் (Melted Gold Sale)
+        # வகை 2: வியாபார கட்டியை விற்பனை செய்தல் + Testing Purity பதிவு
         elif txn_type == "MELTED_GOLD_SALE":
-            if not melting_batch_id or rate_100 <= 0:
-                raise HTTPException(status_code=400, detail="Melting Batch மற்றும் 100% கோல்டு விலையை உள்ளிடவும்.")
+            testing_purity_input = float(data.get("testing_purity_pct") or 0.0)
+            if not melting_batch_id or rate_100 <= 0 or testing_purity_input <= 0 or testing_purity_input > 100:
+                raise HTTPException(status_code=400, detail="Melting Batch, Testing Purity (%) மற்றும் 100% கோல்டு விலையைச் சரியாக உள்ளிடவும்.")
             m_res = supabase.table("mg_gold_melting_batches").select("*").eq("id", int(melting_batch_id)).execute()
             if not m_res.data or m_res.data[0].get("status") != "MELTED_BAR":
                 raise HTTPException(status_code=400, detail="இந்த Melting Batch விற்பனைக்கு இல்லை.")
             mb = m_res.data[0]
-            bar_grams = float(mb.get("melted_bar_weight") or 0)
-            purity_pct = float(mb.get("average_purity_pct") or 0)
+            bar_grams = float(mb.get("trade_bar_weight") or mb.get("melted_bar_weight") or 0)
+            purity_pct = round(testing_purity_input, 2)
             fine_grams = round((bar_grams * purity_pct) / 100.0, 3)
             total_amt = round(fine_grams * rate_100, 2)
 
-            # ஏற்கனவே வியாபாரியிடம் முன்பணம் வாங்கியிருந்தால் (cur_cash_bal < 0) தானாகக் கழித்தல்
             if cur_cash_bal < 0:
                 avail_adv = abs(cur_cash_bal)
                 adv_adjusted = round(min(avail_adv, total_amt), 2)
 
-            balance_receivable = round(total_amt - adv_adjusted, 2)
-            # இப்போது பெறப்பட்ட தொகை (net_cash_bank) போக மீதி நிலுவை வியாபாரி கணக்கில் சேரும்
             cur_cash_bal = round(cur_cash_bal + total_amt - net_cash_bank, 2)
 
-            supabase.table("mg_gold_melting_batches").update({"status": "SOLD"}).eq("id", int(melting_batch_id)).execute()
+            # இந்த Melting Batch-க்கும் அதன் Testing கட்டிக்கும் இதே Testing Purity %-ஐப் பதிதல்
+            supabase.table("mg_gold_melting_batches").update({
+                "status": "SOLD",
+                "average_purity_pct": purity_pct,
+                "fine_gold_grams": fine_grams
+            }).eq("id", int(melting_batch_id)).execute()
 
             if net_cash_bank > 0 and pay_mode == "BANK" and comp_bank_id:
                 record_company_bank_ledger(
                     company_bank_id=comp_bank_id, category="BULLION_SALE_IN",
                     credit_amount=net_cash_bank, debit_amount=0.0, reference_no=bank_ref,
-                    party_name=vendor["vendor_name"], description=f"உருக்கிய தங்கம் விற்பனை ({mb['batch_no']} - {fine_grams}g Fine)",
+                    party_name=vendor["vendor_name"], description=f"வியாபார கட்டி விற்பனை ({mb['batch_no']} @ {purity_pct}% = {fine_grams}g Fine)",
                     txn_date=txn_date, created_by=staff_id, update_bank_balance=True
                 )
 
@@ -6420,7 +6511,6 @@ def record_bullion_vendor_transaction(data: dict):
             total_amt = round(making_chg, 2)
 
             cur_gold_bal = round(cur_gold_bal - fine_grams, 3)
-            # செய்கூலி நாம் தர வேண்டியது (-), இப்போது கொடுத்தது net_cash_bank (+)
             cur_cash_bal = round(cur_cash_bal - total_amt + net_cash_bank, 2)
 
             if net_cash_bank > 0 and pay_mode == "BANK" and comp_bank_id:
@@ -6449,9 +6539,9 @@ def record_bullion_vendor_transaction(data: dict):
                     txn_date=txn_date, created_by=staff_id, update_bank_balance=True
                 )
 
-        # வகை 6: வியாபாரியுடன் பணம் / வங்கி நிலுவைத் தீர்வு (Payment Settlement)
+        # வகை 6: வியாபாரியுடன் பணம் / வங்கி நிலுவைத் தீர்வு
         elif txn_type == "PAYMENT_SETTLEMENT":
-            settle_dir = str(data.get("settlement_direction") or "PAID_TO_VENDOR").upper() # PAID_TO_VENDOR | RECEIVED_FROM_VENDOR
+            settle_dir = str(data.get("settlement_direction") or "PAID_TO_VENDOR").upper()
             if net_cash_bank <= 0:
                 raise HTTPException(status_code=400, detail="தீர்வுத் தொகையை உள்ளிடவும்.")
             total_amt = net_cash_bank
@@ -6498,7 +6588,6 @@ def record_bullion_vendor_transaction(data: dict):
 
         new_txn_id = txn_ins.data[0]["id"] if txn_ins.data else None
 
-        # புதிய நகைகள் வாங்கியிருந்தால் விற்பனை கையிருப்பில் (mg_retail_ornament_stock) சேர்த்தல்
         if txn_type in ["ORNAMENT_PURCHASE_GOLD", "ORNAMENT_PURCHASE_CASH"]:
             for o in (data.get("ornaments") or []):
                 tag_no = _next_seq_code("mg_retail_ornament_stock", "tag_no", "HQ/STK/")
@@ -6537,7 +6626,7 @@ def record_bullion_vendor_transaction(data: dict):
 
 
 # ------------------------------------------------------------------------------
-# 6. HQ புதிய நகை கையிருப்பை கிளைக்கு விற்பனைக்காக ஒதுக்குதல் (Allocate Retail Stock to Branch)
+# 6. HQ புதிய நகை கையிருப்பை கிளைக்கு விற்பனைக்காக ஒதுக்குதல்
 # ------------------------------------------------------------------------------
 @app.post("/api/hq/bullion/allocate-retail-stock")
 def allocate_hq_retail_stock_to_branch(data: dict):
@@ -6555,8 +6644,7 @@ def allocate_hq_retail_stock_to_branch(data: dict):
             raise HTTPException(status_code=404, detail="நகை இருப்பு கிடைக்கவில்லை.")
         stk = stk_res.data[0]
 
-        # கிளையின் GS மெனுவில் உடனே தெரியும் வகையில் mg_gold_purchase_items அட்டவணையிலும் இணைத்தல்
-        gp_item_ins = supabase.table("mg_gold_purchase_items").insert({
+        supabase.table("mg_gold_purchase_items").insert({
             "purchase_id": None,
             "item_tag_no": stk["tag_no"],
             "item_type": stk["item_type"],

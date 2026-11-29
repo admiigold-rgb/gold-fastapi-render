@@ -1728,6 +1728,23 @@
                 </label>
               </div>
             </div>
+            <div class="col-span-1 sm:col-span-2 bg-rose-50/90 p-3 rounded-2xl border-2 border-rose-400 space-y-2">
+              <div class="font-black text-rose-950 text-xs">🎯 19. CRM & லீடு மேலாண்மை அனுமதிகள் (3 தனி உரிமைகள்):</div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <label class="flex items-center space-x-2 font-bold text-rose-950 p-2 bg-white rounded-xl border border-rose-300 cursor-pointer">
+                  <input type="checkbox" id="perm_crm_upload" class="w-4 h-4 text-rose-700 rounded">
+                  <span class="text-xs font-bold">19A. 📤 CRM Upload & Admin</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-purple-950 p-2 bg-white rounded-xl border border-purple-300 cursor-pointer">
+                  <input type="checkbox" id="perm_crm_telecaller" class="w-4 h-4 text-purple-700 rounded">
+                  <span class="text-xs font-bold">19B. 📞 CRM Telecaller (1-by-1)</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-emerald-950 p-2 bg-white rounded-xl border border-emerald-300 cursor-pointer">
+                  <input type="checkbox" id="perm_crm_branch" class="w-4 h-4 text-emerald-700 rounded">
+                  <span class="text-xs font-bold">19C. 🏪 CRM கிளை லீடு உரிமை</span>
+                </label>
+              </div>
+            </div>
         
             <div class="flex justify-end">
               <button type="button" onclick="submitStaffForm()" id="btnSubmitStaff" class="brand-gradient-gold-btn font-black text-xs px-6 py-2.5 rounded-xl shadow border border-yellow-500 cursor-pointer">+ பணியாளரை உருவாக்கு</button>
@@ -6536,6 +6553,9 @@
       setChk('perm_bullion_refine', s.can_bullion_refine || s.can_manage_bullion);
       setChk('perm_bullion_vendor', s.can_bullion_vendor || s.can_manage_bullion);
       setChk('perm_bullion_stock', s.can_bullion_stock || s.can_manage_bullion);
+      setChk('perm_crm_upload', s.can_crm_upload);
+      setChk('perm_crm_telecaller', s.can_crm_telecaller);
+      setChk('perm_crm_branch', s.can_crm_branch);
     }
 
     function cancelStaffEdit() {
@@ -6573,7 +6593,11 @@
       if (elBankCancel) elBankCancel.checked = false;
       const elMisCancel = document.getElementById('perm_mis_menu');
       if (elMisCancel) elMisCancel.checked = false;
-      ['perm_bullion_dash', 'perm_bullion_melt', 'perm_bullion_refine', 'perm_bullion_vendor', 'perm_bullion_stock'].forEach(elId => {
+      [
+        'perm_bullion_dash', 'perm_bullion_melt', 'perm_bullion_refine',
+        'perm_bullion_vendor', 'perm_bullion_stock',
+        'perm_crm_upload', 'perm_crm_telecaller', 'perm_crm_branch'
+      ].forEach(elId => {
         const el = document.getElementById(elId);
         if (el) el.checked = false;
       });
@@ -6615,7 +6639,10 @@
         can_bullion_melt: document.getElementById('perm_bullion_melt')?.checked || false,
         can_bullion_refine: document.getElementById('perm_bullion_refine')?.checked || false,
         can_bullion_vendor: document.getElementById('perm_bullion_vendor')?.checked || false,
-        can_bullion_stock: document.getElementById('perm_bullion_stock')?.checked || false
+        can_bullion_stock: document.getElementById('perm_bullion_stock')?.checked || false,
+        can_crm_upload: document.getElementById('perm_crm_upload')?.checked || false,
+        can_crm_telecaller: document.getElementById('perm_crm_telecaller')?.checked || false,
+        can_crm_branch: document.getElementById('perm_crm_branch')?.checked || false
       };
   
       try {
@@ -17237,6 +17264,671 @@
 
     setInterval(buildBullionTopTabAndPage, 900);
     setTimeout(buildBullionTopTabAndPage, 400);
+  })();
+</script>
+  <!-- 🎯 ENTERPRISE CRM & PULSING BRANCH LEAD WIDGET -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  @keyframes crmPulseGlow {
+    0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.85); }
+    50% { transform: scale(1.06); box-shadow: 0 0 0 14px rgba(220, 38, 38, 0); }
+    100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+  }
+  .crm-pulsing-alert {
+    animation: crmPulseGlow 1.3s infinite ease-in-out;
+  }
+</style>
+
+<!-- கிளையில் மிதந்து துடித்துக் கொண்டிருக்கும் லீடு சாரளம் (Floating Window Modal) -->
+<div id="branchCrmFloatingModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-3 z-50 overflow-y-auto">
+  <div class="bg-white rounded-3xl p-5 max-w-4xl w-full shadow-2xl space-y-4 border-2 border-rose-500 my-auto max-h-[92vh] overflow-y-auto">
+    <div class="flex flex-wrap justify-between items-center gap-2 border-b border-rose-100 pb-3">
+      <div>
+        <h3 class="text-base font-extrabold text-rose-700">🎯 கிளை வாடிக்கையாளர் லீடுகள் & உடனடி நடவடிக்கை (Branch Lead Hub)</h3>
+        <p class="text-[11px] text-slate-500">வந்த லீடுகளிடம் பேசி பிசினஸ் எண்ணைப் பதியவும் அல்லது காரணத்தைக் குறிப்பிட்டு மூடவும்</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="window.loadBranchCrmLeads()" class="px-3 py-1.5 bg-rose-100 text-rose-800 rounded-xl text-xs font-black cursor-pointer">🔄 புதுப்பி</button>
+        <button type="button" onclick="window.closeBranchCrmModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2 cursor-pointer">✕</button>
+      </div>
+    </div>
+
+    <!-- கிளையினருக்குக் கிடைக்கும் லீடை குறிப்பிட்ட கிளைக்கு ஒதுக்கும் படிவம் -->
+    <div class="bg-purple-50/80 p-3.5 rounded-2xl border border-purple-200 space-y-2 text-xs">
+      <div class="font-black text-brand-violet">➕ கிளைக்குக் கிடைத்த புதிய லீடை பதிவு செய் / குறிப்பிட்ட கிளைக்கு அனுப்பு:</div>
+      <div class="grid grid-cols-1 sm:grid-cols-6 gap-2">
+        <input type="text" id="br_crm_new_name" placeholder="வாடிக்கையாளர் பெயர் *" class="border p-2 rounded-xl bg-white font-bold">
+        <input type="tel" id="br_crm_new_mob" maxlength="10" placeholder="10 இலக்க மொபைல் *" class="border p-2 rounded-xl bg-white font-mono font-bold">
+        <select id="br_crm_new_prod" class="border p-2 rounded-xl bg-white font-bold">
+          <option value="GOLD_LOAN">Gold Loan (GL)</option>
+          <option value="GOLD_PURCHASE">Old Gold Sale (GP)</option>
+          <option value="GSS">Gold Savings (GSS)</option>
+          <option value="TAKEOVER">Loan Takeover</option>
+          <option value="RETAIL_SALES">New Jewelry (GS)</option>
+        </select>
+        <select id="br_crm_new_branch" class="border p-2 rounded-xl bg-white font-bold text-brand-violet"></select>
+        <input type="text" id="br_crm_new_notes" placeholder="விவரம் / குறிப்பு" class="border p-2 rounded-xl bg-white">
+        <button type="button" onclick="window.submitBranchDirectLead()" style="background-color:#723a91;color:#fff;" class="py-2 px-3 rounded-xl font-black shadow cursor-pointer">🚀 அனுப்பு</button>
+      </div>
+    </div>
+
+    <!-- கிளைக்கு வந்த லீடுகள் பட்டியல் -->
+    <div id="branchCrmLeadsListBox" class="space-y-2.5 text-xs"></div>
+  </div>
+</div>
+
+<script>
+  (function initEnterpriseCrmSystem() {
+    if (window._enterpriseCrmReady) return;
+    window._enterpriseCrmReady = true;
+
+    let activeTelecallerLead = null;
+    let parsedExcelLeads = [];
+
+    function getCrmPerms() {
+      const u = window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || 'null');
+      const p = u?.permissions || {};
+      const upload = Boolean(p.can_crm_upload === true);
+      const tele = Boolean(p.can_crm_telecaller === true);
+      const branch = Boolean(p.can_crm_branch === true);
+      const showTopTab = Boolean(upload || tele);
+      return { u, upload, tele, branch, showTopTab };
+    }
+
+    function ensureCrmTabAndFloatingWidget() {
+      const mainDash = document.getElementById('mainDashboard');
+      const navBox = document.getElementById('navButtonsContainer');
+      if (!mainDash || !navBox) return;
+
+      const cp = getCrmPerms();
+
+      // 1. மேல் பட்டையில் '🎯 CRM மையம்' டேப் (Upload / Admin அல்லது Telecaller உரிமை உள்ளவர்களுக்கு)
+      let navBtn = document.getElementById('btn_crmHubTab');
+      if (!cp.showTopTab) {
+        if (navBtn) navBtn.remove();
+        const pg = document.getElementById('crmHubTab');
+        if (pg) pg.classList.add('hidden');
+      } else {
+        if (!navBtn) {
+          navBtn = document.createElement('button');
+          navBtn.type = 'button';
+          navBtn.id = 'btn_crmHubTab';
+          navBtn.innerHTML = '🎯 CRM மையம்';
+          navBtn.className = 'px-3.5 py-1.5 text-xs font-bold rounded-xl bg-purple-900 bg-opacity-40 text-purple-100 hover:bg-opacity-60 border border-purple-400 cursor-pointer';
+          navBtn.onclick = () => window.switchTab('crmHubTab');
+          navBox.appendChild(navBtn);
+        }
+
+        if (!document.getElementById('crmHubTab')) {
+          const sec = document.createElement('div');
+          sec.id = 'crmHubTab';
+          sec.className = 'hidden space-y-5';
+          sec.innerHTML = `
+            <div class="bg-white p-5 rounded-3xl shadow-sm border-2 border-rose-400 space-y-4">
+              <div class="flex flex-wrap justify-between items-center gap-2 border-b border-rose-100 pb-3">
+                <div>
+                  <h2 class="text-base font-extrabold text-brand-violet">🎯 வாடிக்கையாளர் CRM & டெலிகாலிங் மையம்</h2>
+                  <p class="text-[11px] text-slate-500">மொத்த எக்ஸல் பதிவேற்றம் ➔ 1-by-1 Shared Queue டெலிகாலிங் ➔ கிளை ஒதுக்கீடு ➔ அட்மின் கண்காணிப்பு</p>
+                </div>
+                <button type="button" onclick="window.loadCrmAdminDashboard()" class="px-4 py-1.5 bg-purple-100 text-brand-violet rounded-xl text-xs font-black cursor-pointer">🔄 புதுப்பி</button>
+              </div>
+
+              <!-- உள் டேப்கள் -->
+              <div class="flex flex-wrap gap-2 border-b border-slate-200 pb-2 text-xs">
+                <button type="button" id="crmSubBtn_TELE" onclick="window.switchCrmSubTab('TELE')" class="px-4 py-2 rounded-xl font-black cursor-pointer">📞 1. டெலிகாலர் 1-by-1 & நேரடி கால்</button>
+                <button type="button" id="crmSubBtn_UPLOAD" onclick="window.switchCrmSubTab('UPLOAD')" class="px-4 py-2 rounded-xl font-bold cursor-pointer">📤 2. மொத்த எக்ஸல் அப்லோடு (Bulk Upload)</button>
+                <button type="button" id="crmSubBtn_ADMIN" onclick="window.switchCrmSubTab('ADMIN')" class="px-4 py-2 rounded-xl font-bold cursor-pointer">📊 3. அட்மின் கண்காணிப்பு & அறிக்கை</button>
+              </div>
+
+              <!-- ==================== 1. டெலிகாலர் 1-by-1 & நேரடி கால் ==================== -->
+              <div id="crmSub_TELE" class="hidden space-y-4 text-xs">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <!-- இடது: 1-by-1 Shared Queue Dialer -->
+                  <div class="bg-purple-50/80 p-4 rounded-2xl border-2 border-brand-violet space-y-3">
+                    <div class="flex justify-between items-center">
+                      <span class="font-black text-brand-violet text-sm">📞 1-by-1 அடுத்த அழைப்பு (Shared Queue)</span>
+                      <button type="button" onclick="window.fetchNextTelecallerLead()" style="background-color:#723a91;color:#fff;" class="px-4 py-2 rounded-xl font-black shadow cursor-pointer">▶ அடுத்த எண் எடு (Next Lead)</button>
+                    </div>
+
+                    <div id="telecallerActiveCard" class="bg-white p-4 rounded-2xl border border-purple-200 space-y-3">
+                      <p class="text-slate-500 text-center py-4 font-bold">மேலே உள்ள <b>"▶ அடுத்த எண் எடு"</b> பொத்தானை அழுத்தினால் அடுத்த வாடிக்கையாளர் விவரம் வரும்.</p>
+                    </div>
+                  </div>
+
+                  <!-- வலது: நேரடியாக வரும் கால் பதிவு (Inbound Call -> கிளைக்கு ஒதுக்குதல்) -->
+                  <div class="bg-amber-50/80 p-4 rounded-2xl border-2 border-amber-400 space-y-3">
+                    <div class="font-black text-amber-950 text-sm">📲 நேரடி உள்வரும் கால் பதிவு (Inbound Call ➔ கிளைக்கு அனுப்புக)</div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input type="text" id="inb_cust_name" placeholder="வாடிக்கையாளர் பெயர் *" class="border p-2 rounded-xl bg-white font-bold">
+                      <input type="tel" id="inb_cust_mob" maxlength="10" placeholder="10 இலக்க மொபைல் எண் *" class="border p-2 rounded-xl bg-white font-mono font-bold">
+                      <input type="text" id="inb_cust_area" placeholder="ஊர் / பகுதி" class="border p-2 rounded-xl bg-white">
+                      <select id="inb_cust_prod" class="border p-2 rounded-xl bg-white font-bold text-brand-violet">
+                        <option value="GOLD_LOAN">Gold Loan (நகைக் கடன்)</option>
+                        <option value="GOLD_PURCHASE">Old Gold Sale (பழைய நகை விற்பனை)</option>
+                        <option value="GSS">Gold Savings Scheme (தங்கச் சேமிப்பு)</option>
+                        <option value="TAKEOVER">Loan Takeover (கடன் மாற்றம்)</option>
+                        <option value="RETAIL_SALES">New Jewelry (புதிய நகை வாங்குதல்)</option>
+                      </select>
+                      <select id="inb_cust_branch" class="border-2 border-emerald-400 p-2 rounded-xl bg-white font-bold text-emerald-900 sm:col-span-2"></select>
+                      <textarea id="inb_cust_notes" rows="2" placeholder="வாடிக்கையாளர் பேசிய முழு விவரம் *" class="border p-2 rounded-xl bg-white sm:col-span-2"></textarea>
+                    </div>
+                    <button type="button" onclick="window.submitInboundLeadToBranch()" style="background-color:#059669;color:#fff;" class="w-full py-2.5 rounded-xl font-black shadow cursor-pointer">
+                      🚀 பதிவு செய்து குறிப்பிட்ட கிளைக்கு அனுப்பு
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- ==================== 2. மொத்த எக்ஸல் அப்லோடு (BULK UPLOAD) ==================== -->
+              <div id="crmSub_UPLOAD" class="hidden space-y-4 text-xs">
+                <div class="bg-indigo-50/80 p-4 rounded-2xl border-2 border-indigo-300 space-y-3">
+                  <div class="flex flex-wrap justify-between items-center gap-2">
+                    <div class="font-black text-indigo-950 text-sm">📤 எக்ஸல் / CSV மூலம் வாடிக்கையாளர் எண்களை மொத்தமாகப் பதிவேற்றுதல்</div>
+                    <button type="button" onclick="window.downloadSampleCrmExcel()" class="px-3 py-1.5 bg-white border border-indigo-400 text-indigo-900 rounded-xl font-bold cursor-pointer">📥 மாதிரி Excel பதிவிறக்கு</button>
+                  </div>
+                  <p class="text-[11px] text-slate-600">எக்ஸல் கோப்பில் <b>Name, Mobile, Area, Source, Product, Remarks</b> என்ற நெடுவரிசைகள் இருக்கலாம். பதிவேற்றியவுடன் இவை பொது வரிசையில் (Shared Queue) சேர்ந்து, டெலிகாலர்கள் 1-by-1 பேசும்போது வரிசையாக வரும்.</p>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <input type="text" id="crm_batch_tag" placeholder="பேட்ச் பெயர் (எ.கா: FB-Nov2026)" class="border p-2 rounded-xl bg-white font-bold">
+                    <input type="file" id="crm_excel_file" accept=".xlsx,.xls,.csv" onchange="window.handleCrmExcelSelect(event)" class="border p-2 rounded-xl bg-white">
+                    <button type="button" onclick="window.uploadParsedCrmLeads()" style="background-color:#4f46e5;color:#fff;" class="py-2 px-4 rounded-xl font-black shadow cursor-pointer">⬆️ மொத்தமாக அப்லோடு செய்</button>
+                  </div>
+                  <div id="crmExcelPreviewBox" class="text-[11px] font-bold text-emerald-800"></div>
+                </div>
+              </div>
+
+              <!-- ==================== 3. அட்மின் கண்காணிப்பு டேஷ்போர்டு ==================== -->
+              <div id="crmSub_ADMIN" class="hidden space-y-4 text-xs">
+                <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                  <div class="p-3 rounded-2xl bg-purple-50 border border-purple-300">
+                    <span class="text-purple-900 block font-bold text-[10.5px]">மொத்த லீடுகள்:</span>
+                    <b id="crm_kpi_total" class="text-lg font-black text-brand-violet">0</b>
+                  </div>
+                  <div class="p-3 rounded-2xl bg-amber-50 border border-amber-300">
+                    <span class="text-amber-900 block font-bold text-[10.5px]">டெலிகாலர் வரிசையில்:</span>
+                    <b id="crm_kpi_queue" class="text-lg font-black text-amber-900">0</b>
+                  </div>
+                  <div class="p-3 rounded-2xl bg-rose-50 border border-rose-300">
+                    <span class="text-rose-900 block font-bold text-[10.5px]">கிளைகளில் நிலுவை:</span>
+                    <b id="crm_kpi_branch" class="text-lg font-black text-rose-700">0</b>
+                  </div>
+                  <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-300">
+                    <span class="text-emerald-900 block font-bold text-[10.5px]">பிசினஸாக மாறியவை:</span>
+                    <b id="crm_kpi_conv" class="text-lg font-black text-emerald-700">0</b>
+                  </div>
+                  <div class="p-3 rounded-2xl bg-indigo-50 border border-indigo-300">
+                    <span class="text-indigo-900 block font-bold text-[10.5px]">Conversion விகிதம்:</span>
+                    <b id="crm_kpi_rate" class="text-lg font-black text-indigo-900">0%</b>
+                  </div>
+                </div>
+
+                <div class="overflow-x-auto border-2 border-purple-100 rounded-2xl max-h-96 overflow-y-auto">
+                  <table class="w-full text-left text-xs">
+                    <thead class="bg-purple-100 text-brand-violet sticky top-0">
+                      <tr>
+                        <th class="p-2.5">Lead ID</th>
+                        <th class="p-2.5">வாடிக்கையாளர் & மொபைல்</th>
+                        <th class="p-2.5">புராடக்ட்</th>
+                        <th class="p-2.5">நிலை (Stage)</th>
+                        <th class="p-2.5">ஒதுக்கப்பட்ட கிளை</th>
+                        <th class="p-2.5">பிசினஸ் எண் / காரணம்</th>
+                      </tr>
+                    </thead>
+                    <tbody id="crmAdminLeadsTbody" class="divide-y divide-purple-100"></tbody>
+                  </table>
+                </div>
+              </div>
+
+            </div>
+          `;
+          const refTab = document.getElementById('bullionHubTab') || document.getElementById('misTab') || mainDash.lastElementChild;
+          if (refTab && refTab.parentElement) refTab.parentElement.appendChild(sec);
+          else mainDash.appendChild(sec);
+        }
+
+        // உரிமைகளுக்கு ஏற்ப உள் டேப்களைக் காட்டுதல்
+        const btnTele = document.getElementById('crmSubBtn_TELE');
+        const btnUp = document.getElementById('crmSubBtn_UPLOAD');
+        const btnAdm = document.getElementById('crmSubBtn_ADMIN');
+        if (btnTele) btnTele.style.display = cp.tele ? '' : 'none';
+        if (btnUp) btnUp.style.display = cp.upload ? '' : 'none';
+        if (btnAdm) btnAdm.style.display = cp.upload ? '' : 'none';
+
+        if (!window._crmDefaultSubSet) {
+          window._crmDefaultSubSet = true;
+          window.switchCrmSubTab(cp.tele ? 'TELE' : 'UPLOAD');
+        }
+      }
+
+      // 2. கிளையில் மிதந்து துடித்துக் கொண்டிருக்கும் சாரளப் பொத்தான் (Branch Pulsing Floating Button)
+      let fltBtn = document.getElementById('btnFloatingBranchCrmPulse');
+      if (!cp.branch) {
+        if (fltBtn) fltBtn.remove();
+      } else if (!fltBtn) {
+        fltBtn = document.createElement('button');
+        fltBtn.type = 'button';
+        fltBtn.id = 'btnFloatingBranchCrmPulse';
+        fltBtn.innerHTML = '🎯 கிளை லீடுகள் (0)';
+        fltBtn.style.cssText = 'position:fixed; bottom:18px; left:18px; z-index:9998; background:linear-gradient(135deg,#dc2626,#991b1b); color:#fff; border:2px solid #f7dc7c; padding:10px 16px; border-radius:999px; font-size:12px; font-weight:900; cursor:pointer; box-shadow:0 6px 20px rgba(0,0,0,0.35);';
+        fltBtn.onclick = () => window.openBranchCrmModal();
+        document.body.appendChild(fltBtn);
+        window.pollBranchCrmLeadCount();
+      }
+    }
+
+    window.switchCrmSubTab = function(key) {
+      ['TELE', 'UPLOAD', 'ADMIN'].forEach(k => {
+        const el = document.getElementById(`crmSub_${k}`);
+        const btn = document.getElementById(`crmSubBtn_${k}`);
+        if (el) el.classList.toggle('hidden', k !== key);
+        if (btn) {
+          btn.className = (k === key)
+            ? 'px-4 py-2 rounded-xl brand-gradient-gold-btn border border-yellow-500 font-black cursor-pointer shadow'
+            : 'px-4 py-2 rounded-xl bg-purple-100 text-brand-violet border border-purple-200 font-bold cursor-pointer';
+        }
+      });
+      if (key === 'ADMIN') window.loadCrmAdminDashboard();
+      populateCrmBranchDropdowns();
+    };
+
+    async function populateCrmBranchDropdowns() {
+      if (!Array.isArray(branchesCache) || branchesCache.length === 0) {
+        try {
+          const r = await fetch('/api/admin/branches');
+          const d = await r.json();
+          branchesCache = d.data || [];
+        } catch (e) {}
+      }
+      const opts = `<option value="">-- கிளை தேர்வு செய்க --</option>` +
+        (branchesCache || []).map(b => `<option value="${b.id}">${b.branch_name} (${b.branch_code})</option>`).join('');
+      ['inb_cust_branch', 'br_crm_new_branch', 'tele_assign_branch'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el && el.options.length <= 1) el.innerHTML = opts;
+      });
+    }
+
+    // 1-by-1 Next Lead எடுத்தல்
+    window.fetchNextTelecallerLead = async function() {
+      const u = getCrmPerms().u;
+      if (!u) return;
+      await populateCrmBranchDropdowns();
+
+      const res = await fetch('/api/crm/telecaller/next-lead', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ telecaller_id: u.id })
+      });
+      const out = await res.json();
+      const card = document.getElementById('telecallerActiveCard');
+      if (!card) return;
+
+      if (out.status === 'empty' || !out.lead) {
+        activeTelecallerLead = null;
+        card.innerHTML = `<p class="text-emerald-700 font-black text-center py-4">${out.message || 'அனைத்து எண்களும் முடிந்துவிட்டன!'}</p>`;
+        return;
+      }
+
+      activeTelecallerLead = out.lead;
+      const ld = out.lead;
+      const brOpts = `<option value="">-- கிளை தேர்வு செய்க --</option>` +
+        (branchesCache || []).map(b => `<option value="${b.id}">${b.branch_name} (${b.branch_code})</option>`).join('');
+
+      card.innerHTML = `
+        <div class="flex justify-between items-center border-b pb-2">
+          <span class="px-2.5 py-0.5 bg-purple-100 text-brand-violet rounded font-mono font-black">${ld.lead_code}</span>
+          <span class="px-2.5 py-0.5 bg-amber-100 text-amber-950 rounded font-bold text-[11px]">${ld.lead_source || 'MARKETING'}</span>
+        </div>
+        <div class="space-y-1">
+          <div class="text-base font-black text-slate-900">${ld.customer_name}</div>
+          <div class="flex items-center gap-3">
+            <span class="text-lg font-mono font-black text-emerald-700">📞 ${ld.mobile}</span>
+            <a href="tel:${ld.mobile}" class="px-3 py-1 bg-emerald-600 text-white rounded-xl font-black text-xs">Call Now</a>
+          </div>
+          <div class="text-[11px] text-slate-600">ஊர்: <b>${ld.area_or_city || '-'}</b> | முந்தைய குறிப்பு: <b>${ld.remarks || '-'}</b></div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">1. அழைப்பு முடிவு (Outcome) *</label>
+            <select id="tele_outcome" onchange="document.getElementById('tele_branch_wrap').classList.toggle('hidden', this.value!=='HOT_LEAD')" class="w-full border-2 border-purple-300 p-2 rounded-xl font-bold bg-white">
+              <option value="HOT_LEAD">🔥 HOT LEAD (உடனே கிளைக்கு அனுப்பு)</option>
+              <option value="FOLLOW_UP">⏰ FOLLOW UP (மீண்டும் அழைக்க)</option>
+              <option value="NO_RESPONSE">📵 No Response / Switched Off</option>
+              <option value="NOT_INTERESTED">❌ Not Interested</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">2. நமது புராடக்ட் (Product) *</label>
+            <select id="tele_product" class="w-full border p-2 rounded-xl font-bold bg-white text-brand-violet">
+              <option value="GOLD_LOAN" ${ld.product_interest==='GOLD_LOAN'?'selected':''}>Gold Loan (நகைக் கடன்)</option>
+              <option value="GOLD_PURCHASE" ${ld.product_interest==='GOLD_PURCHASE'?'selected':''}>Old Gold Sale (பழைய நகை விற்பனை)</option>
+              <option value="GSS" ${ld.product_interest==='GSS'?'selected':''}>Gold Savings (GSS)</option>
+              <option value="TAKEOVER" ${ld.product_interest==='TAKEOVER'?'selected':''}>Loan Takeover</option>
+              <option value="RETAIL_SALES" ${ld.product_interest==='RETAIL_SALES'?'selected':''}>New Jewelry (GS)</option>
+            </select>
+          </div>
+          <div id="tele_branch_wrap" class="sm:col-span-2">
+            <label class="block font-bold text-rose-700 mb-1">3. எந்தக் கிளைக்கு ஒதுக்க வேண்டும்? *</label>
+            <select id="tele_assign_branch" class="w-full border-2 border-rose-400 p-2 rounded-xl font-bold bg-rose-50 text-rose-950">${brOpts}</select>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block font-bold text-slate-700 mb-1">4. பேசிய விவரம் / குறிப்பு *</label>
+            <input type="text" id="tele_notes" placeholder="வாடிக்கையாளர் கூறிய விவரம்..." class="w-full border p-2 rounded-xl bg-white">
+          </div>
+        </div>
+        <button type="button" onclick="window.saveTelecallerAndLoadNext()" style="background-color:#059669;color:#fff;" class="w-full py-2.5 rounded-xl font-black shadow cursor-pointer">
+          💾 அப்டேட் செய் & அடுத்த எண் எடு ➔
+        </button>
+      `;
+    };
+
+    window.saveTelecallerAndLoadNext = async function() {
+      if (!activeTelecallerLead) return;
+      const u = getCrmPerms().u;
+      const outcome = document.getElementById('tele_outcome')?.value;
+      const prod = document.getElementById('tele_product')?.value;
+      const brId = parseInt(document.getElementById('tele_assign_branch')?.value) || 0;
+      const notes = document.getElementById('tele_notes')?.value.trim() || '';
+
+      if (outcome === 'HOT_LEAD' && !brId) return alert("Hot Lead-ஐ அனுப்ப வேண்டிய கிளையைத் தேர்வு செய்யவும்!");
+
+      const res = await fetch('/api/crm/telecaller/update-call', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lead_id: activeTelecallerLead.id,
+          telecaller_id: u?.id || 1,
+          outcome: outcome,
+          product_interest: prod,
+          assigned_branch_id: brId,
+          notes: notes
+        })
+      });
+      const out = await res.json();
+      if (!res.ok) return alert("❌ " + (out.detail || "பிழை"));
+      await window.fetchNextTelecallerLead();
+    };
+
+    // நேரடி உள்வரும் கால் பதிவு
+    window.submitInboundLeadToBranch = async function() {
+      const u = getCrmPerms().u;
+      const name = document.getElementById('inb_cust_name')?.value.trim();
+      const mob = document.getElementById('inb_cust_mob')?.value.trim();
+      const area = document.getElementById('inb_cust_area')?.value.trim();
+      const prod = document.getElementById('inb_cust_prod')?.value;
+      const brId = parseInt(document.getElementById('inb_cust_branch')?.value) || 0;
+      const notes = document.getElementById('inb_cust_notes')?.value.trim();
+
+      if (!name || mob.length !== 10 || !brId) return alert("பெயர், 10 இலக்க மொபைல் எண் மற்றும் கிளையை உள்ளிடவும்.");
+
+      const res = await fetch('/api/crm/create-and-assign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer_name: name, mobile: mob, area_or_city: area,
+          lead_source: 'INBOUND_CALL', product_interest: prod,
+          assigned_branch_id: brId, notes: notes, staff_id: u?.id || 1
+        })
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ("❌ " + out.detail));
+      if (res.ok) {
+        document.getElementById('inb_cust_name').value = '';
+        document.getElementById('inb_cust_mob').value = '';
+        document.getElementById('inb_cust_notes').value = '';
+      }
+    };
+
+    // Excel / CSV கையாளுதல்
+    window.downloadSampleCrmExcel = function() {
+      const csv = "Name,Mobile,Area,Source,Product,Remarks\nரமேஷ் குமார்,9876543210,நாகர்கோவில்,FACEBOOK,GOLD_LOAN,50 கிராம் நகைக் கடன் தேவை\nகவிதா,9876543211,மணக்குடி,PAMPHLET,GOLD_PURCHASE,பழைய நகை விற்க விருப்பம்\n";
+      const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = "Muthusise_CRM_Sample.csv";
+      a.click();
+    };
+
+    window.handleCrmExcelSelect = function(evt) {
+      const file = evt.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const wb = XLSX.read(e.target.result, { type: 'binary' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(ws);
+        parsedExcelLeads = rows.map(r => ({
+          customer_name: r.Name || r.name || r['பெயர்'] || 'வாடிக்கையாளர்',
+          mobile: String(r.Mobile || r.mobile || r.Phone || r['மொபைல்'] || ''),
+          area_or_city: r.Area || r.City || r['ஊர்'] || '',
+          lead_source: r.Source || 'MARKETING',
+          product_interest: r.Product || 'GOLD_LOAN',
+          remarks: r.Remarks || r.Notes || ''
+        }));
+        const box = document.getElementById('crmExcelPreviewBox');
+        if (box) box.innerText = `✅ கோப்பிலிருந்து ${parsedExcelLeads.length} வாடிக்கையாளர் எண்கள் படிக்கப்பட்டுள்ளன. "மொத்தமாக அப்லோடு செய்" அழுத்தவும்.`;
+      };
+      reader.readAsBinaryString(file);
+    };
+
+    window.uploadParsedCrmLeads = async function() {
+      if (parsedExcelLeads.length === 0) return alert("முதலில் Excel / CSV கோப்பைத் தேர்வு செய்யவும்.");
+      const u = getCrmPerms().u;
+      const tag = document.getElementById('crm_batch_tag')?.value.trim() || '';
+      const res = await fetch('/api/crm/bulk-upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ leads: parsedExcelLeads, batch_tag: tag, staff_id: u?.id || 1 })
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ("❌ " + out.detail));
+      if (res.ok) {
+        parsedExcelLeads = [];
+        document.getElementById('crm_excel_file').value = '';
+        document.getElementById('crmExcelPreviewBox').innerText = '';
+      }
+    };
+
+    // அட்மின் CRM டேஷ்போர்டு
+    window.loadCrmAdminDashboard = async function() {
+      try {
+        const res = await fetch('/api/crm/admin/overview?t=' + Date.now());
+        const out = await res.json();
+        const k = out.kpis || {};
+        document.getElementById('crm_kpi_total').innerText = k.total_leads || 0;
+        document.getElementById('crm_kpi_queue').innerText = k.in_telecaller_queue || 0;
+        document.getElementById('crm_kpi_branch').innerText = k.pending_at_branches || 0;
+        document.getElementById('crm_kpi_conv').innerText = k.converted_business || 0;
+        document.getElementById('crm_kpi_rate').innerText = `${k.conversion_rate_pct || 0}%`;
+
+        const tbody = document.getElementById('crmAdminLeadsTbody');
+        if (tbody) {
+          const list = out.recent_leads || [];
+          tbody.innerHTML = list.length === 0
+            ? `<tr><td colspan="6" class="p-4 text-center text-slate-400">லீடுகள் இல்லை</td></tr>`
+            : list.map(l => `
+                <tr>
+                  <td class="p-2.5 font-mono font-bold text-brand-violet">${l.lead_code}</td>
+                  <td class="p-2.5"><b>${l.customer_name}</b><br><span class="font-mono text-[11px]">${l.mobile}</span></td>
+                  <td class="p-2.5 font-bold">${l.product_interest}</td>
+                  <td class="p-2.5"><span class="px-2 py-0.5 rounded font-bold text-[10px] ${l.lead_stage==='CONVERTED'?'bg-emerald-100 text-emerald-900':(l.lead_stage==='ASSIGNED_TO_BRANCH'?'bg-rose-100 text-rose-900':'bg-slate-100 text-slate-800')}">${l.lead_stage}</span></td>
+                  <td class="p-2.5 font-bold text-indigo-900">${l.assigned_branch_name || '-'}</td>
+                  <td class="p-2.5 text-[11px]">${l.lead_stage==='CONVERTED' ? `<b class="text-emerald-700">✅ ${l.converted_business_type} #${l.converted_ref_no}</b>` : (l.branch_remarks || l.telecaller_notes || '-')}</td>
+                </tr>
+              `).join('');
+        }
+      } catch (e) {}
+    };
+
+    // கிளை மிதக்கும் சாரளம் (Pulsing Floating Window)
+    window.pollBranchCrmLeadCount = async function() {
+      const cp = getCrmPerms();
+      if (!cp.branch || !cp.u?.branch_id) return;
+      try {
+        const res = await fetch(`/api/crm/branch/${cp.u.branch_id}/leads?t=` + Date.now());
+        const out = await res.json();
+        const cnt = out.pending_count || 0;
+        const btn = document.getElementById('btnFloatingBranchCrmPulse');
+        if (btn) {
+          btn.innerHTML = `🎯 கிளை லீடுகள் (${cnt})`;
+          if (cnt > 0) btn.classList.add('crm-pulsing-alert');
+          else btn.classList.remove('crm-pulsing-alert');
+        }
+      } catch (e) {}
+    };
+
+    window.openBranchCrmModal = async function() {
+      const m = document.getElementById('branchCrmFloatingModal');
+      if (!m) return;
+      m.classList.remove('hidden');
+      m.style.display = 'flex';
+      await populateCrmBranchDropdowns();
+      await window.loadBranchCrmLeads();
+    };
+
+    window.closeBranchCrmModal = function() {
+      const m = document.getElementById('branchCrmFloatingModal');
+      if (m) { m.classList.add('hidden'); m.style.display = 'none'; }
+    };
+
+    window.loadBranchCrmLeads = async function() {
+      const u = getCrmPerms().u;
+      if (!u?.branch_id) return;
+      const res = await fetch(`/api/crm/branch/${u.branch_id}/leads?t=` + Date.now());
+      const out = await res.json();
+      const box = document.getElementById('branchCrmLeadsListBox');
+      if (!box) return;
+
+      const leads = out.leads || [];
+      box.innerHTML = leads.length === 0
+        ? `<p class="text-center text-slate-400 py-4">இந்தக் கிளைக்கு இன்னும் லீடுகள் ஒதுக்கப்படவில்லை.</p>`
+        : leads.map(l => {
+            const isPending = l.lead_stage === 'ASSIGNED_TO_BRANCH';
+            return `
+              <div class="p-3.5 rounded-2xl border-2 ${isPending ? 'bg-rose-50/70 border-rose-400' : 'bg-slate-50 border-slate-200'} space-y-2">
+                <div class="flex flex-wrap justify-between items-center gap-2">
+                  <div>
+                    <span class="font-mono font-black text-brand-violet">${l.lead_code}</span> —
+                    <b class="text-sm text-slate-900">${l.customer_name}</b>
+                    <a href="tel:${l.mobile}" class="ml-2 px-2.5 py-0.5 bg-emerald-600 text-white rounded-lg font-mono font-bold">📞 ${l.mobile}</a>
+                  </div>
+                  <span class="px-2.5 py-0.5 rounded font-black text-[10px] ${isPending ? 'bg-rose-600 text-white' : 'bg-emerald-100 text-emerald-900'}">${l.product_interest} | ${l.lead_stage}</span>
+                </div>
+                <div class="text-[11px] text-slate-700">டெலிகாலர் குறிப்பு: <b>${l.telecaller_notes || '-'}</b></div>
+
+                ${isPending ? `
+                  <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2 border-t border-rose-200">
+                    <select id="br_act_${l.id}" onchange="document.getElementById('br_conv_fields_${l.id}').classList.toggle('hidden', this.value!=='CONVERTED')" class="border p-2 rounded-xl bg-white font-bold">
+                      <option value="CONVERTED">✅ பிசினஸ் முடிந்தது (Converted)</option>
+                      <option value="NOT_CONVERTED">❌ பிசினஸ் ஆகவில்லை (Reason)</option>
+                    </select>
+                    <div id="br_conv_fields_${l.id}" class="flex gap-1 sm:col-span-2">
+                      <select id="br_btype_${l.id}" class="w-1/3 border p-2 rounded-xl bg-white font-bold">
+                        <option value="GL">GL</option>
+                        <option value="GP">GP</option>
+                        <option value="GSS">GSS</option>
+                        <option value="GS">GS</option>
+                        <option value="TAKEOVER">Takeover</option>
+                      </select>
+                      <input type="text" id="br_refno_${l.id}" placeholder="ரசீது / கடன் எண் (Ref No) *" class="w-2/3 border-2 border-emerald-400 p-2 rounded-xl bg-white font-mono font-bold">
+                    </div>
+                    <input type="text" id="br_rem_${l.id}" placeholder="காரணம் / குறிப்பு..." class="border p-2 rounded-xl bg-white">
+                    <button type="button" onclick="window.submitBranchLeadOutcome(${l.id})" style="background-color:#059669;color:#fff;" class="py-2 px-3 rounded-xl font-black cursor-pointer sm:col-span-4">💾 நிலையை அப்டேட் செய்</button>
+                  </div>
+                ` : `<div class="text-[11px] font-bold text-emerald-800">${l.lead_stage==='CONVERTED' ? `✅ பிசினஸ் எண்: ${l.converted_business_type} #${l.converted_ref_no} (${l.branch_remarks || ''})` : `❌ காரணம்: ${l.branch_remarks || '-'}`}</div>`}
+              </div>
+            `;
+          }).join('');
+      window.pollBranchCrmLeadCount();
+    };
+
+    window.submitBranchLeadOutcome = async function(leadId) {
+      const u = getCrmPerms().u;
+      const act = document.getElementById(`br_act_${leadId}`)?.value;
+      const btype = document.getElementById(`br_btype_${leadId}`)?.value;
+      const refno = document.getElementById(`br_refno_${leadId}`)?.value.trim() || '';
+      const rem = document.getElementById(`br_rem_${leadId}`)?.value.trim() || '';
+
+      const res = await fetch('/api/crm/branch/update-outcome', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lead_id: leadId, staff_id: u?.id || 1, branch_id: u?.branch_id || 0,
+          action: act, converted_business_type: btype, converted_ref_no: refno, remarks: rem
+        })
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ("❌ " + (out.detail || "பிழை")));
+      if (res.ok) await window.loadBranchCrmLeads();
+    };
+
+    window.submitBranchDirectLead = async function() {
+      const u = getCrmPerms().u;
+      const name = document.getElementById('br_crm_new_name')?.value.trim();
+      const mob = document.getElementById('br_crm_new_mob')?.value.trim();
+      const prod = document.getElementById('br_crm_new_prod')?.value;
+      const brId = parseInt(document.getElementById('br_crm_new_branch')?.value) || 0;
+      const notes = document.getElementById('br_crm_new_notes')?.value.trim();
+
+      if (!name || mob.length !== 10 || !brId) return alert("பெயர், 10 இலக்க மொபைல் எண் மற்றும் கிளையை உள்ளிடவும்.");
+
+      const res = await fetch('/api/crm/create-and-assign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer_name: name, mobile: mob, lead_source: 'BRANCH_REFERRAL',
+          product_interest: prod, assigned_branch_id: brId, notes: notes, staff_id: u?.id || 1
+        })
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ("❌ " + out.detail));
+      if (res.ok) {
+        document.getElementById('br_crm_new_name').value = '';
+        document.getElementById('br_crm_new_mob').value = '';
+        document.getElementById('br_crm_new_notes').value = '';
+        await window.loadBranchCrmLeads();
+      }
+    };
+
+    // switchTab உடன் 'crmHubTab'-ஐ இணைத்தல்
+    const prevSwitchForCrm = window.switchTab;
+    window.switchTab = function(tabId) {
+      ensureCrmTabAndFloatingWidget();
+      const crmEl = document.getElementById('crmHubTab');
+      if (crmEl) {
+        if (tabId === 'crmHubTab') {
+          ['counterTab', 'hqApprovalTab', 'adminPanelTab', 'internalAuditTab', 'misTab', 'bullionHubTab'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) { el.classList.add('hidden'); el.style.setProperty('display', 'none', 'important'); }
+          });
+          crmEl.classList.remove('hidden');
+          crmEl.style.setProperty('display', 'block', 'important');
+          populateCrmBranchDropdowns();
+          window.loadCrmAdminDashboard();
+        } else {
+          crmEl.classList.add('hidden');
+          crmEl.style.setProperty('display', 'none', 'important');
+          if (typeof prevSwitchForCrm === 'function') prevSwitchForCrm.apply(this, arguments);
+        }
+      } else if (typeof prevSwitchForCrm === 'function') {
+        prevSwitchForCrm.apply(this, arguments);
+      }
+
+      const navBox = document.getElementById('navButtonsContainer');
+      if (navBox) {
+        navBox.querySelectorAll('button').forEach(btn => {
+          if (btn.id && btn.id.startsWith('btn_')) {
+            const active = (btn.id === `btn_${tabId}`);
+            btn.className = active
+              ? 'px-3.5 py-1.5 text-xs font-black rounded-xl brand-gradient-gold-btn border border-yellow-400 shadow cursor-pointer'
+              : 'px-3.5 py-1.5 text-xs font-bold rounded-xl bg-purple-900 bg-opacity-40 text-purple-100 hover:bg-opacity-60 border border-purple-400 cursor-pointer';
+          }
+        });
+      }
+    };
+
+    setInterval(ensureCrmTabAndFloatingWidget, 1000);
+    setInterval(window.pollBranchCrmLeadCount, 12000); // ஒவ்வொரு 12 வினாடிக்கும் கிளைக்குப் புதிய லீடு வந்ததா எனச் சரிபார்க்கும்
+    setTimeout(ensureCrmTabAndFloatingWidget, 400);
   })();
 </script>
 </body>

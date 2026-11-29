@@ -1703,10 +1703,31 @@
               <input type="checkbox" id="perm_mis_menu" class="w-4 h-4 text-purple-700 rounded">
               <span class="text-xs font-bold">📊 17. MIS மெனு & கிளை நினைவூட்டல் கண்காணிப்பு அணுகல் (MIS Menu Access)</span>
             </label>
-            <label class="flex items-center space-x-2.5 font-bold text-amber-950 col-span-1 sm:col-span-2 bg-amber-50 p-2 rounded-xl border border-amber-400 hover:bg-amber-100 cursor-pointer shadow-xs">
-              <input type="checkbox" id="perm_bullion_hub" class="w-4 h-4 text-amber-700 rounded">
-              <span class="text-xs font-bold">🏆 18. Bullion, உருக்குதல், சுத்திகரிப்பு & வியாபாரி கணக்கு அணுகல் (Bullion Hub Access)</span>
-            </label>
+            <div class="col-span-1 sm:col-span-2 bg-amber-50/90 p-3 rounded-2xl border-2 border-amber-400 space-y-2">
+              <div class="font-black text-amber-950 text-xs">🏆 18. HQ Bullion, உருக்குதல், சுத்திகரிப்பு & வியாபாரி கணக்கு அனுமதிகள் (5 தனிப் பிரிவுகள்):</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label class="flex items-center space-x-2 font-bold text-amber-950 p-2 bg-white rounded-xl border border-amber-300 cursor-pointer">
+                  <input type="checkbox" id="perm_bullion_dash" class="w-4 h-4 text-amber-700 rounded">
+                  <span class="text-xs font-bold">18A. 🏆 Bullion Hub & டேஷ்போர்டு அணுகல்</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-amber-950 p-2 bg-white rounded-xl border border-amber-300 cursor-pointer">
+                  <input type="checkbox" id="perm_bullion_melt" class="w-4 h-4 text-amber-700 rounded">
+                  <span class="text-xs font-bold">18B. 🔥 டேப் 1: உருக்குதல் (Melting + Quick Advance)</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-emerald-950 p-2 bg-white rounded-xl border border-emerald-300 cursor-pointer">
+                  <input type="checkbox" id="perm_bullion_refine" class="w-4 h-4 text-emerald-700 rounded">
+                  <span class="text-xs font-bold">18C. ✨ டேப் 2: 100% சுத்திகரிப்பு (Refining)</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-purple-950 p-2 bg-white rounded-xl border border-purple-300 cursor-pointer">
+                  <input type="checkbox" id="perm_bullion_vendor" class="w-4 h-4 text-purple-700 rounded">
+                  <span class="text-xs font-bold">18D. 🤝 டேப் 3: வியாபாரிகள் & ஆசாரிகள் கணக்கு</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-indigo-950 p-2 bg-white rounded-xl border border-indigo-300 cursor-pointer sm:col-span-2">
+                  <input type="checkbox" id="perm_bullion_stock" class="w-4 h-4 text-indigo-700 rounded">
+                  <span class="text-xs font-bold">18E. 💍 டேப் 4: புதிய நகை விற்பனை இருப்பு (Retail Stock)</span>
+                </label>
+              </div>
+            </div>
         
             <div class="flex justify-end">
               <button type="button" onclick="submitStaffForm()" id="btnSubmitStaff" class="brand-gradient-gold-btn font-black text-xs px-6 py-2.5 rounded-xl shadow border border-yellow-500 cursor-pointer">+ பணியாளரை உருவாக்கு</button>
@@ -6509,8 +6530,12 @@
       if (elBankEdit) elBankEdit.checked = !!s.can_view_bank_passbook;
       const elMisEdit = document.getElementById('perm_mis_menu');
       if (elMisEdit) elMisEdit.checked = !!s.can_access_mis;
-      const elBullionEdit = document.getElementById('perm_bullion_hub');
-      if (elBullionEdit) elBullionEdit.checked = !!s.can_manage_bullion;
+      const setChk = (elId, val) => { const el = document.getElementById(elId); if (el) el.checked = !!val; };
+      setChk('perm_bullion_dash', s.can_view_bullion_dashboard || s.can_manage_bullion);
+      setChk('perm_bullion_melt', s.can_bullion_melt || s.can_manage_bullion);
+      setChk('perm_bullion_refine', s.can_bullion_refine || s.can_manage_bullion);
+      setChk('perm_bullion_vendor', s.can_bullion_vendor || s.can_manage_bullion);
+      setChk('perm_bullion_stock', s.can_bullion_stock || s.can_manage_bullion);
     }
 
     function cancelStaffEdit() {
@@ -6548,8 +6573,10 @@
       if (elBankCancel) elBankCancel.checked = false;
       const elMisCancel = document.getElementById('perm_mis_menu');
       if (elMisCancel) elMisCancel.checked = false;
-      const elBullionCancel = document.getElementById('perm_bullion_hub');
-      if (elBullionCancel) elBullionCancel.checked = false;
+      ['perm_bullion_dash', 'perm_bullion_melt', 'perm_bullion_refine', 'perm_bullion_vendor', 'perm_bullion_stock'].forEach(elId => {
+        const el = document.getElementById(elId);
+        if (el) el.checked = false;
+      });
     }
 
     async function submitStaffForm() {
@@ -6584,7 +6611,11 @@
         can_view_360_search: document.getElementById('perm_360_search')?.checked || false,
         can_view_bank_passbook: document.getElementById('perm_bank_passbook')?.checked || false,
         can_access_mis: document.getElementById('perm_mis_menu')?.checked || false,
-        can_manage_bullion: document.getElementById('perm_bullion_hub')?.checked || false
+        can_view_bullion_dashboard: document.getElementById('perm_bullion_dash')?.checked || false,
+        can_bullion_melt: document.getElementById('perm_bullion_melt')?.checked || false,
+        can_bullion_refine: document.getElementById('perm_bullion_refine')?.checked || false,
+        can_bullion_vendor: document.getElementById('perm_bullion_vendor')?.checked || false,
+        can_bullion_stock: document.getElementById('perm_bullion_stock')?.checked || false
       };
   
       try {
@@ -16100,420 +16131,495 @@
     };
   })();
 </script>
-  <!-- 🏆 HQ BULLION, MELTING, REFINING, VENDOR & RETAIL STOCK HUB -->
-<div id="hqBullionHubModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-3 z-50 overflow-y-auto">
-  <div class="bg-white rounded-3xl p-5 max-w-6xl w-full shadow-2xl space-y-4 border-2 border-brand-gold my-auto max-h-[94vh] overflow-y-auto">
-
-    <!-- தலைப்பு -->
-    <div class="flex flex-wrap justify-between items-center gap-2 border-b border-purple-100 pb-3">
-      <div>
-        <h3 class="text-base font-extrabold text-brand-violet">🏆 HQ Bullion, உருக்குதல், சுத்திகரிப்பு & வியாபாரி கணக்கு மையம்</h3>
-        <p class="text-[11px] text-slate-500">பழைய நகை உருக்குதல் ➔ 100% சுத்திகரிப்பு ➔ வியாபாரி விற்பனை / முன்பணம் கழித்தல் / புதிய நகை கொள்முதல் ➔ கிளை விற்பனை ஒதுக்கீடு</p>
-      </div>
-      <div class="flex items-center gap-2">
-        <button type="button" onclick="loadHqBullionHubData()" class="px-3.5 py-1.5 bg-purple-100 hover:bg-purple-200 text-brand-violet rounded-xl text-xs font-black cursor-pointer">🔄 புதுப்பி</button>
-        <button type="button" onclick="closeHqBullionHubModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2 cursor-pointer">✕</button>
-      </div>
-    </div>
-
-    <!-- 1. நேரடித் தங்க இருப்புச் சுருக்கம் (Gold Balance Cards) -->
-    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
-      <div class="p-3 rounded-2xl bg-amber-50 border-2 border-amber-300">
-        <span class="text-amber-900 block font-bold text-[10.5px]">1. உருக்காத பழைய நகை (HQ):</span>
-        <b id="hb_stat_raw" class="text-base font-black text-amber-950 font-mono">0.000 g</b>
-        <span id="hb_stat_raw_cnt" class="block text-[10px] text-slate-600">0 நகைகள்</span>
-      </div>
-      <div class="p-3 rounded-2xl bg-purple-50 border-2 border-purple-300">
-        <span class="text-purple-900 block font-bold text-[10.5px]">2. உருக்கிய கட்டித் தங்கம்:</span>
-        <b id="hb_stat_melted" class="text-base font-black text-brand-violet font-mono">0.000 g</b>
-        <span id="hb_stat_melted_fine" class="block text-[10px] text-purple-800 font-bold">Fine: 0.000 g</span>
-      </div>
-      <div class="p-3 rounded-2xl bg-emerald-50 border-2 border-emerald-300">
-        <span class="text-emerald-900 block font-bold text-[10.5px]">3. சுத்திகரித்த 100% தங்கம்:</span>
-        <b id="hb_stat_pure" class="text-base font-black text-emerald-700 font-mono">0.000 g</b>
-        <span class="block text-[10px] text-slate-600">ஆசாரிக்கு வழங்கத் தயார்</span>
-      </div>
-      <div class="p-3 rounded-2xl bg-indigo-50 border-2 border-indigo-300">
-        <span class="text-indigo-900 block font-bold text-[10.5px]">4. HQ விற்பனை நகை இருப்பு:</span>
-        <b id="hb_stat_hq_retail" class="text-base font-black text-indigo-900 font-mono">0.000 g</b>
-        <span class="block text-[10px] text-slate-600">கிளைக்கு ஒதுக்கத் தயார்</span>
-      </div>
-      <div class="p-3 rounded-2xl bg-teal-50 border-2 border-teal-300">
-        <span class="text-teal-900 block font-bold text-[10.5px]">5. கிளைகளில் விற்பனை இருப்பு:</span>
-        <b id="hb_stat_br_retail" class="text-base font-black text-teal-800 font-mono">0.000 g</b>
-        <span class="block text-[10px] text-slate-600">கிளை கவுண்ட்டரில் உள்ளது</span>
-      </div>
-    </div>
-
-    <!-- உள் டேப்கள் (4 முக்கியப் பிரிவுகள்) -->
-    <div class="flex flex-wrap gap-2 border-b border-slate-200 pb-2 text-xs">
-      <button type="button" id="hbTabBtn_MELT" onclick="switchHqBullionTab('MELT')" class="px-4 py-1.5 rounded-xl bg-brand-violet text-white font-black cursor-pointer">🔥 1. உருக்குதல் (Melting)</button>
-      <button type="button" id="hbTabBtn_REFINE" onclick="switchHqBullionTab('REFINE')" class="px-4 py-1.5 rounded-xl bg-emerald-100 text-emerald-950 font-bold cursor-pointer">✨ 2. 100% சுத்திகரிப்பு (Refining)</button>
-      <button type="button" id="hbTabBtn_VENDOR" onclick="switchHqBullionTab('VENDOR')" class="px-4 py-1.5 rounded-xl bg-amber-100 text-amber-950 font-bold cursor-pointer">🤝 3. வியாபாரிகள் & ஆசாரிகள் கணக்கு</button>
-      <button type="button" id="hbTabBtn_STOCK" onclick="switchHqBullionTab('STOCK')" class="px-4 py-1.5 rounded-xl bg-indigo-100 text-indigo-950 font-bold cursor-pointer">💍 4. புதிய நகை விற்பனை இருப்பு</button>
-    </div>
-
-    <!-- ==================== பிரிவு 1: உருக்குதல் (MELTING) ==================== -->
-    <div id="hbSec_MELT" class="space-y-4 text-xs">
-      <div class="bg-amber-50/70 p-4 rounded-2xl border-2 border-amber-300 space-y-3">
-        <div class="font-black text-amber-950 text-sm">🔥 பழைய நகைகளை உருக்குதல் பதிவு (New Melting Batch)</div>
-        <div class="grid grid-cols-1 sm:grid-cols-5 gap-3">
-          <div>
-            <label class="block font-bold text-slate-700 mb-1">தேர்வு செய்த உள்ளீட்டு எடை:</label>
-            <input type="text" id="hb_melt_in_wt" readonly value="0.000 g" class="w-full border border-amber-300 p-2 rounded-xl bg-amber-100/70 font-mono font-black text-amber-950">
-          </div>
-          <div>
-            <label class="block font-bold text-slate-700 mb-1">உருக்கிய பின் கட்டி எடை (g) *</label>
-            <input type="number" step="0.001" id="hb_melt_out_wt" oninput="calcMeltingPreview()" placeholder="எ.கா: 103.800" class="w-full border-2 border-amber-400 p-2 rounded-xl bg-white font-mono font-black text-brand-violet">
-          </div>
-          <div>
-            <label class="block font-bold text-slate-700 mb-1">சராசரி தரம் (Touch %) *</label>
-            <input type="number" step="0.01" id="hb_melt_purity" oninput="calcMeltingPreview()" placeholder="எ.கா: 91.60" class="w-full border-2 border-amber-400 p-2 rounded-xl bg-white font-mono font-black text-emerald-700">
-          </div>
-          <div>
-            <label class="block font-bold text-slate-700 mb-1">கழிவு & தூய தங்கம் (Fine):</label>
-            <div id="hb_melt_preview" class="p-2 rounded-xl bg-white border border-amber-200 font-mono font-bold text-[11px] text-slate-800">கழிவு: 0.000g | Fine: 0.000g</div>
-          </div>
-          <div class="flex items-end">
-            <button type="button" onclick="submitGoldMeltingBatch()" style="background-color:#d97706;color:#fff;" class="w-full py-2.5 px-3 rounded-xl font-black shadow cursor-pointer">
-              🔥 உருக்கிப் பதிவு செய்
-            </button>
-          </div>
-        </div>
-        <input type="text" id="hb_melt_remarks" placeholder="குறிப்புகள் (விரும்பினால்)..." class="w-full border border-amber-200 p-2 rounded-xl bg-white">
-
-        <div class="font-bold text-slate-700 pt-1">உருக்க வேண்டிய HQ பழைய நகைகளைத் தேர்வு செய்க:</div>
-        <div class="overflow-x-auto border border-amber-200 rounded-xl bg-white max-h-48 overflow-y-auto">
-          <table class="w-full text-left text-xs">
-            <thead class="bg-amber-100 text-amber-950 sticky top-0">
-              <tr>
-                <th class="p-2 text-center"><input type="checkbox" onclick="toggleAllMeltItems(this.checked)"></th>
-                <th class="p-2">டேக் எண்</th>
-                <th class="p-2">நகை விவரம்</th>
-                <th class="p-2">தரம்</th>
-                <th class="p-2 text-right">நிகர எடை (g)</th>
-              </tr>
-            </thead>
-            <tbody id="hbRawMeltItemsTbody" class="divide-y divide-amber-100"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- உருக்கிய கட்டித் தங்கம் பட்டியல் -->
-      <div class="overflow-x-auto border-2 border-purple-100 rounded-2xl">
-        <table class="w-full text-left text-xs">
-          <thead class="bg-purple-100 text-brand-violet">
-            <tr>
-              <th class="p-2.5">Batch No</th>
-              <th class="p-2.5">தேதி</th>
-              <th class="p-2.5 text-right">உள்ளீடு (g)</th>
-              <th class="p-2.5 text-right">உருக்கிய கட்டி (g)</th>
-              <th class="p-2.5 text-right">கழிவு (Loss)</th>
-              <th class="p-2.5 text-center">சராசரி தரம் %</th>
-              <th class="p-2.5 text-right">தூய தங்கம் (Fine)</th>
-              <th class="p-2.5 text-center">நிலை</th>
-            </tr>
-          </thead>
-          <tbody id="hbMeltedBatchesTbody" class="divide-y divide-purple-100"></tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- ==================== பிரிவு 2: 100% சுத்திகரிப்பு (REFINING) ==================== -->
-    <div id="hbSec_REFINE" class="hidden space-y-4 text-xs">
-      <div class="bg-emerald-50/70 p-4 rounded-2xl border-2 border-emerald-300 space-y-3">
-        <div class="font-black text-emerald-950 text-sm">✨ உருக்கிய தங்கத்தை 100% தூய தங்கமாக மாற்றுதல் (Refining to 100% Pure Gold)</div>
-        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
-          <div>
-            <label class="block font-bold text-slate-700 mb-1">சுத்திகரிப்புக்குப் பின் 100% எடை (g) *</label>
-            <input type="number" step="0.001" id="hb_ref_pure_wt" placeholder="எ.கா: 94.850" class="w-full border-2 border-emerald-400 p-2 rounded-xl bg-white font-mono font-black text-emerald-800">
-          </div>
-          <div>
-            <label class="block font-bold text-slate-700 mb-1">சுத்திகரிப்புச் செலவு (₹)</label>
-            <input type="number" step="0.01" id="hb_ref_chg" value="0" class="w-full border border-emerald-300 p-2 rounded-xl bg-white font-bold">
-          </div>
-          <div>
-            <label class="block font-bold text-slate-700 mb-1">குறிப்பு (Refiner / Lab):</label>
-            <input type="text" id="hb_ref_remarks" placeholder="குறிப்பு..." class="w-full border border-emerald-300 p-2 rounded-xl bg-white">
-          </div>
-          <div class="flex items-end">
-            <button type="button" onclick="submitGoldRefiningBatch()" style="background-color:#059669;color:#fff;" class="w-full py-2.5 px-3 rounded-xl font-black shadow cursor-pointer">
-              ✨ 100% தங்கமாகப் பதிவு செய்
-            </button>
-          </div>
-        </div>
-
-        <div class="font-bold text-slate-700">சுத்திகரிக்க வேண்டிய Melting Batch-களைத் தேர்வு செய்க:</div>
-        <div id="hbRefineSelectList" class="grid grid-cols-1 sm:grid-cols-3 gap-2"></div>
-      </div>
-
-      <div class="overflow-x-auto border-2 border-emerald-100 rounded-2xl">
-        <table class="w-full text-left text-xs">
-          <thead class="bg-emerald-100 text-emerald-950">
-            <tr>
-              <th class="p-2.5">Refine No</th>
-              <th class="p-2.5">தேதி</th>
-              <th class="p-2.5 text-right">உள்ளீட்டு கட்டி (g)</th>
-              <th class="p-2.5 text-right">எதிர்பார்த்த Fine (g)</th>
-              <th class="p-2.5 text-right">கிடைத்த 100% எடை (g)</th>
-              <th class="p-2.5 text-right">கழிவு (g)</th>
-              <th class="p-2.5 text-center">நிலை</th>
-            </tr>
-          </thead>
-          <tbody id="hbRefinedBatchesTbody" class="divide-y divide-emerald-100"></tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- ==================== பிரிவு 3: வியாபாரிகள் & ஆசாரிகள் கணக்கு ==================== -->
-    <div id="hbSec_VENDOR" class="hidden space-y-4 text-xs">
-      <!-- புதிய வியாபாரி உருவாக்கம் -->
-      <div class="bg-purple-50/70 p-3.5 rounded-2xl border border-purple-200 space-y-2">
-        <div class="font-black text-brand-violet">➕ புதிய வியாபாரி / ஆசாரி கணக்கு தொடங்குதல்:</div>
-        <div class="grid grid-cols-1 sm:grid-cols-5 gap-2">
-          <input type="text" id="hb_vnd_name" placeholder="வியாபாரி / ஆசாரி பெயர் *" class="border p-2 rounded-xl bg-white font-bold">
-          <select id="hb_vnd_type" class="border p-2 rounded-xl bg-white font-bold text-brand-violet">
-            <option value="BOTH">இரண்டும் (Bullion & Goldsmith)</option>
-            <option value="BULLION_BUYER">தங்கம் வாங்குபவர் (Bullion Buyer)</option>
-            <option value="GOLDSMITH">நகை செய்பவர் (Goldsmith / Vendor)</option>
-          </select>
-          <input type="tel" id="hb_vnd_mobile" placeholder="மொபைல் எண்" class="border p-2 rounded-xl bg-white">
-          <input type="text" id="hb_vnd_gst" placeholder="GST / முகவரி" class="border p-2 rounded-xl bg-white">
-          <button type="button" onclick="createBullionVendorAdmin()" style="background-color:#723a91;color:#fff;" class="py-2 px-3 rounded-xl font-black shadow cursor-pointer">+ வியாபாரி சேர்</button>
-        </div>
-      </div>
-
-      <!-- வியாபாரி பரிவர்த்தனைப் பதிவுப் படிவம் -->
-      <div class="bg-amber-50/80 p-4 rounded-2xl border-2 border-amber-400 space-y-3">
-        <div class="font-black text-amber-950 text-sm">🤝 வியாபாரி / ஆசாரி பரிவர்த்தனைப் பதிவு (Advance / Sale / Gold Issue / New Ornaments / Settlement)</div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label class="block font-bold text-slate-700 mb-1">1. வியாபாரி / ஆசாரி தேர்வு *</label>
-            <select id="hb_txn_vendor_id" onchange="onBullionVendorSelected()" class="w-full border-2 border-amber-300 p-2 rounded-xl bg-white font-bold text-brand-violet"></select>
-          </div>
-          <div>
-            <label class="block font-bold text-slate-700 mb-1">2. நடவடிக்கை வகை *</label>
-            <select id="hb_txn_type" onchange="toggleBullionTxnFields()" class="w-full border-2 border-amber-300 p-2 rounded-xl bg-white font-bold text-amber-950">
-              <option value="ADVANCE_RECEIVED">📥 வியாபாரியிடம் முன்பணம் பெறுதல் (Advance Received)</option>
-              <option value="MELTED_GOLD_SALE">🔥 உருக்கிய தங்கம் விற்பனை (முன்பணம் கழித்து பணம்/வங்கி)</option>
-              <option value="PURE_GOLD_ISSUED">✨ 100% தூய தங்கத்தை ஆசாரியிடம் கொடுத்தல் (Gold Issue)</option>
-              <option value="ORNAMENT_PURCHASE_GOLD">💍 கொடுத்த தங்கத்திற்குப் புதிய நகை வாங்குதல் + செய்கூலி</option>
-              <option value="ORNAMENT_PURCHASE_CASH">💵 பணம்/வங்கி கொடுத்து நேரடியாகப் புதிய நகை வாங்குதல்</option>
-              <option value="PAYMENT_SETTLEMENT">⚖️ நிலுவைப் பணம் / வங்கித் தீர்வு (Settlement)</option>
-            </select>
-          </div>
-          <div id="hb_vnd_live_bal_box" class="bg-white p-2.5 rounded-xl border border-amber-300 flex flex-col justify-center">
-            <span class="text-[10px] text-slate-500 font-bold">வியாபாரியின் நடப்பு இருப்பு:</span>
-            <span id="hb_vnd_live_bal_txt" class="font-black text-slate-800">-</span>
-          </div>
-        </div>
-
-        <!-- உருக்கிய தங்கம் விற்பனைப் பெட்டி -->
-        <div id="hb_box_melt_sale" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white p-3 rounded-xl border border-purple-200">
-          <div>
-            <label class="block font-bold text-slate-700 mb-1">விற்கும் Melting Batch *</label>
-            <select id="hb_txn_melt_id" onchange="calcBullionSalePreview()" class="w-full border p-2 rounded-xl bg-purple-50 font-bold"></select>
-          </div>
-          <div>
-            <label class="block font-bold text-slate-700 mb-1">100% கோல்டு ஒப்புக்கொண்ட விலை (₹/g) *</label>
-            <input type="number" step="0.01" id="hb_txn_rate_100" oninput="calcBullionSalePreview()" placeholder="எ.கா: 8100" class="w-full border p-2 rounded-xl font-black text-emerald-700">
-          </div>
-          <div id="hb_sale_calc_preview" class="p-2 bg-emerald-50 rounded-xl border border-emerald-200 font-mono text-[11px] font-bold text-emerald-950">
-            Fine Gold: 0g | மொத்தம்: ₹0 | முன்பணம் கழிவு: ₹0 | நிகர வரவு: ₹0
-          </div>
-        </div>
-
-        <!-- 100% தங்கம் கொடுத்தல் பெட்டி -->
-        <div id="hb_box_pure_issue" class="hidden bg-white p-3 rounded-xl border border-emerald-200">
-          <label class="block font-bold text-slate-700 mb-1">ஆசாரியிடம் ஒப்படைக்கும் 100% தூய தங்க Batch *</label>
-          <select id="hb_txn_refine_id" class="w-full border p-2 rounded-xl bg-emerald-50 font-bold"></select>
-        </div>
-
-        <!-- புதிய நகைகள் உள்ளீட்டுப் பெட்டி (விற்பனை சரக்கு இருப்பில் சேர) -->
-        <div id="hb_box_ornaments" class="hidden bg-white p-3 rounded-xl border-2 border-indigo-200 space-y-2.5">
-          <div class="font-black text-indigo-950">💍 வாங்கும் புதிய நகைகள் விவரம் (விற்பனை சரக்கு இருப்பில் தானாகச் சேரும்):</div>
-          <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
-            <input type="text" id="hb_orn_type" placeholder="நகை பெயர் (Chain/Ring) *" class="border p-2 rounded-xl">
-            <input type="number" id="hb_orn_qty" value="1" min="1" placeholder="எண்" class="border p-2 rounded-xl text-center">
-            <input type="number" step="0.001" id="hb_orn_gross" placeholder="மொத்த எடை (g) *" class="border p-2 rounded-xl text-right">
-            <input type="number" step="0.001" id="hb_orn_net" placeholder="நிகர எடை (g) *" class="border p-2 rounded-xl text-right font-bold">
-            <select id="hb_orn_purity" class="border p-2 rounded-xl font-bold bg-white">
-              <option value="916">916 (22CT)</option>
-              <option value="18CT">18CT</option>
-              <option value="999">999 (24K)</option>
-            </select>
-            <button type="button" onclick="addBullionOrnamentRow()" style="background-color:#4f46e5;color:#fff;" class="py-2 px-2 rounded-xl font-black cursor-pointer">+ நகை சேர்</button>
-          </div>
-          <div id="hb_orn_list_preview" class="text-[11px] text-slate-700 space-y-1"></div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <div id="hb_making_chg_box">
-              <label class="block font-bold text-slate-700 mb-1">மொத்த செய்கூலி (Making Charges ₹) *</label>
-              <input type="number" step="0.01" id="hb_txn_making_chg" value="0" class="w-full border p-2 rounded-xl font-bold text-rose-600">
-            </div>
-            <div id="hb_cash_purchase_amt_box" class="hidden">
-              <label class="block font-bold text-slate-700 mb-1">மொத்த நகை கொள்முதல் விலை (₹) *</label>
-              <input type="number" step="0.01" id="hb_txn_total_purchase_amt" value="0" class="w-full border p-2 rounded-xl font-bold text-rose-600">
-            </div>
-          </div>
-        </div>
-
-        <!-- பணம் / வங்கி தீர்வு விவரம் -->
-        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-white p-3 rounded-xl border border-amber-200">
-          <div id="hb_settle_dir_box" class="hidden">
-            <label class="block font-bold text-slate-700 mb-1">தீர்வு திசை:</label>
-            <select id="hb_txn_settle_dir" class="w-full border p-2 rounded-xl font-bold">
-              <option value="PAID_TO_VENDOR">நாம் வியாபாரிக்குக் கொடுத்தது (-)</option>
-              <option value="RECEIVED_FROM_VENDOR">வியாபாரியிடம் பெற்றது (+)</option>
-            </select>
-          </div>
-          <div>
-            <label class="block font-bold text-slate-700 mb-1">இப்போது பெற்ற / கொடுத்த தொகை (₹):</label>
-            <input type="number" step="0.01" id="hb_txn_net_cash_bank" value="0" class="w-full border-2 border-emerald-300 p-2 rounded-xl font-black text-emerald-800">
-          </div>
-          <div>
-            <label class="block font-bold text-slate-700 mb-1">பரிவர்த்தனை முறை:</label>
-            <select id="hb_txn_pay_mode" onchange="toggleBullionBankSelect()" class="w-full border p-2 rounded-xl font-bold">
-              <option value="NONE">பணம் இல்லை (கணக்கில் மட்டும்)</option>
-              <option value="CASH">💵 ரொக்கம் (HQ Cash)</option>
-              <option value="BANK">🏦 வங்கி (Company Bank)</option>
-            </select>
-          </div>
-          <div id="hb_txn_bank_box" class="hidden">
-            <label class="block font-bold text-slate-700 mb-1">நிறுவன வங்கி & UTR:</label>
-            <div class="flex gap-1">
-              <select id="hb_txn_bank_id" class="w-1/2 border p-2 rounded-xl font-bold text-[11px]"></select>
-              <input type="text" id="hb_txn_bank_ref" placeholder="UTR No" class="w-1/2 border p-2 rounded-xl font-mono text-[11px]">
-            </div>
-          </div>
-          <div>
-            <label class="block font-bold text-slate-700 mb-1">குறிப்புகள்:</label>
-            <input type="text" id="hb_txn_remarks" placeholder="குறிப்பு..." class="w-full border p-2 rounded-xl">
-          </div>
-        </div>
-
-        <div class="flex justify-end">
-          <button type="button" onclick="submitBullionVendorTransaction()" style="background-color:#059669;color:#fff;" class="px-6 py-2.5 rounded-xl font-black shadow cursor-pointer">
-            💾 வியாபாரி பரிவர்த்தனையைப் பதிவு செய்
-          </button>
-        </div>
-      </div>
-
-      <!-- வியாபாரிகள் பட்டியல் & தனித்தனி லெட்ஜர் பார்வை -->
-      <div class="overflow-x-auto border-2 border-purple-100 rounded-2xl">
-        <table class="w-full text-left text-xs">
-          <thead class="bg-purple-100 text-brand-violet">
-            <tr>
-              <th class="p-2.5">Code & பெயர்</th>
-              <th class="p-2.5">வகை & மொபைல்</th>
-              <th class="p-2.5 text-right">பண இருப்பு (₹)</th>
-              <th class="p-2.5 text-right">100% தங்க இருப்பு (g)</th>
-              <th class="p-2.5 text-center">லெட்ஜர்</th>
-            </tr>
-          </thead>
-          <tbody id="hbVendorsListTbody" class="divide-y divide-purple-100"></tbody>
-        </table>
-      </div>
-
-      <!-- தேர்ந்தெடுத்த வியாபாரியின் தனி லெட்ஜர் -->
-      <div id="hbVendorLedgerBox" class="hidden bg-slate-50 p-4 rounded-2xl border-2 border-brand-violet space-y-2">
-        <div class="flex justify-between items-center">
-          <h4 id="hbVendorLedgerTitle" class="font-black text-brand-violet text-sm">வியாபாரி லெட்ஜர்</h4>
-          <button type="button" onclick="document.getElementById('hbVendorLedgerBox').classList.add('hidden')" class="text-rose-600 font-bold cursor-pointer">மூடு ✕</button>
-        </div>
-        <div class="overflow-x-auto bg-white rounded-xl border">
-          <table class="w-full text-left text-[11px]">
-            <thead class="bg-purple-900 text-yellow-300">
-              <tr>
-                <th class="p-2">தேதி & எண்</th>
-                <th class="p-2">நடவடிக்கை</th>
-                <th class="p-2 text-right">கட்டி / நகை (g)</th>
-                <th class="p-2 text-right">Fine 100% (g)</th>
-                <th class="p-2 text-right">மொத்த மதிப்பு (₹)</th>
-                <th class="p-2 text-right">முன்பணம் கழிவு (₹)</th>
-                <th class="p-2 text-right">ரொக்கம்/வங்கி (₹)</th>
-                <th class="p-2">குறிப்பு</th>
-              </tr>
-            </thead>
-            <tbody id="hbVendorLedgerTbody" class="divide-y"></tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    <!-- ==================== பிரிவு 4: புதிய நகை விற்பனை இருப்பு (RETAIL STOCK) ==================== -->
-    <div id="hbSec_STOCK" class="hidden space-y-3 text-xs">
-      <div class="font-black text-indigo-950 text-sm">💍 விற்க உள்ள கையிருப்பு நகைகள் & கிளை ஒதுக்கீடு (HQ Retail Stock Allocation)</div>
-      <div class="overflow-x-auto border-2 border-indigo-200 rounded-2xl">
-        <table class="w-full text-left text-xs">
-          <thead class="bg-indigo-100 text-indigo-950">
-            <tr>
-              <th class="p-2.5">Tag No</th>
-              <th class="p-2.5">நகை & எடை</th>
-              <th class="p-2.5">தரம்</th>
-              <th class="p-2.5">நிலை</th>
-              <th class="p-2.5 text-center">கிளைக்கு விற்பனை ஒதுக்கீடு</th>
-            </tr>
-          </thead>
-          <tbody id="hbRetailStockTbody" class="divide-y divide-indigo-100"></tbody>
-        </table>
-      </div>
-    </div>
-
-  </div>
-</div>
-
+  <!-- 🏆 HQ BULLION, MELTING, REFINING, VENDOR & RETAIL STOCK TAB (V2) -->
 <script>
-  (function initHqBullionHubFrontend() {
-    if (window._hqBullionHubReady) return;
-    window._hqBullionHubReady = true;
+  (function initEnterpriseBullionHubV2() {
+    if (window._enterpriseBullionHubV2Ready) return;
+    window._enterpriseBullionHubV2Ready = true;
 
-    let hbSummaryCache = {};
     let hbVendorsCache = [];
     let hbNewOrnamentsDraft = [];
 
-    function injectHqBullionButton() {
-      const hqHeaderRow = document.querySelector('#hqApprovalTab .flex.flex-wrap.justify-between.items-center');
-      if (!hqHeaderRow || document.getElementById('btnOpenHqBullionHub')) return;
-
-      const btnWrap = hqHeaderRow.querySelector('div.flex.items-center') || hqHeaderRow;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.id = 'btnOpenHqBullionHub';
-      btn.innerHTML = '🏆 Bullion, உருக்குதல் & வியாபாரி கணக்கு';
-      btn.style.cssText = 'background:linear-gradient(135deg,#723a91,#4a1566); color:#f7dc7c; border:1.5px solid #d4af37;';
-      btn.className = 'px-3.5 py-1.5 rounded-xl text-xs font-black shadow-md hover:opacity-90 transition cursor-pointer';
-      btn.onclick = window.openHqBullionHubModal;
-      btnWrap.appendChild(btn);
+    function getBullionPerms() {
+      const u = window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || 'null');
+      const p = u?.permissions || {};
+      const legacyAll = Boolean(p.can_manage_bullion === true);
+      const melt = Boolean(p.can_bullion_melt === true || legacyAll);
+      const refine = Boolean(p.can_bullion_refine === true || legacyAll);
+      const vendor = Boolean(p.can_bullion_vendor === true || legacyAll);
+      const stock = Boolean(p.can_bullion_stock === true || legacyAll);
+      const dash = Boolean(p.can_view_bullion_dashboard === true || melt || refine || vendor || stock);
+      return { u, dash, melt, refine, vendor, stock };
     }
 
-    window.openHqBullionHubModal = async function() {
-      const m = document.getElementById('hqBullionHubModal');
-      if (!m) return;
-      m.classList.remove('hidden');
-      m.style.display = 'flex';
-      window.switchHqBullionTab('MELT');
-      await window.loadHqBullionHubData();
-    };
+    function buildBullionTopTabAndPage() {
+      const mainDash = document.getElementById('mainDashboard');
+      const navBox = document.getElementById('navButtonsContainer');
+      if (!mainDash || !navBox) return;
 
-    window.closeHqBullionHubModal = function() {
-      const m = document.getElementById('hqBullionHubModal');
-      if (m) { m.classList.add('hidden'); m.style.display = 'none'; }
-    };
+      const bp = getBullionPerms();
+
+      // 1. மேல் மெனு பட்டையில் '🏆 Bullion Hub' டேப் பொத்தான்
+      let navBtn = document.getElementById('btn_bullionHubTab');
+      if (!bp.dash) {
+        if (navBtn) navBtn.remove();
+        const existingPage = document.getElementById('bullionHubTab');
+        if (existingPage) existingPage.classList.add('hidden');
+        return;
+      }
+
+      if (!navBtn) {
+        navBtn = document.createElement('button');
+        navBtn.type = 'button';
+        navBtn.id = 'btn_bullionHubTab';
+        navBtn.innerHTML = '🏆 Bullion Hub';
+        navBtn.className = 'px-3.5 py-1.5 text-xs font-bold rounded-xl bg-purple-900 bg-opacity-40 text-purple-100 hover:bg-opacity-60 border border-purple-400 cursor-pointer';
+        navBtn.onclick = () => window.switchTab('bullionHubTab');
+        navBox.appendChild(navBtn);
+      }
+
+      // 2. பிரதான டேப் திரை (#bullionHubTab)
+      if (!document.getElementById('bullionHubTab')) {
+        const sec = document.createElement('div');
+        sec.id = 'bullionHubTab';
+        sec.className = 'hidden space-y-5';
+        sec.innerHTML = `
+          <div class="bg-white p-5 rounded-3xl shadow-sm border-2 border-brand-gold space-y-4">
+            <div class="flex flex-wrap justify-between items-center gap-2 border-b border-purple-100 pb-3">
+              <div>
+                <h2 class="text-base font-extrabold text-brand-violet">🏆 HQ Bullion, உருக்குதல், சுத்திகரிப்பு & வியாபாரி கணக்கு மையம்</h2>
+                <p class="text-[11px] text-slate-500">பழைய நகை & Testing கட்டி உருக்குதல் ➔ 100% சுத்திகரிப்பு ➔ வியாபாரி விற்பனை / முன்பணம் கழித்தல் ➔ விற்பனை சரக்கு இருப்பு</p>
+              </div>
+              <button type="button" onclick="window.loadHqBullionHubData()" class="px-4 py-1.5 bg-purple-100 hover:bg-purple-200 text-brand-violet rounded-xl text-xs font-black cursor-pointer">🔄 இருப்பு புதுப்பி</button>
+            </div>
+
+            <!-- 5 நேரடித் தங்க இருப்பு அட்டைகள் -->
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+              <div class="p-3 rounded-2xl bg-amber-50 border-2 border-amber-300">
+                <span class="text-amber-900 block font-bold text-[10.5px]">1. உருக்காத பழைய நகை (HQ):</span>
+                <b id="hb_stat_raw" class="text-base font-black text-amber-950 font-mono">0.000 g</b>
+                <span id="hb_stat_raw_cnt" class="block text-[10px] text-slate-600">0 நகைகள் | Testing Bit: 0.000g</span>
+              </div>
+              <div class="p-3 rounded-2xl bg-purple-50 border-2 border-purple-300">
+                <span class="text-purple-900 block font-bold text-[10.5px]">2. வியாபார கட்டி இருப்பு:</span>
+                <b id="hb_stat_melted" class="text-base font-black text-brand-violet font-mono">0.000 g</b>
+                <span id="hb_stat_melted_fine" class="block text-[10px] text-purple-800 font-bold">Fine (100%): 0.000 g</span>
+              </div>
+              <div class="p-3 rounded-2xl bg-emerald-50 border-2 border-emerald-300">
+                <span class="text-emerald-900 block font-bold text-[10.5px]">3. சுத்திகரித்த 100% தங்கம்:</span>
+                <b id="hb_stat_pure" class="text-base font-black text-emerald-700 font-mono">0.000 g</b>
+                <span class="block text-[10px] text-slate-600">ஆசாரிக்கு வழங்கத் தயார்</span>
+              </div>
+              <div class="p-3 rounded-2xl bg-indigo-50 border-2 border-indigo-300">
+                <span class="text-indigo-900 block font-bold text-[10.5px]">4. HQ விற்பனை நகை இருப்பு:</span>
+                <b id="hb_stat_hq_retail" class="text-base font-black text-indigo-900 font-mono">0.000 g</b>
+                <span class="block text-[10px] text-slate-600">கிளைக்கு ஒதுக்கத் தயார்</span>
+              </div>
+              <div class="p-3 rounded-2xl bg-teal-50 border-2 border-teal-300">
+                <span class="text-teal-900 block font-bold text-[10.5px]">5. கிளைகளில் விற்பனை இருப்பு:</span>
+                <b id="hb_stat_br_retail" class="text-base font-black text-teal-800 font-mono">0.000 g</b>
+                <span class="block text-[10px] text-slate-600">கிளை கவுண்ட்டரில் உள்ளது</span>
+              </div>
+            </div>
+
+            <!-- 4 உள் டேப்கள் (அனுமதி உள்ளவை மட்டும் தெரியும்) -->
+            <div id="hbInnerTabsBar" class="flex flex-wrap gap-2 border-b border-slate-200 pb-2 text-xs">
+              <button type="button" id="hbTabBtn_MELT" onclick="window.switchHqBullionTab('MELT')" class="px-4 py-2 rounded-xl font-black cursor-pointer">🔥 1. உருக்குதல் (Melting)</button>
+              <button type="button" id="hbTabBtn_REFINE" onclick="window.switchHqBullionTab('REFINE')" class="px-4 py-2 rounded-xl font-bold cursor-pointer">✨ 2. 100% சுத்திகரிப்பு (Refining)</button>
+              <button type="button" id="hbTabBtn_VENDOR" onclick="window.switchHqBullionTab('VENDOR')" class="px-4 py-2 rounded-xl font-bold cursor-pointer">🤝 3. வியாபாரிகள் & ஆசாரிகள் கணக்கு</button>
+              <button type="button" id="hbTabBtn_STOCK" onclick="window.switchHqBullionTab('STOCK')" class="px-4 py-2 rounded-xl font-bold cursor-pointer">💍 4. புதிய நகை விற்பனை இருப்பு</button>
+            </div>
+
+            <!-- ==================== டேப் 1: உருக்குதல் (MELTING + QUICK ADVANCE) ==================== -->
+            <div id="hbSec_MELT" class="hidden space-y-4 text-xs">
+              <!-- உருக்கும்போதே வியாபாரியிடம் முன்பணம் வாங்கும் விரைவுப் பெட்டி -->
+              <div class="bg-purple-50/80 p-3.5 rounded-2xl border-2 border-purple-300 space-y-2">
+                <div class="font-black text-brand-violet">📥 விரைவு வியாபாரி முன்பணம் பெறுதல் (Quick Advance during Melting):</div>
+                <div class="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                  <select id="hb_qadv_vendor" class="border-2 border-purple-200 p-2 rounded-xl bg-white font-bold text-brand-violet"></select>
+                  <input type="number" step="0.01" id="hb_qadv_amt" placeholder="முன்பணத் தொகை (₹) *" class="border-2 border-purple-200 p-2 rounded-xl bg-white font-black text-emerald-700">
+                  <select id="hb_qadv_mode" onchange="document.getElementById('hb_qadv_bank_wrap').classList.toggle('hidden', this.value!=='BANK')" class="border border-purple-200 p-2 rounded-xl bg-white font-bold">
+                    <option value="CASH">💵 ரொக்கம் (HQ Cash)</option>
+                    <option value="BANK">🏦 வங்கி (Company Bank)</option>
+                  </select>
+                  <div id="hb_qadv_bank_wrap" class="hidden flex gap-1">
+                    <select id="hb_qadv_bank_id" class="w-1/2 border p-2 rounded-xl bg-white text-[11px] font-bold"></select>
+                    <input type="text" id="hb_qadv_ref" placeholder="UTR" class="w-1/2 border p-2 rounded-xl bg-white font-mono text-[11px]">
+                  </div>
+                  <button type="button" onclick="submitQuickMeltingAdvance()" style="background-color:#723a91;color:#fff;" class="py-2 px-3 rounded-xl font-black shadow cursor-pointer">💾 முன்பணம் பதி</button>
+                </div>
+              </div>
+
+              <!-- புதிய உருக்குதல் பதிவு -->
+              <div class="bg-amber-50/80 p-4 rounded-2xl border-2 border-amber-400 space-y-3">
+                <div class="font-black text-amber-950 text-sm">🔥 புதிய உருக்குதல் பதிவு (New Melting Batch — Testing கட்டி & வியாபார கட்டி)</div>
+                <div class="grid grid-cols-1 sm:grid-cols-6 gap-2.5">
+                  <div>
+                    <label class="block font-bold text-slate-700 mb-1">மொத்த உள்ளீட்டு எடை:</label>
+                    <input type="text" id="hb_melt_in_wt" readonly value="0.000 g" class="w-full border border-amber-300 p-2 rounded-xl bg-amber-100 font-mono font-black text-amber-950">
+                  </div>
+                  <div>
+                    <label class="block font-bold text-purple-900 mb-1">1. டெஸ்டிங் கட்டி எடை (g) *</label>
+                    <input type="number" step="0.001" id="hb_melt_test_wt" oninput="calcMeltingPreview()" value="0" placeholder="எ.கா: 1.500" class="w-full border-2 border-purple-400 p-2 rounded-xl bg-white font-mono font-black text-brand-violet">
+                  </div>
+                  <div>
+                    <label class="block font-bold text-emerald-900 mb-1">2. வியாபார கட்டி எடை (g) *</label>
+                    <input type="number" step="0.001" id="hb_melt_trade_wt" oninput="calcMeltingPreview()" placeholder="எ.கா: 102.300" class="w-full border-2 border-emerald-500 p-2 rounded-xl bg-white font-mono font-black text-emerald-800">
+                  </div>
+                  <div>
+                    <label class="block font-bold text-slate-700 mb-1">சராசரி தரம் % (விருப்பம்):</label>
+                    <input type="number" step="0.01" id="hb_melt_purity" oninput="calcMeltingPreview()" placeholder="பின்னர் பதியலாம்" class="w-full border border-amber-300 p-2 rounded-xl bg-white font-mono font-bold">
+                  </div>
+                  <div>
+                    <label class="block font-bold text-slate-700 mb-1">உருக்குக் கழிவு & Fine:</label>
+                    <div id="hb_melt_preview" class="p-2 rounded-xl bg-white border border-amber-200 font-mono font-bold text-[11px] text-rose-700">கழிவு: 0.000g</div>
+                  </div>
+                  <div class="flex items-end">
+                    <button type="button" onclick="submitGoldMeltingBatch()" style="background-color:#d97706;color:#fff;" class="w-full py-2.5 px-3 rounded-xl font-black shadow cursor-pointer">🔥 உருக்கிப் பதி</button>
+                  </div>
+                </div>
+                <input type="text" id="hb_melt_remarks" placeholder="குறிப்புகள் (விரும்பினால்)..." class="w-full border border-amber-200 p-2 rounded-xl bg-white">
+
+                <!-- உள்ளீடு A: HQ பழைய நகைகள் -->
+                <div class="font-bold text-slate-800 pt-1">A. உருக்க வேண்டிய HQ பழைய நகைகளைத் தேர்வு செய்க:</div>
+                <div class="overflow-x-auto border border-amber-200 rounded-xl bg-white max-h-44 overflow-y-auto">
+                  <table class="w-full text-left text-xs">
+                    <thead class="bg-amber-100 text-amber-950 sticky top-0">
+                      <tr>
+                        <th class="p-2 text-center"><input type="checkbox" onclick="toggleAllMeltItems(this.checked)"></th>
+                        <th class="p-2">டேக் எண்</th>
+                        <th class="p-2">நகை விவரம்</th>
+                        <th class="p-2">தரம்</th>
+                        <th class="p-2 text-right">நிகர எடை (g)</th>
+                      </tr>
+                    </thead>
+                    <tbody id="hbRawMeltItemsTbody" class="divide-y divide-amber-100"></tbody>
+                  </table>
+                </div>
+
+                <!-- உள்ளீடு B: முந்தைய பேட்ச்களின் டெஸ்டிங் கட்டிகள் (Testing Bits) -->
+                <div class="font-bold text-purple-950 pt-1">B. முந்தைய பேட்ச்களின் டெஸ்டிங் கட்டிகள் (அடுத்த உருக்குதலில் சேர்க்க வேண்டியவை):</div>
+                <div class="overflow-x-auto border-2 border-purple-200 rounded-xl bg-white max-h-40 overflow-y-auto">
+                  <table class="w-full text-left text-xs">
+                    <thead class="bg-purple-100 text-brand-violet sticky top-0">
+                      <tr>
+                        <th class="p-2 text-center">தேர்வு</th>
+                        <th class="p-2">Batch எண்</th>
+                        <th class="p-2">உருக்கிய தேதி</th>
+                        <th class="p-2 text-center">டெஸ்டிங் பியூரிட்டி %</th>
+                        <th class="p-2 text-right">டெஸ்டிங் கட்டி எடை (g)</th>
+                      </tr>
+                    </thead>
+                    <tbody id="hbTestingBitsTbody" class="divide-y divide-purple-100"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- உருக்கிய பேட்ச்கள் பட்டியல் + விரைவு Touch % பதிவு -->
+              <div class="overflow-x-auto border-2 border-purple-100 rounded-2xl">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-purple-100 text-brand-violet">
+                    <tr>
+                      <th class="p-2.5">Batch No & தேதி</th>
+                      <th class="p-2.5 text-right">உள்ளீடு (g)</th>
+                      <th class="p-2.5 text-right">Testing கட்டி (g)</th>
+                      <th class="p-2.5 text-right">வியாபார கட்டி (g)</th>
+                      <th class="p-2.5 text-right">கழிவு (Loss)</th>
+                      <th class="p-2.5 text-center">Testing Purity %</th>
+                      <th class="p-2.5 text-right">Fine 100% (g)</th>
+                      <th class="p-2.5 text-center">நிலை</th>
+                    </tr>
+                  </thead>
+                  <tbody id="hbMeltedBatchesTbody" class="divide-y divide-purple-100"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- ==================== டேப் 2: 100% சுத்திகரிப்பு (REFINING) ==================== -->
+            <div id="hbSec_REFINE" class="hidden space-y-4 text-xs">
+              <div class="bg-emerald-50/70 p-4 rounded-2xl border-2 border-emerald-300 space-y-3">
+                <div class="font-black text-emerald-950 text-sm">✨ வியாபார கட்டியை 100% தூய தங்கமாக மாற்றுதல் (Refining to 100% Pure Gold)</div>
+                <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label class="block font-bold text-slate-700 mb-1">சுத்திகரிப்புக்குப் பின் 100% எடை (g) *</label>
+                    <input type="number" step="0.001" id="hb_ref_pure_wt" placeholder="எ.கா: 94.850" class="w-full border-2 border-emerald-400 p-2 rounded-xl bg-white font-mono font-black text-emerald-800">
+                  </div>
+                  <div>
+                    <label class="block font-bold text-slate-700 mb-1">சுத்திகரிப்புச் செலவு (₹)</label>
+                    <input type="number" step="0.01" id="hb_ref_chg" value="0" class="w-full border border-emerald-300 p-2 rounded-xl bg-white font-bold">
+                  </div>
+                  <div>
+                    <label class="block font-bold text-slate-700 mb-1">குறிப்பு (Refiner / Lab):</label>
+                    <input type="text" id="hb_ref_remarks" placeholder="குறிப்பு..." class="w-full border border-emerald-300 p-2 rounded-xl bg-white">
+                  </div>
+                  <div class="flex items-end">
+                    <button type="button" onclick="submitGoldRefiningBatch()" style="background-color:#059669;color:#fff;" class="w-full py-2.5 px-3 rounded-xl font-black shadow cursor-pointer">✨ 100% தங்கமாகப் பதி</button>
+                  </div>
+                </div>
+                <div class="font-bold text-slate-700">சுத்திகரிக்க வேண்டிய வியாபார கட்டி Batch-களைத் தேர்வு செய்க:</div>
+                <div id="hbRefineSelectList" class="grid grid-cols-1 sm:grid-cols-3 gap-2"></div>
+              </div>
+
+              <div class="overflow-x-auto border-2 border-emerald-100 rounded-2xl">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-emerald-100 text-emerald-950">
+                    <tr>
+                      <th class="p-2.5">Refine No</th>
+                      <th class="p-2.5">தேதி</th>
+                      <th class="p-2.5 text-right">உள்ளீட்டு வியாபார கட்டி (g)</th>
+                      <th class="p-2.5 text-right">கிடைத்த 100% எடை (g)</th>
+                      <th class="p-2.5 text-right">கழிவு (g)</th>
+                      <th class="p-2.5 text-center">நிலை</th>
+                    </tr>
+                  </thead>
+                  <tbody id="hbRefinedBatchesTbody" class="divide-y divide-emerald-100"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- ==================== டேப் 3: வியாபாரிகள் & ஆசாரிகள் கணக்கு ==================== -->
+            <div id="hbSec_VENDOR" class="hidden space-y-4 text-xs">
+              <div class="bg-purple-50/70 p-3.5 rounded-2xl border border-purple-200 space-y-2">
+                <div class="font-black text-brand-violet">➕ புதிய வியாபாரி / ஆசாரி கணக்கு தொடங்குதல்:</div>
+                <div class="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                  <input type="text" id="hb_vnd_name" placeholder="வியாபாரி / ஆசாரி பெயர் *" class="border p-2 rounded-xl bg-white font-bold">
+                  <select id="hb_vnd_type" class="border p-2 rounded-xl bg-white font-bold text-brand-violet">
+                    <option value="BOTH">இரண்டும் (Bullion & Goldsmith)</option>
+                    <option value="BULLION_BUYER">தங்கம் வாங்குபவர் (Bullion Buyer)</option>
+                    <option value="GOLDSMITH">நகை செய்பவர் (Goldsmith / Vendor)</option>
+                  </select>
+                  <input type="tel" id="hb_vnd_mobile" placeholder="மொபைல் எண்" class="border p-2 rounded-xl bg-white">
+                  <input type="text" id="hb_vnd_gst" placeholder="GST / முகவரி" class="border p-2 rounded-xl bg-white">
+                  <button type="button" onclick="createBullionVendorAdmin()" style="background-color:#723a91;color:#fff;" class="py-2 px-3 rounded-xl font-black shadow cursor-pointer">+ வியாபாரி சேர்</button>
+                </div>
+              </div>
+
+              <div class="bg-amber-50/80 p-4 rounded-2xl border-2 border-amber-400 space-y-3">
+                <div class="font-black text-amber-950 text-sm">🤝 வியாபாரி / ஆசாரி பரிவர்த்தனைப் பதிவு</div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label class="block font-bold text-slate-700 mb-1">1. வியாபாரி / ஆசாரி தேர்வு *</label>
+                    <select id="hb_txn_vendor_id" onchange="window.onBullionVendorSelected()" class="w-full border-2 border-amber-300 p-2 rounded-xl bg-white font-bold text-brand-violet"></select>
+                  </div>
+                  <div>
+                    <label class="block font-bold text-slate-700 mb-1">2. நடவடிக்கை வகை *</label>
+                    <select id="hb_txn_type" onchange="window.toggleBullionTxnFields()" class="w-full border-2 border-amber-300 p-2 rounded-xl bg-white font-bold text-amber-950">
+                      <option value="ADVANCE_RECEIVED">📥 வியாபாரியிடம் முன்பணம் பெறுதல் (Advance Received)</option>
+                      <option value="MELTED_GOLD_SALE">🔥 வியாபார கட்டி விற்பனை (Testing Purity + முன்பணம் கழிவு)</option>
+                      <option value="PURE_GOLD_ISSUED">✨ 100% தூய தங்கத்தை ஆசாரியிடம் கொடுத்தல் (Gold Issue)</option>
+                      <option value="ORNAMENT_PURCHASE_GOLD">💍 கொடுத்த தங்கத்திற்குப் புதிய நகை வாங்குதல் + செய்கூலி</option>
+                      <option value="ORNAMENT_PURCHASE_CASH">💵 பணம்/வங்கி கொடுத்து நேரடியாகப் புதிய நகை வாங்குதல்</option>
+                      <option value="PAYMENT_SETTLEMENT">⚖️ நிலுவைப் பணம் / வங்கித் தீர்வு (Settlement)</option>
+                    </select>
+                  </div>
+                  <div class="bg-white p-2.5 rounded-xl border border-amber-300 flex flex-col justify-center">
+                    <span class="text-[10px] text-slate-500 font-bold">வியாபாரியின் நடப்பு இருப்பு:</span>
+                    <span id="hb_vnd_live_bal_txt" class="font-black text-slate-800">-</span>
+                  </div>
+                </div>
+
+                <!-- வியாபார கட்டி விற்பனை + Testing Purity -->
+                <div id="hb_box_melt_sale" class="hidden grid grid-cols-1 sm:grid-cols-4 gap-3 bg-white p-3 rounded-xl border border-purple-200">
+                  <div>
+                    <label class="block font-bold text-slate-700 mb-1">விற்கும் Melting Batch *</label>
+                    <select id="hb_txn_melt_id" onchange="window.onSaleMeltBatchChanged()" class="w-full border p-2 rounded-xl bg-purple-50 font-bold"></select>
+                  </div>
+                  <div>
+                    <label class="block font-bold text-purple-900 mb-1">டெஸ்டிங் பியூரிட்டி (Testing Purity %) *</label>
+                    <input type="number" step="0.01" id="hb_txn_test_purity" oninput="window.calcBullionSalePreview()" placeholder="எ.கா: 91.60" class="w-full border-2 border-purple-400 p-2 rounded-xl font-black text-brand-violet">
+                  </div>
+                  <div>
+                    <label class="block font-bold text-slate-700 mb-1">100% கோல்டு விலை (₹/g) *</label>
+                    <input type="number" step="0.01" id="hb_txn_rate_100" oninput="window.calcBullionSalePreview()" placeholder="எ.கா: 8100" class="w-full border p-2 rounded-xl font-black text-emerald-700">
+                  </div>
+                  <div id="hb_sale_calc_preview" class="p-2 bg-emerald-50 rounded-xl border border-emerald-200 font-mono text-[11px] font-bold text-emerald-950">
+                    Fine: 0g | மொத்தம்: ₹0 | முன்பணம் கழிவு: ₹0 | நிகர வரவு: ₹0
+                  </div>
+                </div>
+
+                <div id="hb_box_pure_issue" class="hidden bg-white p-3 rounded-xl border border-emerald-200">
+                  <label class="block font-bold text-slate-700 mb-1">ஆசாரியிடம் ஒப்படைக்கும் 100% தூய தங்க Batch *</label>
+                  <select id="hb_txn_refine_id" class="w-full border p-2 rounded-xl bg-emerald-50 font-bold"></select>
+                </div>
+
+                <div id="hb_box_ornaments" class="hidden bg-white p-3 rounded-xl border-2 border-indigo-200 space-y-2.5">
+                  <div class="font-black text-indigo-950">💍 வாங்கும் புதிய நகைகள் விவரம்:</div>
+                  <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
+                    <input type="text" id="hb_orn_type" placeholder="நகை பெயர் (Chain/Ring) *" class="border p-2 rounded-xl">
+                    <input type="number" id="hb_orn_qty" value="1" min="1" placeholder="எண்" class="border p-2 rounded-xl text-center">
+                    <input type="number" step="0.001" id="hb_orn_gross" placeholder="மொத்த எடை (g) *" class="border p-2 rounded-xl text-right">
+                    <input type="number" step="0.001" id="hb_orn_net" placeholder="நிகர எடை (g) *" class="border p-2 rounded-xl text-right font-bold">
+                    <select id="hb_orn_purity" class="border p-2 rounded-xl font-bold bg-white">
+                      <option value="916">916 (22CT)</option>
+                      <option value="18CT">18CT</option>
+                      <option value="999">999 (24K)</option>
+                    </select>
+                    <button type="button" onclick="window.addBullionOrnamentRow()" style="background-color:#4f46e5;color:#fff;" class="py-2 px-2 rounded-xl font-black cursor-pointer">+ நகை சேர்</button>
+                  </div>
+                  <div id="hb_orn_list_preview" class="text-[11px] text-slate-700 space-y-1"></div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div id="hb_making_chg_box">
+                      <label class="block font-bold text-slate-700 mb-1">மொத்த செய்கூலி (Making Charges ₹) *</label>
+                      <input type="number" step="0.01" id="hb_txn_making_chg" value="0" class="w-full border p-2 rounded-xl font-bold text-rose-600">
+                    </div>
+                    <div id="hb_cash_purchase_amt_box" class="hidden">
+                      <label class="block font-bold text-slate-700 mb-1">மொத்த நகை கொள்முதல் விலை (₹) *</label>
+                      <input type="number" step="0.01" id="hb_txn_total_purchase_amt" value="0" class="w-full border p-2 rounded-xl font-bold text-rose-600">
+                    </div>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-white p-3 rounded-xl border border-amber-200">
+                  <div id="hb_settle_dir_box" class="hidden">
+                    <label class="block font-bold text-slate-700 mb-1">தீர்வு திசை:</label>
+                    <select id="hb_txn_settle_dir" class="w-full border p-2 rounded-xl font-bold">
+                      <option value="PAID_TO_VENDOR">நாம் வியாபாரிக்குக் கொடுத்தது (-)</option>
+                      <option value="RECEIVED_FROM_VENDOR">வியாபாரியிடம் பெற்றது (+)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block font-bold text-slate-700 mb-1">இப்போது பெற்ற / கொடுத்த தொகை (₹):</label>
+                    <input type="number" step="0.01" id="hb_txn_net_cash_bank" value="0" class="w-full border-2 border-emerald-300 p-2 rounded-xl font-black text-emerald-800">
+                  </div>
+                  <div>
+                    <label class="block font-bold text-slate-700 mb-1">பரிவர்த்தனை முறை:</label>
+                    <select id="hb_txn_pay_mode" onchange="window.toggleBullionBankSelect()" class="w-full border p-2 rounded-xl font-bold">
+                      <option value="NONE">பணம் இல்லை (கணக்கில் மட்டும்)</option>
+                      <option value="CASH">💵 ரொக்கம் (HQ Cash)</option>
+                      <option value="BANK">🏦 வங்கி (Company Bank)</option>
+                    </select>
+                  </div>
+                  <div id="hb_txn_bank_box" class="hidden">
+                    <label class="block font-bold text-slate-700 mb-1">நிறுவன வங்கி & UTR:</label>
+                    <div class="flex gap-1">
+                      <select id="hb_txn_bank_id" class="w-1/2 border p-2 rounded-xl font-bold text-[11px]"></select>
+                      <input type="text" id="hb_txn_bank_ref" placeholder="UTR No" class="w-1/2 border p-2 rounded-xl font-mono text-[11px]">
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block font-bold text-slate-700 mb-1">குறிப்புகள்:</label>
+                    <input type="text" id="hb_txn_remarks" placeholder="குறிப்பு..." class="w-full border p-2 rounded-xl">
+                  </div>
+                </div>
+
+                <div class="flex justify-end">
+                  <button type="button" onclick="window.submitBullionVendorTransaction()" style="background-color:#059669;color:#fff;" class="px-6 py-2.5 rounded-xl font-black shadow cursor-pointer">
+                    💾 வியாபாரி பரிவர்த்தனையைப் பதிவு செய்
+                  </button>
+                </div>
+              </div>
+
+              <div class="overflow-x-auto border-2 border-purple-100 rounded-2xl">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-purple-100 text-brand-violet">
+                    <tr>
+                      <th class="p-2.5">Code & பெயர்</th>
+                      <th class="p-2.5">வகை & மொபைல்</th>
+                      <th class="p-2.5 text-right">பண இருப்பு (₹)</th>
+                      <th class="p-2.5 text-right">100% தங்க இருப்பு (g)</th>
+                      <th class="p-2.5 text-center">லெட்ஜர்</th>
+                    </tr>
+                  </thead>
+                  <tbody id="hbVendorsListTbody" class="divide-y divide-purple-100"></tbody>
+                </table>
+              </div>
+
+              <div id="hbVendorLedgerBox" class="hidden bg-slate-50 p-4 rounded-2xl border-2 border-brand-violet space-y-2">
+                <div class="flex justify-between items-center">
+                  <h4 id="hbVendorLedgerTitle" class="font-black text-brand-violet text-sm">வியாபாரி லெட்ஜர்</h4>
+                  <button type="button" onclick="document.getElementById('hbVendorLedgerBox').classList.add('hidden')" class="text-rose-600 font-bold cursor-pointer">மூடு ✕</button>
+                </div>
+                <div class="overflow-x-auto bg-white rounded-xl border">
+                  <table class="w-full text-left text-[11px]">
+                    <thead class="bg-purple-900 text-yellow-300">
+                      <tr>
+                        <th class="p-2">தேதி & எண்</th>
+                        <th class="p-2">நடவடிக்கை</th>
+                        <th class="p-2 text-right">கட்டி / நகை (g)</th>
+                        <th class="p-2 text-right">Fine 100% (g)</th>
+                        <th class="p-2 text-right">மொத்த மதிப்பு (₹)</th>
+                        <th class="p-2 text-right">முன்பணம் கழிவு (₹)</th>
+                        <th class="p-2 text-right">ரொக்கம்/வங்கி (₹)</th>
+                        <th class="p-2">குறிப்பு</th>
+                      </tr>
+                    </thead>
+                    <tbody id="hbVendorLedgerTbody" class="divide-y"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- ==================== டேப் 4: புதிய நகை விற்பனை இருப்பு (RETAIL STOCK) ==================== -->
+            <div id="hbSec_STOCK" class="hidden space-y-3 text-xs">
+              <div class="font-black text-indigo-950 text-sm">💍 விற்க உள்ள கையிருப்பு நகைகள் & கிளை ஒதுக்கீடு</div>
+              <div class="overflow-x-auto border-2 border-indigo-200 rounded-2xl">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-indigo-100 text-indigo-950">
+                    <tr>
+                      <th class="p-2.5">Tag No</th>
+                      <th class="p-2.5">நகை & எடை</th>
+                      <th class="p-2.5">தரம்</th>
+                      <th class="p-2.5">நிலை</th>
+                      <th class="p-2.5 text-center">கிளைக்கு விற்பனை ஒதுக்கீடு</th>
+                    </tr>
+                  </thead>
+                  <tbody id="hbRetailStockTbody" class="divide-y divide-indigo-100"></tbody>
+                </table>
+              </div>
+            </div>
+
+          </div>
+        `;
+        const refTab = document.getElementById('misTab') || document.getElementById('hqApprovalTab') || mainDash.lastElementChild;
+        if (refTab && refTab.parentElement) refTab.parentElement.appendChild(sec);
+        else mainDash.appendChild(sec);
+      }
+
+      // 3. 5 தனித்தனிப் பணியாளர் அனுமதிகளின்படி உள் டேப்களை மட்டும் காட்டுதல்
+      const tabPerms = [
+        { key: 'MELT', allow: bp.melt },
+        { key: 'REFINE', allow: bp.refine },
+        { key: 'VENDOR', allow: bp.vendor },
+        { key: 'STOCK', allow: bp.stock }
+      ];
+
+      let firstAllowedKey = null;
+      tabPerms.forEach(tp => {
+        const btn = document.getElementById(`hbTabBtn_${tp.key}`);
+        const sec = document.getElementById(`hbSec_${tp.key}`);
+        if (btn) btn.style.display = tp.allow ? '' : 'none';
+        if (!tp.allow && sec) sec.classList.add('hidden');
+        if (tp.allow && !firstAllowedKey) firstAllowedKey = tp.key;
+      });
+
+      if (firstAllowedKey && !window._activeBullionInnerTab) {
+        window.switchHqBullionTab(firstAllowedKey);
+      }
+    }
 
     window.switchHqBullionTab = function(tabKey) {
+      const bp = getBullionPerms();
+      const mapAllow = { MELT: bp.melt, REFINE: bp.refine, VENDOR: bp.vendor, STOCK: bp.stock };
+      if (!mapAllow[tabKey]) return;
+
+      window._activeBullionInnerTab = tabKey;
       ['MELT', 'REFINE', 'VENDOR', 'STOCK'].forEach(k => {
         const sec = document.getElementById(`hbSec_${k}`);
         const btn = document.getElementById(`hbTabBtn_${k}`);
         if (sec) sec.classList.toggle('hidden', k !== tabKey);
-        if (btn) {
+        if (btn && mapAllow[k]) {
           btn.className = (k === tabKey)
-            ? 'px-4 py-1.5 rounded-xl bg-brand-violet text-white font-black cursor-pointer shadow'
-            : 'px-4 py-1.5 rounded-xl bg-purple-50 text-brand-violet border border-purple-200 font-bold cursor-pointer';
+            ? 'px-4 py-2 rounded-xl brand-gradient-gold-btn border border-yellow-500 font-black cursor-pointer shadow'
+            : 'px-4 py-2 rounded-xl bg-purple-100 text-brand-violet border border-purple-200 font-bold cursor-pointer';
         }
       });
     };
 
     window.loadHqBullionHubData = async function() {
+      buildBullionTopTabAndPage();
+      const bp = getBullionPerms();
+      if (!bp.dash) return;
+
       try {
         const [sumRes, vndRes] = await Promise.all([
           fetch('/api/hq/bullion/summary?t=' + Date.now()),
@@ -16521,36 +16627,44 @@
         ]);
         const sumData = await sumRes.json();
         const vndData = await vndRes.json();
-
-        hbSummaryCache = sumData || {};
         hbVendorsCache = vndData.data || [];
 
         const cards = sumData.cards || {};
         document.getElementById('hb_stat_raw').innerText = `${Number(cards.raw_old_gold_grams || 0).toFixed(3)} g`;
-        document.getElementById('hb_stat_raw_cnt').innerText = `${cards.raw_old_gold_count || 0} நகைகள்`;
+        document.getElementById('hb_stat_raw_cnt').innerText = `${cards.raw_old_gold_count || 0} நகைகள் | Testing Bit: ${Number(cards.testing_bits_grams || 0).toFixed(3)}g`;
         document.getElementById('hb_stat_melted').innerText = `${Number(cards.melted_bar_grams || 0).toFixed(3)} g`;
         document.getElementById('hb_stat_melted_fine').innerText = `Fine (100%): ${Number(cards.melted_fine_equivalent_grams || 0).toFixed(3)} g`;
         document.getElementById('hb_stat_pure').innerText = `${Number(cards.pure_100_gold_grams || 0).toFixed(3)} g`;
         document.getElementById('hb_stat_hq_retail').innerText = `${Number(cards.hq_retail_stock_grams || 0).toFixed(3)} g`;
         document.getElementById('hb_stat_br_retail').innerText = `${Number(cards.branch_allocated_stock_grams || 0).toFixed(3)} g`;
 
-        renderMeltingSection(sumData.raw_items || [], sumData.melted_batches || []);
-        renderRefiningSection(sumData.melted_batches || [], sumData.refined_batches || []);
-        renderVendorsSection(hbVendorsCache, sumData.melted_batches || [], sumData.refined_batches || []);
-        await renderRetailStockSection(sumData.retail_stock || []);
-      } catch (e) {
-        console.error('Bullion hub load error:', e);
-      }
+        renderMeltingV2(sumData.raw_items || [], sumData.available_testing_bits || [], sumData.melted_batches || [], hbVendorsCache);
+        renderRefiningV2(sumData.melted_batches || [], sumData.refined_batches || []);
+        renderVendorsV2(hbVendorsCache, sumData.melted_batches || [], sumData.refined_batches || []);
+        await renderRetailStockV2(sumData.retail_stock || []);
+      } catch (e) { console.error(e); }
     };
 
-    function renderMeltingSection(rawItems, meltedBatches) {
+    function renderMeltingV2(rawItems, testingBits, meltedBatches, vendors) {
+      // Quick Advance வியாபாரிகள் Dropdown
+      const qVnd = document.getElementById('hb_qadv_vendor');
+      if (qVnd) {
+        qVnd.innerHTML = `<option value="">-- வியாபாரி தேர்வு --</option>` +
+          vendors.map(v => `<option value="${v.id}">${v.vendor_name} (${v.vendor_code})</option>`).join('');
+      }
+      const qBk = document.getElementById('hb_qadv_bank_id');
+      if (qBk && Array.isArray(companyBanksCache)) {
+        qBk.innerHTML = companyBanksCache.map(b => `<option value="${b.id}">${b.bank_name} (${b.account_no.slice(-4)})</option>`).join('');
+      }
+
+      // A. GP பழைய நகைகள்
       const rawTbody = document.getElementById('hbRawMeltItemsTbody');
       if (rawTbody) {
         rawTbody.innerHTML = rawItems.length === 0
           ? `<tr><td colspan="5" class="p-3 text-center text-slate-400">உருக்க வேண்டிய பழைய நகைகள் இல்லை</td></tr>`
           : rawItems.map(it => `
               <tr>
-                <td class="p-2 text-center"><input type="checkbox" class="hb-melt-chk" value="${it.id}" data-wt="${it.net_weight}" onchange="calcMeltingPreview()"></td>
+                <td class="p-2 text-center"><input type="checkbox" class="hb-melt-chk" value="${it.id}" data-wt="${it.net_weight}" onchange="window.calcMeltingPreview()"></td>
                 <td class="p-2 font-mono font-bold text-brand-violet">${it.item_tag_no}</td>
                 <td class="p-2 font-bold">${it.item_type} (${it.quantity || 1})</td>
                 <td class="p-2">${it.purity}</td>
@@ -16559,22 +16673,51 @@
             `).join('');
       }
 
+      // B. முந்தைய பேட்ச்களின் டெஸ்டிங் கட்டிகள் (Testing Bits)
+      const tbTbody = document.getElementById('hbTestingBitsTbody');
+      if (tbTbody) {
+        tbTbody.innerHTML = testingBits.length === 0
+          ? `<tr><td colspan="5" class="p-3 text-center text-slate-400">மறுசுழற்சிக்கான டெஸ்டிங் கட்டிகள் இல்லை</td></tr>`
+          : testingBits.map(tb => {
+              const pur = parseFloat(tb.average_purity_pct || 0);
+              const purTxt = pur > 0 ? `<span class="px-2 py-0.5 bg-emerald-100 text-emerald-900 rounded font-black">${pur}%</span>` : `<span class="px-2 py-0.5 bg-amber-100 text-amber-900 rounded font-bold">பதியப்படவில்லை</span>`;
+              return `
+                <tr class="bg-purple-50/40">
+                  <td class="p-2 text-center"><input type="checkbox" class="hb-tbit-chk" value="${tb.id}" data-wt="${tb.testing_bit_weight}" onchange="window.calcMeltingPreview()"></td>
+                  <td class="p-2 font-mono font-black text-brand-violet">${tb.batch_no} (Testing Bit)</td>
+                  <td class="p-2 font-mono">${tb.melt_date}</td>
+                  <td class="p-2 text-center">${purTxt}</td>
+                  <td class="p-2 text-right font-mono font-black text-purple-900">${Number(tb.testing_bit_weight || 0).toFixed(3)}</td>
+                </tr>
+              `;
+            }).join('');
+      }
+
+      // உருக்கிய பேட்ச்கள் பட்டியல் + விரைவு Touch % பொத்தான்
       const mbTbody = document.getElementById('hbMeltedBatchesTbody');
       if (mbTbody) {
         mbTbody.innerHTML = meltedBatches.length === 0
           ? `<tr><td colspan="8" class="p-4 text-center text-slate-400">உருக்குதல் பதிவுகள் இல்லை</td></tr>`
-          : meltedBatches.map(m => `
-              <tr>
-                <td class="p-2.5 font-mono font-black text-brand-violet">${m.batch_no}</td>
-                <td class="p-2.5 font-mono">${m.melt_date}</td>
-                <td class="p-2.5 text-right font-mono">${Number(m.input_total_net_weight).toFixed(3)}</td>
-                <td class="p-2.5 text-right font-mono font-bold">${Number(m.melted_bar_weight).toFixed(3)}</td>
-                <td class="p-2.5 text-right font-mono text-rose-600">${Number(m.melting_loss_grams).toFixed(3)}</td>
-                <td class="p-2.5 text-center font-bold">${m.average_purity_pct}%</td>
-                <td class="p-2.5 text-right font-mono font-black text-emerald-700">${Number(m.fine_gold_grams).toFixed(3)}</td>
-                <td class="p-2.5 text-center"><span class="px-2 py-0.5 rounded font-bold text-[10px] ${m.status === 'MELTED_BAR' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700'}">${m.status}</span></td>
-              </tr>
-            `).join('');
+          : meltedBatches.map(m => {
+              const tBit = Number(m.testing_bit_weight || 0);
+              const tBar = Number(m.trade_bar_weight || m.melted_bar_weight || 0);
+              const pur = Number(m.average_purity_pct || 0);
+              return `
+                <tr>
+                  <td class="p-2.5 font-mono font-black text-brand-violet">${m.batch_no}<span class="block text-[10px] text-slate-500 font-normal">${m.melt_date}</span></td>
+                  <td class="p-2.5 text-right font-mono">${Number(m.input_total_net_weight).toFixed(3)}</td>
+                  <td class="p-2.5 text-right font-mono font-bold text-purple-900">${tBit.toFixed(3)} <span class="text-[9px] block text-slate-500">${m.testing_bit_status || ''}</span></td>
+                  <td class="p-2.5 text-right font-mono font-black text-emerald-800">${tBar.toFixed(3)}</td>
+                  <td class="p-2.5 text-right font-mono text-rose-600">${Number(m.melting_loss_grams).toFixed(3)}</td>
+                  <td class="p-2.5 text-center">
+                    <b>${pur > 0 ? pur + '%' : 'நிலுவை'}</b>
+                    <button type="button" onclick="window.quickUpdateBatchPurity(${m.id}, '${m.batch_no}', ${pur})" class="ml-1 px-2 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-950 rounded text-[10px] font-bold cursor-pointer">✏️ Touch %</button>
+                  </td>
+                  <td class="p-2.5 text-right font-mono font-black text-emerald-700">${Number(m.fine_gold_grams).toFixed(3)}</td>
+                  <td class="p-2.5 text-center"><span class="px-2 py-0.5 rounded font-bold text-[10px] ${m.status === 'MELTED_BAR' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700'}">${m.status}</span></td>
+                </tr>
+              `;
+            }).join('');
       }
       window.calcMeltingPreview();
     }
@@ -16586,37 +16729,42 @@
 
     window.calcMeltingPreview = function() {
       let inWt = 0;
-      document.querySelectorAll('.hb-melt-chk:checked').forEach(c => {
-        inWt += parseFloat(c.dataset.wt || 0);
-      });
+      document.querySelectorAll('.hb-melt-chk:checked').forEach(c => { inWt += parseFloat(c.dataset.wt || 0); });
+      document.querySelectorAll('.hb-tbit-chk:checked').forEach(c => { inWt += parseFloat(c.dataset.wt || 0); });
+
       const inEl = document.getElementById('hb_melt_in_wt');
       if (inEl) inEl.value = `${inWt.toFixed(3)} g`;
 
-      const outWt = parseFloat(document.getElementById('hb_melt_out_wt')?.value) || 0;
+      const testWt = parseFloat(document.getElementById('hb_melt_test_wt')?.value) || 0;
+      const tradeWt = parseFloat(document.getElementById('hb_melt_trade_wt')?.value) || 0;
       const purity = parseFloat(document.getElementById('hb_melt_purity')?.value) || 0;
-      const loss = Math.max(0, inWt - outWt);
-      const fine = (outWt * purity) / 100;
+      const loss = Math.max(0, inWt - (testWt + tradeWt));
+      const fine = purity > 0 ? (tradeWt * purity) / 100 : 0;
 
       const prev = document.getElementById('hb_melt_preview');
       if (prev) prev.innerText = `கழிவு: ${loss.toFixed(3)}g | Fine: ${fine.toFixed(3)}g`;
     };
 
     window.submitGoldMeltingBatch = async function() {
-      const ids = Array.from(document.querySelectorAll('.hb-melt-chk:checked')).map(c => parseInt(c.value));
-      const outWt = parseFloat(document.getElementById('hb_melt_out_wt')?.value) || 0;
+      const itemIds = Array.from(document.querySelectorAll('.hb-melt-chk:checked')).map(c => parseInt(c.value));
+      const tBitIds = Array.from(document.querySelectorAll('.hb-tbit-chk:checked')).map(c => parseInt(c.value));
+      const testWt = parseFloat(document.getElementById('hb_melt_test_wt')?.value) || 0;
+      const tradeWt = parseFloat(document.getElementById('hb_melt_trade_wt')?.value) || 0;
       const purity = parseFloat(document.getElementById('hb_melt_purity')?.value) || 0;
       const remarks = document.getElementById('hb_melt_remarks')?.value.trim() || '';
 
-      if (ids.length === 0 || outWt <= 0 || purity <= 0) {
-        return alert("நகைகள், உருக்கிய எடை மற்றும் சராசரி தரத்தை (%) உள்ளிடவும்.");
+      if ((itemIds.length === 0 && tBitIds.length === 0) || tradeWt <= 0) {
+        return alert("உருக்க வேண்டிய நகைகள்/கட்டிகள் மற்றும் வியாபார கட்டி எடையை உள்ளிடவும்.");
       }
 
       const res = await fetch('/api/hq/bullion/melt', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          item_ids: ids,
-          melted_bar_weight: outWt,
+          item_ids: itemIds,
+          testing_batch_ids: tBitIds,
+          testing_bit_weight: testWt,
+          trade_bar_weight: tradeWt,
           average_purity_pct: purity,
           remarks: remarks,
           staff_id: currentUser?.id || 1
@@ -16625,40 +16773,90 @@
       const out = await res.json();
       alert(res.ok ? out.message : ("❌ " + (out.detail || "பிழை")));
       if (res.ok) {
-        document.getElementById('hb_melt_out_wt').value = '';
+        document.getElementById('hb_melt_test_wt').value = '0';
+        document.getElementById('hb_melt_trade_wt').value = '';
         document.getElementById('hb_melt_purity').value = '';
         document.getElementById('hb_melt_remarks').value = '';
         await window.loadHqBullionHubData();
       }
     };
 
-    function renderRefiningSection(meltedBatches, refinedBatches) {
+    window.quickUpdateBatchPurity = async function(batchId, batchNo, curPur) {
+      const val = prompt(`${batchNo} — ஆய்வக டச் பரிசோதனை தரம் (Testing Purity %) உள்ளிடவும்:`, curPur > 0 ? curPur : '');
+      if (val === null) return;
+      const pur = parseFloat(val) || 0;
+      if (pur <= 0 || pur > 100) return alert("சரியான சதவீதம் (0 - 100) உள்ளிடவும்.");
+
+      const res = await fetch(`/api/hq/bullion/melt/${batchId}/update-purity`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ testing_purity_pct: pur })
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ("❌ " + out.detail));
+      if (res.ok) await window.loadHqBullionHubData();
+    };
+
+    window.submitQuickMeltingAdvance = async function() {
+      const vid = parseInt(document.getElementById('hb_qadv_vendor')?.value) || 0;
+      const amt = parseFloat(document.getElementById('hb_qadv_amt')?.value) || 0;
+      const mode = document.getElementById('hb_qadv_mode')?.value || 'CASH';
+      const bankId = parseInt(document.getElementById('hb_qadv_bank_id')?.value) || 0;
+      const ref = document.getElementById('hb_qadv_ref')?.value.trim() || '-';
+
+      if (!vid || amt <= 0) return alert("வியாபாரி மற்றும் முன்பணத் தொகையை உள்ளிடவும்.");
+
+      const res = await fetch('/api/hq/bullion/vendor-transaction', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          vendor_id: vid,
+          txn_type: 'ADVANCE_RECEIVED',
+          net_cash_or_bank_inr: amt,
+          payment_mode: mode,
+          company_bank_id: bankId,
+          bank_ref_no: ref,
+          remarks: 'உருக்குதல் போது பெற்ற முன்பணம்',
+          staff_id: currentUser?.id || 1
+        })
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ("❌ " + out.detail));
+      if (res.ok) {
+        document.getElementById('hb_qadv_amt').value = '';
+        await window.loadHqBullionHubData();
+      }
+    };
+
+    function renderRefiningV2(meltedBatches, refinedBatches) {
       const avail = meltedBatches.filter(m => m.status === 'MELTED_BAR');
       const selBox = document.getElementById('hbRefineSelectList');
       if (selBox) {
         selBox.innerHTML = avail.length === 0
-          ? `<p class="text-slate-400 col-span-3">சுத்திகரிக்கத் தயாரான Melting Batch இல்லை</p>`
-          : avail.map(m => `
-              <label class="p-2.5 bg-white rounded-xl border border-emerald-300 flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" class="hb-ref-chk" value="${m.id}">
-                <div>
-                  <b class="text-brand-violet font-mono">${m.batch_no}</b>
-                  <span class="block text-[11px]">கட்டி: <b>${m.melted_bar_weight}g</b> (${m.average_purity_pct}%) | Fine: <b>${m.fine_gold_grams}g</b></span>
-                </div>
-              </label>
-            `).join('');
+          ? `<p class="text-slate-400 col-span-3">சுத்திகரிக்கத் தயாரான வியாபார கட்டி Batch இல்லை</p>`
+          : avail.map(m => {
+              const tBar = Number(m.trade_bar_weight || m.melted_bar_weight || 0);
+              return `
+                <label class="p-2.5 bg-white rounded-xl border border-emerald-300 flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" class="hb-ref-chk" value="${m.id}">
+                  <div>
+                    <b class="text-brand-violet font-mono">${m.batch_no}</b>
+                    <span class="block text-[11px]">வியாபார கட்டி: <b>${tBar.toFixed(3)}g</b> (${m.average_purity_pct || 0}%)</span>
+                  </div>
+                </label>
+              `;
+            }).join('');
       }
 
       const refTbody = document.getElementById('hbRefinedBatchesTbody');
       if (refTbody) {
         refTbody.innerHTML = refinedBatches.length === 0
-          ? `<tr><td colspan="7" class="p-4 text-center text-slate-400">சுத்திகரிப்புப் பதிவுகள் இல்லை</td></tr>`
+          ? `<tr><td colspan="6" class="p-4 text-center text-slate-400">சுத்திகரிப்புப் பதிவுகள் இல்லை</td></tr>`
           : refinedBatches.map(r => `
               <tr>
                 <td class="p-2.5 font-mono font-black text-emerald-800">${r.refine_no}</td>
                 <td class="p-2.5 font-mono">${r.refine_date}</td>
                 <td class="p-2.5 text-right font-mono">${Number(r.input_bar_weight).toFixed(3)}</td>
-                <td class="p-2.5 text-right font-mono">${Number(r.expected_fine_grams).toFixed(3)}</td>
                 <td class="p-2.5 text-right font-mono font-black text-emerald-700">${Number(r.refined_pure_grams).toFixed(3)}</td>
                 <td class="p-2.5 text-right font-mono text-rose-600">${Number(r.refining_loss_grams).toFixed(3)}</td>
                 <td class="p-2.5 text-center"><span class="px-2 py-0.5 rounded font-bold text-[10px] ${r.status === 'AVAILABLE' ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-100 text-slate-700'}">${r.status}</span></td>
@@ -16673,9 +16871,7 @@
       const chg = parseFloat(document.getElementById('hb_ref_chg')?.value) || 0;
       const rem = document.getElementById('hb_ref_remarks')?.value.trim() || '';
 
-      if (mIds.length === 0 || pureWt <= 0) {
-        return alert("Melting Batch மற்றும் சுத்திகரித்த 100% தங்க எடையை உள்ளிடவும்.");
-      }
+      if (mIds.length === 0 || pureWt <= 0) return alert("Batch மற்றும் 100% தங்க எடையை உள்ளிடவும்.");
 
       const res = await fetch('/api/hq/bullion/refine', {
         method: 'POST',
@@ -16689,15 +16885,14 @@
         })
       });
       const out = await res.json();
-      alert(res.ok ? out.message : ("❌ " + (out.detail || "பிழை")));
+      alert(res.ok ? out.message : ("❌ " + out.detail));
       if (res.ok) {
         document.getElementById('hb_ref_pure_wt').value = '';
-        document.getElementById('hb_ref_chg').value = '0';
         await window.loadHqBullionHubData();
       }
     };
 
-    function renderVendorsSection(vendors, meltedBatches, refinedBatches) {
+    function renderVendorsV2(vendors, meltedBatches, refinedBatches) {
       const vSel = document.getElementById('hb_txn_vendor_id');
       if (vSel) {
         const prev = vSel.value;
@@ -16710,7 +16905,10 @@
       if (mSel) {
         const availMelt = meltedBatches.filter(m => m.status === 'MELTED_BAR');
         mSel.innerHTML = `<option value="">-- Melting Batch தேர்வு --</option>` +
-          availMelt.map(m => `<option value="${m.id}" data-bar="${m.melted_bar_weight}" data-pur="${m.average_purity_pct}" data-fine="${m.fine_gold_grams}">${m.batch_no} | கட்டி: ${m.melted_bar_weight}g (${m.average_purity_pct}%) = Fine ${m.fine_gold_grams}g</option>`).join('');
+          availMelt.map(m => {
+            const tBar = Number(m.trade_bar_weight || m.melted_bar_weight || 0);
+            return `<option value="${m.id}" data-bar="${tBar}" data-pur="${m.average_purity_pct || 0}">${m.batch_no} | வியாபார கட்டி: ${tBar.toFixed(3)}g (${m.average_purity_pct || 0}%)</option>`;
+          }).join('');
       }
 
       const rSel = document.getElementById('hb_txn_refine_id');
@@ -16733,8 +16931,8 @@
               const cBal = parseFloat(v.cash_balance || 0);
               const gBal = parseFloat(v.gold_balance_grams || 0);
               const cLabel = cBal < 0
-                ? `<span class="text-amber-800 font-black">முன்பணம் / நாம் தர வேண்டியது: ₹${Math.abs(cBal).toLocaleString('en-IN')}</span>`
-                : (cBal > 0 ? `<span class="text-emerald-700 font-black">நமக்கு வர வேண்டியது: ₹${cBal.toLocaleString('en-IN')}</span>` : '₹ 0.00');
+                ? `<span class="text-amber-800 font-black">முன்பணம் / தரவேண்டியது: ₹${Math.abs(cBal).toLocaleString('en-IN')}</span>`
+                : (cBal > 0 ? `<span class="text-emerald-700 font-black">வரவேண்டியது: ₹${cBal.toLocaleString('en-IN')}</span>` : '₹ 0.00');
               return `
                 <tr>
                   <td class="p-2.5"><span class="font-mono text-[10px] text-purple-800 block">${v.vendor_code}</span><b>${v.vendor_name}</b></td>
@@ -16742,7 +16940,7 @@
                   <td class="p-2.5 text-right font-mono">${cLabel}</td>
                   <td class="p-2.5 text-right font-mono font-black text-brand-violet">${gBal.toFixed(3)} g</td>
                   <td class="p-2.5 text-center">
-                    <button type="button" onclick="openBullionVendorLedger(${v.id})" class="px-3 py-1 bg-purple-100 hover:bg-purple-200 text-brand-violet rounded-lg font-bold cursor-pointer">📜 லெட்ஜர்</button>
+                    <button type="button" onclick="window.openBullionVendorLedger(${v.id})" class="px-3 py-1 bg-purple-100 hover:bg-purple-200 text-brand-violet rounded-lg font-bold cursor-pointer">📜 லெட்ஜர்</button>
                   </td>
                 </tr>
               `;
@@ -16779,14 +16977,20 @@
       const v = hbVendorsCache.find(x => String(x.id) === String(vid));
       const txt = document.getElementById('hb_vnd_live_bal_txt');
       if (!txt) return;
-      if (!v) {
-        txt.innerText = '-';
-        return;
-      }
+      if (!v) { txt.innerText = '-'; return; }
       const cBal = parseFloat(v.cash_balance || 0);
       const gBal = parseFloat(v.gold_balance_grams || 0);
       const cashStr = cBal < 0 ? `முன்பணம்/தரவேண்டியது: ₹${Math.abs(cBal).toLocaleString('en-IN')}` : `வரவேண்டியது: ₹${cBal.toLocaleString('en-IN')}`;
       txt.innerText = `${cashStr} | 100% தங்கம்: ${gBal.toFixed(3)}g`;
+      window.calcBullionSalePreview();
+    };
+
+    window.onSaleMeltBatchChanged = function() {
+      const mSel = document.getElementById('hb_txn_melt_id');
+      const opt = mSel?.options[mSel.selectedIndex];
+      const existingPur = parseFloat(opt?.dataset?.pur || 0);
+      const purInput = document.getElementById('hb_txn_test_purity');
+      if (purInput && existingPur > 0) purInput.value = existingPur;
       window.calcBullionSalePreview();
     };
 
@@ -16808,8 +17012,11 @@
     window.calcBullionSalePreview = function() {
       const mSel = document.getElementById('hb_txn_melt_id');
       const opt = mSel?.options[mSel.selectedIndex];
-      const fine = parseFloat(opt?.dataset?.fine || 0);
+      const tBar = parseFloat(opt?.dataset?.bar || 0);
+      const testPur = parseFloat(document.getElementById('hb_txn_test_purity')?.value) || 0;
       const rate100 = parseFloat(document.getElementById('hb_txn_rate_100')?.value) || 0;
+
+      const fine = (tBar * testPur) / 100;
       const vid = document.getElementById('hb_txn_vendor_id')?.value;
       const v = hbVendorsCache.find(x => String(x.id) === String(vid));
       const cBal = parseFloat(v?.cash_balance || 0);
@@ -16845,7 +17052,7 @@
         box.innerHTML = hbNewOrnamentsDraft.map((o, i) =>
           `<div class="flex justify-between bg-indigo-50 px-2.5 py-1 rounded">
             <span>${i + 1}. <b>${o.item_type}</b> (${o.quantity} எண்) — Gross: ${o.gross_weight}g | Net: <b>${o.net_weight}g</b> [${o.purity}]</span>
-            <button type="button" onclick="removeBullionOrnamentRow(${i})" class="text-rose-600 font-bold">✕</button>
+            <button type="button" onclick="window.removeBullionOrnamentRow(${i})" class="text-rose-600 font-bold">✕</button>
           </div>`
         ).join('');
       }
@@ -16858,7 +17065,7 @@
         box.innerHTML = hbNewOrnamentsDraft.map((o, i) =>
           `<div class="flex justify-between bg-indigo-50 px-2.5 py-1 rounded">
             <span>${i + 1}. <b>${o.item_type}</b> (${o.quantity}) — Net: <b>${o.net_weight}g</b> [${o.purity}]</span>
-            <button type="button" onclick="removeBullionOrnamentRow(${i})" class="text-rose-600 font-bold">✕</button>
+            <button type="button" onclick="window.removeBullionOrnamentRow(${i})" class="text-rose-600 font-bold">✕</button>
           </div>`
         ).join('');
       }
@@ -16874,6 +17081,7 @@
         txn_type: txnType,
         melting_batch_id: document.getElementById('hb_txn_melt_id')?.value || null,
         refining_batch_id: document.getElementById('hb_txn_refine_id')?.value || null,
+        testing_purity_pct: parseFloat(document.getElementById('hb_txn_test_purity')?.value) || 0,
         rate_per_gram_100: parseFloat(document.getElementById('hb_txn_rate_100')?.value) || 0,
         making_charges_inr: parseFloat(document.getElementById('hb_txn_making_chg')?.value) || 0,
         total_amount_inr: parseFloat(document.getElementById('hb_txn_total_purchase_amt')?.value) || 0,
@@ -16929,7 +17137,7 @@
       document.getElementById('hbVendorLedgerBox').classList.remove('hidden');
     };
 
-    async function renderRetailStockSection(stockList) {
+    async function renderRetailStockV2(stockList) {
       if (!Array.isArray(branchesCache) || branchesCache.length === 0) {
         try {
           const bRes = await fetch('/api/admin/branches');
@@ -16957,7 +17165,7 @@
                       <select id="hb_stk_br_${s.id}" class="border rounded-lg p-1 text-[11px] font-bold bg-white">${brOpts}</select>
                       <input type="number" id="hb_stk_rate_${s.id}" value="${todayGoldRates[s.purity] || 7500}" placeholder="விலை/g" class="w-16 border rounded-lg p-1 text-[11px] text-right font-mono">
                       <input type="number" id="hb_stk_mc_${s.id}" value="0" placeholder="MC ₹" class="w-14 border rounded-lg p-1 text-[11px] text-right font-mono">
-                      <button type="button" onclick="allocateRetailStockItem(${s.id})" style="background-color:#4f46e5;color:#fff;" class="px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer">ஒதுக்கு</button>
+                      <button type="button" onclick="window.allocateRetailStockItem(${s.id})" style="background-color:#4f46e5;color:#fff;" class="px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer">ஒதுக்கு</button>
                     </div>
                   ` : `<span class="text-emerald-700 font-bold">✅ கிளைக்கு ஒதுக்கப்பட்டது</span>`}
                 </td>
@@ -16982,60 +17190,53 @@
       if (res.ok) await window.loadHqBullionHubData();
     };
 
-    const obs = new MutationObserver(injectHqBullionButton);
-    if (document.body) obs.observe(document.body, { childList: true, subtree: true });
-    setTimeout(injectHqBullionButton, 500);
-    setTimeout(injectHqBullionButton, 1500);
-  })();
-</script>
-<script>
-  (function enforceStrictBullionAccessPermission() {
-    function hasBullionPermission() {
-      const u = window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || 'null');
-      if (!u) return false;
-      return Boolean(u.permissions?.can_manage_bullion === true);
-    }
+    // switchTab உடன் 'bullionHubTab'-ஐ முழுமையாக இணைத்தல்
+    const ALL_TABS_V2 = ['counterTab', 'hqApprovalTab', 'adminPanelTab', 'internalAuditTab', 'misTab', 'bullionHubTab'];
+    const prevSwitchTabV2 = window.switchTab;
 
-    function syncBullionButtonVisibility() {
-      const allowed = hasBullionPermission();
-
-      const inlineBtn = document.getElementById('btnHqBullionInline') || document.getElementById('btnOpenHqBullionHub');
-      const floatBtn = document.getElementById('btnHqBullionFloating');
-
-      if (!allowed) {
-        if (inlineBtn) inlineBtn.remove();
-        if (floatBtn) floatBtn.remove();
-        return;
-      }
-
-      if (!floatBtn) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.id = 'btnHqBullionFloating';
-        btn.innerHTML = '🏆 Bullion & உருக்குதல்';
-        btn.style.cssText = 'position:fixed; bottom:56px; right:16px; z-index:9999; background:linear-gradient(135deg,#4a1566,#723a91); color:#f7dc7c; border:2px solid #d4af37; padding:9px 15px; border-radius:12px; font-size:12px; font-weight:900; cursor:pointer; box-shadow:0 6px 18px rgba(0,0,0,0.3);';
-        btn.onclick = () => {
-          if (!hasBullionPermission()) {
-            return alert("❌ அனுமதி மறுக்கப்பட்டது: Bullion & உருக்குதல் அணுகல் உங்களுக்கு வழங்கப்படவில்லை!");
-          }
-          window.openHqBullionHubModal();
-        };
-        document.body.appendChild(btn);
-      }
-    }
-
-    const origOpenBullion = window.openHqBullionHubModal;
-    if (typeof origOpenBullion === 'function') {
-      window.openHqBullionHubModal = async function() {
-        if (!hasBullionPermission()) {
-          return alert("❌ அனுமதி மறுக்கப்பட்டது: நிர்வாகத்தில் '18. Bullion, உருக்குதல் & வியாபாரி கணக்கு அணுகல்' டிக் செய்யப்பட்ட பயனர்கள் மட்டுமே இதைப் பயன்படுத்த முடியும்!");
+    window.switchTab = function(tabId) {
+      buildBullionTopTabAndPage();
+      ALL_TABS_V2.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (id === tabId) {
+          el.classList.remove('hidden');
+          el.style.setProperty('display', 'block', 'important');
+        } else {
+          el.classList.add('hidden');
+          el.style.setProperty('display', 'none', 'important');
         }
-        return origOpenBullion.apply(this, arguments);
-      };
-    }
+      });
 
-    setInterval(syncBullionButtonVisibility, 800);
-    setTimeout(syncBullionButtonVisibility, 300);
+      if (typeof prevSwitchTabV2 === 'function' && tabId !== 'bullionHubTab') {
+        prevSwitchTabV2.apply(this, arguments);
+        // prevSwitchTabV2 bullionHubTab-ஐ அறியாமல் விடாமல் மீண்டும் உறுதி செய்தல்
+        const bEl = document.getElementById('bullionHubTab');
+        if (bEl) {
+          bEl.classList.add('hidden');
+          bEl.style.setProperty('display', 'none', 'important');
+        }
+      }
+
+      const navBox = document.getElementById('navButtonsContainer');
+      if (navBox) {
+        navBox.querySelectorAll('button').forEach(btn => {
+          const isMatched = (btn.id === `btn_${tabId}`);
+          if (btn.id && btn.id.startsWith('btn_')) {
+            btn.className = isMatched
+              ? 'px-3.5 py-1.5 text-xs font-black rounded-xl brand-gradient-gold-btn border border-yellow-400 shadow cursor-pointer'
+              : 'px-3.5 py-1.5 text-xs font-bold rounded-xl bg-purple-900 bg-opacity-40 text-purple-100 hover:bg-opacity-60 border border-purple-400 cursor-pointer';
+          }
+        });
+      }
+
+      if (tabId === 'bullionHubTab') {
+        window.loadHqBullionHubData();
+      }
+    };
+
+    setInterval(buildBullionTopTabAndPage, 900);
+    setTimeout(buildBullionTopTabAndPage, 400);
   })();
 </script>
 </body>

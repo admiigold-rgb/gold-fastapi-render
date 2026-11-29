@@ -290,6 +290,9 @@ class StaffPayload(BaseModel):
     can_bullion_refine: bool = False
     can_bullion_vendor: bool = False
     can_bullion_stock: bool = False
+    can_crm_upload: bool = False
+    can_crm_telecaller: bool = False
+    can_crm_branch: bool = False
 
 class CompanyBankPayload(BaseModel):
     bank_name: str
@@ -701,7 +704,10 @@ def staff_unified_login(data: LoginRequest):
                 "can_bullion_melt": bool(user.get("can_bullion_melt", False) or user.get("can_manage_bullion", False)),
                 "can_bullion_refine": bool(user.get("can_bullion_refine", False) or user.get("can_manage_bullion", False)),
                 "can_bullion_vendor": bool(user.get("can_bullion_vendor", False) or user.get("can_manage_bullion", False)),
-                "can_bullion_stock": bool(user.get("can_bullion_stock", False) or user.get("can_manage_bullion", False))
+                "can_bullion_stock": bool(user.get("can_bullion_stock", False) or user.get("can_manage_bullion", False)),
+                "can_crm_upload": bool(user.get("can_crm_upload", False)),
+                "can_crm_telecaller": bool(user.get("can_crm_telecaller", False)),
+                "can_crm_branch": bool(user.get("can_crm_branch", False))
             }
         }
         return {"status": "success", "message": "உள்நுழைவு முடிந்தது!", "user": user_profile}
@@ -3265,6 +3271,9 @@ def update_staff(staff_id: int, data: dict):
             "can_bullion_refine": bool(data.get("can_bullion_refine", False)),
             "can_bullion_vendor": bool(data.get("can_bullion_vendor", False)),
             "can_bullion_stock": bool(data.get("can_bullion_stock", False)),
+            "can_crm_upload": bool(data.get("can_crm_upload", False)),
+            "can_crm_telecaller": bool(data.get("can_crm_telecaller", False)),
+            "can_crm_branch": bool(data.get("can_crm_branch", False)),
         }
         if data.get("password"):
             update_dict["password"] = data.get("password")
@@ -6674,3 +6683,390 @@ def allocate_hq_retail_stock_to_branch(data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"ஒதுக்கீட்டுப் பிழை: {str(e)}")
+
+# ==============================================================================
+# 🎯 ENTERPRISE CRM & LEAD CONVERSION ENGINE (SHARED QUEUE + BRANCH FLOATING HUB)
+# ==============================================================================
+
+def _write_crm_log(lead_id: int, action_type: str, stage_after: str, staff_id: Optional[int] = None, branch_id: Optional[int] = None, notes: str = ""):
+    try:
+        supabase.table("mg_crm_lead_logs").insert({
+            "lead_id": lead_id,
+            "action_type": action_type,
+            "stage_after": stage_after,
+            "staff_id": staff_id,
+            "branch_id": branch_id,
+            "notes": notes
+        }).execute()
+    except Exception as e:
+        print("CRM log note:", e)
+
+
+# 1. மொத்தமாக எக்ஸல் / CSV தரவுகளைப் பதிவேற்றுதல் (Bulk Upload - பொது வரிசை)
+@app.post("/api/crm/bulk-upload")
+def crm_bulk_upload_leads(data: dict):
+    try:
+        rows = data.get("leads") or []
+        batch_tag = str(data.get("batch_tag") or f"BATCH-{datetime.now(IST).strftime('%d%b%Y')}").strip()
+        staff_id = int(data.get("staff_id") or 1)
+
+        if not rows:
+            raise HTTPException(status_code=400, detail="பதிவேற்ற வேண்டிய வாடிக்கையாளர் பட்டியல் காலியாக உள்ளது.")
+
+        existing_res = supabase.table("mg_crm_leads").select("mobile").execute().data or []
+        existing_mobiles = {re.sub(r"\D", "", str(x.get("mobile") or ""))[-10:] for x in existing_res if x.get("mobile")}
+
+        inserted_count = 0
+        duplicate_count = 0
+        invalid_count = 0
+
+        cur_all = supabase.table("mg_crm_leads").select("id").execute().data or []
+        seq_base = len(cur_all) + 1
+
+        to_insert = []
+        for idx, r in enumerate(rows):
+            raw_mob = re.sub(r"\D", "", str(r.get("mobile") or ""))
+            mob10 = raw_mob[-10:] if len(raw_mob) >= 10 else ""
+            if len(mob10) != 10:
+                invalid_count += 1
+                continue
+            if mob10 in existing_mobiles:
+                duplicate_count += 1
+                continue
+
+            existing_mobiles.add(mob10)
+            c_name = str(r.get("customer_name") or "வாடிக்கையாளர்").strip() or "வாடிக்கையாளர்"
+            area = str(r.get("area_or_city") or "").strip() or None
+            source = str(r.get("lead_source") or "MARKETING").strip().upper()
+            prod = str(r.get("product_interest") or "GOLD_LOAN").strip().upper()
+            rem = str(r.get("remarks") or "").strip() or None
+
+            lead_code = f"LD/{datetime.now(IST).strftime('%y%m')}/{seq_base + inserted_count:05d}"
+            to_insert.append({
+                "lead_code": lead_code,
+                "customer_name": c_name,
+                "mobile": mob10,
+                "area_or_city": area,
+                "lead_source": source,
+                "product_interest": prod,
+                "batch_tag": batch_tag,
+                "remarks": rem,
+                "lead_stage": "UNASSIGNED_QUEUE",
+                "created_by": staff_id
+            })
+            inserted_count += 1
+
+        if to_insert:
+            for chunk_i in range(0, len(to_insert), 200):
+                supabase.table("mg_crm_leads").insert(to_insert[chunk_i:chunk_i + 200]).execute()
+
+        return {
+            "status": "success",
+            "message": f"✅ பதிவேற்றம் முடிந்தது! புதிதாகச் சேர்ந்தவை: {inserted_count} | ஏற்கனவே இருந்தவை (Duplicate): {duplicate_count} | தவறான எண்கள்: {invalid_count}",
+            "inserted": inserted_count,
+            "duplicates": duplicate_count,
+            "invalid": invalid_count
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"CRM பதிவேற்றப் பிழை: {str(e)}")
+
+
+# 2. டெலிகாலர் 1-by-1 அடுத்த எண்ணை எடுத்தல் (Shared Queue - யாருக்கும் முன்கூட்டியே ஒதுக்கப்படாதது)
+@app.post("/api/crm/telecaller/next-lead")
+def crm_telecaller_get_next_lead(data: dict):
+    try:
+        telecaller_id = int(data.get("telecaller_id") or 0)
+        if not telecaller_id:
+            raise HTTPException(status_code=400, detail="டெலிகாலர் விபரம் இல்லை.")
+
+        # A. ஏற்கனவே இந்த டெலிகாலருக்கு Lock ஆகி இன்னும் முடிக்கப்படாமல் இருக்கும் எண் இருந்தால் அதையே முதலில் தருதல்
+        locked_res = (
+            supabase.table("mg_crm_leads")
+            .select("*")
+            .eq("lead_stage", "LOCKED_BY_TELECALLER")
+            .eq("locked_by_telecaller_id", telecaller_id)
+            .order("id", desc=False)
+            .limit(1)
+            .execute()
+            .data or []
+        )
+        if locked_res:
+            return {"status": "success", "lead": locked_res[0], "queue_type": "ACTIVE_LOCKED"}
+
+        # B. Follow-up நேரம் வந்த அழைப்புகள் இருந்தால் முன்னுரிமை தருதல்
+        now_iso = datetime.now(IST).isoformat()
+        fup_res = (
+            supabase.table("mg_crm_leads")
+            .select("*")
+            .eq("lead_stage", "FOLLOW_UP")
+            .lte("next_followup_at", now_iso)
+            .order("next_followup_at", desc=False)
+            .limit(1)
+            .execute()
+            .data or []
+        )
+        if fup_res:
+            lead = fup_res[0]
+            supabase.table("mg_crm_leads").update({
+                "lead_stage": "LOCKED_BY_TELECALLER",
+                "locked_by_telecaller_id": telecaller_id,
+                "locked_at": now_iso
+            }).eq("id", lead["id"]).execute()
+            lead["lead_stage"] = "LOCKED_BY_TELECALLER"
+            return {"status": "success", "lead": lead, "queue_type": "FOLLOW_UP_DUE"}
+
+        # C. பொது வரிசையிலிருந்து (UNASSIGNED_QUEUE) அடுத்த புதிய எண்ணை எடுத்து இந்த டெலிகாலருக்கு Lock செய்தல்
+        next_res = (
+            supabase.table("mg_crm_leads")
+            .select("*")
+            .eq("lead_stage", "UNASSIGNED_QUEUE")
+            .order("id", desc=False)
+            .limit(1)
+            .execute()
+            .data or []
+        )
+        if not next_res:
+            return {"status": "empty", "message": "🎉 தற்போதைய வரிசையில் உள்ள அனைத்து எண்களும் பேசி முடிக்கப்பட்டுவிட்டன!"}
+
+        lead = next_res[0]
+        supabase.table("mg_crm_leads").update({
+            "lead_stage": "LOCKED_BY_TELECALLER",
+            "locked_by_telecaller_id": telecaller_id,
+            "locked_at": now_iso
+        }).eq("id", lead["id"]).execute()
+
+        lead["lead_stage"] = "LOCKED_BY_TELECALLER"
+        return {"status": "success", "lead": lead, "queue_type": "NEW_QUEUE"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"அடுத்த எண் பெறுவதில் பிழை: {str(e)}")
+
+
+# 3. டெலிகாலர் பேசிய விபரத்தைப் பதிவு செய்தல் & Hot Lead எனில் குறிப்பிட்ட கிளைக்கு அனுப்புதல்
+@app.post("/api/crm/telecaller/update-call")
+def crm_telecaller_update_call(data: dict):
+    try:
+        lead_id = int(data.get("lead_id") or 0)
+        telecaller_id = int(data.get("telecaller_id") or 0)
+        outcome = str(data.get("outcome") or "").strip().upper() # HOT_LEAD | FOLLOW_UP | NOT_INTERESTED | NO_RESPONSE
+        product_interest = str(data.get("product_interest") or "GOLD_LOAN").strip().upper()
+        assigned_branch_id = int(data.get("assigned_branch_id") or 0)
+        notes = str(data.get("notes") or "").strip()
+        followup_hours = float(data.get("followup_hours") or 24)
+
+        if not lead_id or not outcome:
+            raise HTTPException(status_code=400, detail="லீடு மற்றும் அழைப்பு முடிவைத் தேர்வு செய்யவும்.")
+
+        upd = {
+            "telecaller_id": telecaller_id,
+            "telecaller_notes": notes,
+            "product_interest": product_interest,
+            "locked_by_telecaller_id": None,
+            "locked_at": None
+        }
+
+        if outcome == "HOT_LEAD":
+            if not assigned_branch_id:
+                raise HTTPException(status_code=400, detail="Hot Lead-ஐ எந்தக் கிளைக்கு அனுப்ப வேண்டும் என்பதைத் தேர்வு செய்யவும்!")
+            upd["lead_stage"] = "ASSIGNED_TO_BRANCH"
+            upd["assigned_branch_id"] = assigned_branch_id
+            upd["assigned_by_staff_id"] = telecaller_id
+            upd["assigned_at"] = datetime.now(IST).isoformat()
+        elif outcome == "FOLLOW_UP":
+            upd["lead_stage"] = "FOLLOW_UP"
+            upd["next_followup_at"] = (datetime.now(IST) + timedelta(hours=followup_hours)).isoformat()
+        else:
+            upd["lead_stage"] = "CLOSED_LOST"
+            upd["closed_at"] = datetime.now(IST).isoformat()
+
+        supabase.table("mg_crm_leads").update(upd).eq("id", lead_id).execute()
+        _write_crm_log(
+            lead_id=lead_id,
+            action_type=f"TELECALLER_{outcome}",
+            stage_after=upd["lead_stage"],
+            staff_id=telecaller_id,
+            branch_id=assigned_branch_id if assigned_branch_id else None,
+            notes=f"[{product_interest}] {notes}"
+        )
+
+        return {"status": "success", "message": "✅ அழைப்பு விவரம் சேமிக்கப்பட்டது! அடுத்த எண் தயாராகிறது..."}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"அழைப்புப் பதிவுப் பிழை: {str(e)}")
+
+
+# 4. நேரடி உள்வரும் கால் பதிவு (Inbound Call) OR கிளை-க்கு-கிளை லீடு உருவாக்கம் & ஒதுக்கீடு
+@app.post("/api/crm/create-and-assign")
+def crm_create_and_assign_lead(data: dict):
+    try:
+        c_name = str(data.get("customer_name") or "").strip()
+        raw_mob = re.sub(r"\D", "", str(data.get("mobile") or ""))
+        mob10 = raw_mob[-10:] if len(raw_mob) >= 10 else ""
+        area = str(data.get("area_or_city") or "").strip() or None
+        source = str(data.get("lead_source") or "INBOUND_CALL").strip().upper()
+        product_interest = str(data.get("product_interest") or "GOLD_LOAN").strip().upper()
+        assigned_branch_id = int(data.get("assigned_branch_id") or 0)
+        notes = str(data.get("notes") or "").strip()
+        staff_id = int(data.get("staff_id") or 1)
+
+        if not c_name or len(mob10) != 10 or not assigned_branch_id:
+            raise HTTPException(status_code=400, detail="வாடிக்கையாளர் பெயர், 10 இலக்க மொபைல் எண் மற்றும் ஒதுக்க வேண்டிய கிளை அவசியம்.")
+
+        cur_all = supabase.table("mg_crm_leads").select("id").execute().data or []
+        lead_code = f"LD/{datetime.now(IST).strftime('%y%m')}/{len(cur_all) + 1:05d}"
+
+        ins = supabase.table("mg_crm_leads").insert({
+            "lead_code": lead_code,
+            "customer_name": c_name,
+            "mobile": mob10,
+            "area_or_city": area,
+            "lead_source": source,
+            "product_interest": product_interest,
+            "lead_stage": "ASSIGNED_TO_BRANCH",
+            "telecaller_id": staff_id,
+            "telecaller_notes": notes,
+            "assigned_branch_id": assigned_branch_id,
+            "assigned_by_staff_id": staff_id,
+            "assigned_at": datetime.now(IST).isoformat(),
+            "created_by": staff_id
+        }).execute()
+
+        new_id = ins.data[0]["id"] if ins.data else None
+        if new_id:
+            _write_crm_log(
+                lead_id=new_id,
+                action_type="DIRECT_ASSIGN_TO_BRANCH",
+                stage_after="ASSIGNED_TO_BRANCH",
+                staff_id=staff_id,
+                branch_id=assigned_branch_id,
+                notes=f"[{source} | {product_interest}] {notes}"
+            )
+
+        return {"status": "success", "message": f"✅ லீடு ({lead_code}) குறிப்பிட்ட கிளைக்கு உடனடியாக அனுப்பப்பட்டது!"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"லீடு ஒதுக்கீட்டுப் பிழை: {str(e)}")
+
+
+# 5. கிளைக்கு வந்த லீடுகளைப் பெறுதல் (மிதக்கும் துடிப்புச் சாரளத்திற்கு - Floating Pulsing Widget)
+@app.get("/api/crm/branch/{branch_id}/leads")
+def get_branch_assigned_crm_leads(branch_id: int):
+    try:
+        res = (
+            supabase.table("mg_crm_leads")
+            .select("*")
+            .eq("assigned_branch_id", branch_id)
+            .in_("lead_stage", ["ASSIGNED_TO_BRANCH", "CONVERTED", "CLOSED_LOST"])
+            .order("id", desc=True)
+            .limit(150)
+            .execute()
+            .data or []
+        )
+        pending = [x for x in res if x.get("lead_stage") == "ASSIGNED_TO_BRANCH"]
+        return {"status": "success", "pending_count": len(pending), "leads": res}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"கிளை லீடுகள் பிழை: {str(e)}")
+
+
+# 6. கிளையினர் லீடை பிசினஸாக மாற்றுதல் (Converted + Business Ref No) அல்லது காரணம் பதிந்து மூடுதல்
+@app.post("/api/crm/branch/update-outcome")
+def crm_branch_update_lead_outcome(data: dict):
+    try:
+        lead_id = int(data.get("lead_id") or 0)
+        staff_id = int(data.get("staff_id") or 1)
+        branch_id = int(data.get("branch_id") or 0)
+        action = str(data.get("action") or "").strip().upper() # CONVERTED | NOT_CONVERTED | TRANSFER_BRANCH
+        biz_type = str(data.get("converted_business_type") or "").strip().upper()
+        ref_no = str(data.get("converted_ref_no") or "").strip().upper()
+        remarks = str(data.get("remarks") or "").strip()
+        transfer_branch_id = int(data.get("transfer_branch_id") or 0)
+
+        if not lead_id or not action:
+            raise HTTPException(status_code=400, detail="லீடு மற்றும் நடவடிக்கையைத் தேர்வு செய்யவும்.")
+
+        if action == "CONVERTED":
+            if not biz_type or not ref_no:
+                raise HTTPException(status_code=400, detail="பிசினஸ் வகை (GL/GP/GSS/GS) மற்றும் பிசினஸ் எண்ணை (Receipt/Loan No) கட்டாயம் உள்ளிடவும்!")
+            upd = {
+                "lead_stage": "CONVERTED",
+                "converted_business_type": biz_type,
+                "converted_ref_no": ref_no,
+                "branch_action_by": staff_id,
+                "branch_remarks": remarks,
+                "closed_at": datetime.now(IST).isoformat()
+            }
+            supabase.table("mg_crm_leads").update(upd).eq("id", lead_id).execute()
+            _write_crm_log(lead_id, "BRANCH_CONVERTED", "CONVERTED", staff_id, branch_id, f"{biz_type} #{ref_no} - {remarks}")
+            return {"status": "success", "message": f"🎉 வாழ்த்துகள்! பிசினஸ் எண் {ref_no} உடன் லீடு வெற்றிகரமாகப் பதியப்பட்டது!"}
+
+        elif action == "TRANSFER_BRANCH":
+            if not transfer_branch_id:
+                raise HTTPException(status_code=400, detail="மாற்ற வேண்டிய கிளையைத் தேர்வு செய்யவும்.")
+            upd = {
+                "assigned_branch_id": transfer_branch_id,
+                "assigned_by_staff_id": staff_id,
+                "assigned_at": datetime.now(IST).isoformat(),
+                "branch_remarks": f"Transferred from Branch {branch_id}: {remarks}"
+            }
+            supabase.table("mg_crm_leads").update(upd).eq("id", lead_id).execute()
+            _write_crm_log(lead_id, "BRANCH_TRANSFERRED", "ASSIGNED_TO_BRANCH", staff_id, transfer_branch_id, remarks)
+            return {"status": "success", "message": "✅ லீடு மற்றொரு கிளைக்கு மாற்றப்பட்டது!"}
+
+        else:
+            if not remarks:
+                raise HTTPException(status_code=400, detail="பிசினஸ் ஆகாததற்கான காரணத்தைத் தெளிவாகப் பதிவிடவும்.")
+            upd = {
+                "lead_stage": "CLOSED_LOST",
+                "branch_action_by": staff_id,
+                "branch_remarks": remarks,
+                "closed_at": datetime.now(IST).isoformat()
+            }
+            supabase.table("mg_crm_leads").update(upd).eq("id", lead_id).execute()
+            _write_crm_log(lead_id, "BRANCH_NOT_CONVERTED", "CLOSED_LOST", staff_id, branch_id, remarks)
+            return {"status": "success", "message": "✅ காரணம் பதிவிடப்பட்டு லீடு புதுப்பிக்கப்பட்டது."}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"கிளை லீடு அப்டேட் பிழை: {str(e)}")
+
+
+# 7. அட்மின் & மேலாண்மை முழு கண்காணிப்பு டேஷ்போர்டு (Admin CRM Command Center)
+@app.get("/api/crm/admin/overview")
+def get_crm_admin_overview():
+    try:
+        leads = supabase.table("mg_crm_leads").select("*").order("id", desc=True).limit(1000).execute().data or []
+        branches = supabase.table("mg_branches").select("id, branch_name, branch_code").execute().data or []
+        staffs = supabase.table("mg_staff_users").select("id, full_name, username").execute().data or []
+
+        br_map = {b["id"]: b["branch_name"] for b in branches}
+        st_map = {s["id"]: (s.get("full_name") or s.get("username")) for s in staffs}
+
+        total = len(leads)
+        in_queue = sum(1 for x in leads if x.get("lead_stage") in ["UNASSIGNED_QUEUE", "LOCKED_BY_TELECALLER", "FOLLOW_UP"])
+        at_branch = sum(1 for x in leads if x.get("lead_stage") == "ASSIGNED_TO_BRANCH")
+        converted = sum(1 for x in leads if x.get("lead_stage") == "CONVERTED")
+        lost = sum(1 for x in leads if x.get("lead_stage") == "CLOSED_LOST")
+
+        for x in leads:
+            x["assigned_branch_name"] = br_map.get(x.get("assigned_branch_id"), "-")
+            x["telecaller_name"] = st_map.get(x.get("telecaller_id"), "-")
+
+        return {
+            "status": "success",
+            "kpis": {
+                "total_leads": total,
+                "in_telecaller_queue": in_queue,
+                "pending_at_branches": at_branch,
+                "converted_business": converted,
+                "closed_lost": lost,
+                "conversion_rate_pct": round((converted / total * 100), 1) if total > 0 else 0.0
+            },
+            "recent_leads": leads[:250]
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"CRM அட்மின் அறிக்கை பிழை: {str(e)}")

@@ -7070,3 +7070,427 @@ def get_crm_admin_overview():
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"CRM அட்மின் அறிக்கை பிழை: {str(e)}")
+
+# ==============================================================================
+# 📋 ENTERPRISE BRANCH AUDIT MODULE (HQ GATE + 9-SECTION AUDIT + BRANCH SIGN-OFF)
+# ==============================================================================
+
+# 1. கிளைக்கான அடுத்த தணிக்கை தொடக்கத் தேதி (Previous To Date + 1) & அனுமதி கோருதல்
+@app.get("/api/audit/branch/{branch_id}/init-info")
+def get_branch_audit_init_info(branch_id: int, auditor_id: int = 0):
+    try:
+        # கடைசியாக முடிந்த அல்லது சமர்ப்பிக்கப்பட்ட தணிக்கையின் period_to தேதியைக் கண்டறிதல்
+        prev_audits = (
+            supabase.table("mg_branch_audits")
+            .select("id, audit_no, period_from, period_to, hq_permission_status, check_in_time")
+            .eq("branch_id", branch_id)
+            .in_("hq_permission_status", ["SUBMITTED_TO_BRANCH", "BRANCH_SIGNED_OFF"])
+            .order("period_to", desc=True)
+            .limit(1)
+            .execute()
+            .data or []
+        )
+
+        suggested_from = None
+        last_audit_info = None
+        if prev_audits and prev_audits[0].get("period_to"):
+            last_audit_info = prev_audits[0]
+            try:
+                last_to = datetime.strptime(str(prev_audits[0]["period_to"])[:10], "%Y-%m-%d").date()
+                suggested_from = (last_to + timedelta(days=1)).strftime("%Y-%m-%d")
+            except Exception:
+                suggested_from = None
+
+        # தற்போது இந்த ஆடிட்டருக்கு இந்தக் கிளையில் நிலுவையில்/அனுமதியில் உள்ள தணிக்கை உள்ளதா?
+        active_q = (
+            supabase.table("mg_branch_audits")
+            .select("*")
+            .eq("branch_id", branch_id)
+            .in_("hq_permission_status", ["PENDING_HQ_APPROVAL", "APPROVED_IN_PROGRESS"])
+            .order("id", desc=True)
+            .limit(1)
+        )
+        if auditor_id:
+            active_q = active_q.eq("auditor_id", auditor_id)
+        active_res = active_q.execute().data or []
+
+        # கடைசி Day Close Denomination தானாக எடுத்தல்
+        last_dc = (
+            supabase.table("mg_daily_closings")
+            .select("*")
+            .eq("branch_id", branch_id)
+            .order("closing_date", desc=True)
+            .limit(1)
+            .execute()
+            .data or []
+        )
+        sys_denom = {}
+        last_dc_date = None
+        if last_dc:
+            dc = last_dc[0]
+            last_dc_date = dc.get("closing_date")
+            raw_d = dc.get("denomination_details") or dc.get("denominations") or {}
+            if isinstance(raw_d, str):
+                try:
+                    raw_d = json.loads(raw_d)
+                except Exception:
+                    raw_d = {}
+            sys_denom = raw_d if isinstance(raw_d, dict) else {}
+
+        return {
+            "status": "success",
+            "suggested_from_date": suggested_from,
+            "last_audit": last_audit_info,
+            "active_session": active_res[0] if active_res else None,
+            "last_day_close_date": last_dc_date,
+            "system_denomination": sys_denom
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"தணிக்கை ஆரம்பத் தகவல் பிழை: {str(e)}")
+
+
+# 2. தலைமையக தணிக்கை அனுமதி கோருதல் (Request HQ Audit Permission)
+@app.post("/api/audit/branch/request-permission")
+def request_branch_audit_permission(data: dict):
+    try:
+        branch_id = int(data.get("branch_id") or 0)
+        auditor_id = int(data.get("auditor_id") or 0)
+        audit_date = (data.get("audit_date") or datetime.now(IST).strftime("%Y-%m-%d"))[:10]
+        p_from = (data.get("period_from") or audit_date)[:10]
+        p_to = (data.get("period_to") or audit_date)[:10]
+
+        if not branch_id or not auditor_id:
+            raise HTTPException(status_code=400, detail="கிளை மற்றும் ஆடிட்டர் விபரம் அவசியம்.")
+
+        st_res = supabase.table("mg_staff_users").select("id, full_name, username").eq("id", auditor_id).execute().data or []
+        st = st_res[0] if st_res else {}
+        aud_name = st.get("full_name") or st.get("username") or f"Auditor-{auditor_id}"
+        aud_code = st.get("username") or f"EMP-{auditor_id}"
+
+        cur_cnt = len(supabase.table("mg_branch_audits").select("id").execute().data or [])
+        audit_no = f"AUD/{datetime.now(IST).strftime('%y%m')}/{cur_cnt + 1:04d}"
+
+        ins = supabase.table("mg_branch_audits").insert({
+            "audit_no": audit_no,
+            "audit_date": audit_date,
+            "branch_id": branch_id,
+            "auditor_id": auditor_id,
+            "auditor_name": aud_name,
+            "auditor_emp_code": aud_code,
+            "hq_permission_status": "PENDING_HQ_APPROVAL",
+            "period_from": p_from,
+            "period_to": p_to
+        }).execute()
+
+        return {
+            "status": "success",
+            "message": f"✅ தலைமையக தணிக்கை அனுமதிக் கோரிக்கை ({audit_no}) அனுப்பப்பட்டது! HQ ஒப்புதல் அளித்ததும் படிவம் திறக்கும்.",
+            "audit": ins.data[0] if ins.data else {}
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"அனுமதிக் கோரிக்கைப் பிழை: {str(e)}")
+
+
+# 3. தலைமையகம் தணிக்கை அனுமதி அளித்தல் / நிராகரித்தல் (HQ Approve / Reject Audit Check-In)
+@app.post("/api/audit/branch/{audit_id}/hq-decision")
+def hq_decide_branch_audit_permission(audit_id: int, data: dict):
+    try:
+        decision = str(data.get("decision") or "APPROVE").upper()
+        approver_id = int(data.get("approver_id") or 1)
+        now_iso = datetime.now(IST).isoformat()
+
+        if decision == "APPROVE":
+            upd = {
+                "hq_permission_status": "APPROVED_IN_PROGRESS",
+                "hq_approved_by": approver_id,
+                "hq_approved_at": now_iso,
+                "check_in_time": now_iso
+            }
+            msg = "✅ கிளை தணிக்கைக்கு அனுமதி வழங்கப்பட்டது! Check-In நேரம் பதிவானது."
+        else:
+            upd = {
+                "hq_permission_status": "REJECTED",
+                "hq_approved_by": approver_id,
+                "hq_approved_at": now_iso
+            }
+            msg = "❌ கிளை தணிக்கைக் கோரிக்கை நிராகரிக்கப்பட்டது."
+
+        supabase.table("mg_branch_audits").update(upd).eq("id", audit_id).execute()
+        return {"status": "success", "message": msg}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# 4. தணிக்கை காலத்திற்கான கிளை பாக்கெட்டுகள், நடவடிக்கைகள், KYC, சொத்துக்கள் & பணியாளர்கள் தொகுப்பு
+@app.get("/api/audit/branch/{branch_id}/workspace-data")
+def get_branch_audit_workspace_data(branch_id: int, period_from: str, period_to: str):
+    try:
+        p_from = period_from[:10]
+        p_to = period_to[:10]
+
+        # A. கிளை கையில் உள்ள Pledge (GL) பாக்கெட்டுகள்
+        gl_packets = (
+            supabase.table("mg_gold_loans")
+            .select("id, loan_no, customer_id, net_weight, gross_weight, loan_amount, ornament_details, ornament_photo_url, packet_status, status")
+            .eq("branch_id", branch_id)
+            .in_("status", ["ACTIVE", "OVERDUE", "NPA"])
+            .order("id", desc=False)
+            .execute()
+            .data or []
+        )
+
+        # B. கிளை கையில் உள்ள GP பாக்கெட்டுகள்
+        gp_purchases = (
+            supabase.table("mg_gold_purchases")
+            .select("id, purchase_no, purchase_date, customer_name, total_net_weight, total_amount, status")
+            .eq("branch_id", branch_id)
+            .execute()
+            .data or []
+        )
+        gp_ids = [x["id"] for x in gp_purchases]
+        gp_packets = []
+        if gp_ids:
+            gp_packets = (
+                supabase.table("mg_gold_purchase_items")
+                .select("id, purchase_id, item_tag_no, item_type, quantity, gross_weight, net_weight, purity, item_photo_url, stock_status")
+                .in_("purchase_id", gp_ids)
+                .eq("stock_status", "AT_BRANCH")
+                .execute()
+                .data or []
+            )
+
+        # C. தேர்வு செய்த நாட்களில் நடந்த அனைத்து கிளை நடவடிக்கைகள் (GL + GP + GSS + Expenses)
+        txns = []
+        gl_period = (
+            supabase.table("mg_gold_loans")
+            .select("id, loan_no, loan_date, loan_amount, net_weight, ornament_photo_url, status")
+            .eq("branch_id", branch_id)
+            .gte("loan_date", p_from)
+            .lte("loan_date", p_to)
+            .execute()
+            .data or []
+        )
+        for g in gl_period:
+            txns.append({
+                "date": g.get("loan_date"),
+                "type": "GOLD_LOAN",
+                "ref_no": g.get("loan_no"),
+                "amount": g.get("loan_amount"),
+                "details": f"Net Wt: {g.get('net_weight')}g | Status: {g.get('status')}",
+                "doc_url": g.get("ornament_photo_url")
+            })
+
+        gp_period = [x for x in gp_purchases if p_from <= str(x.get("purchase_date") or "")[:10] <= p_to]
+        for p in gp_period:
+            txns.append({
+                "date": p.get("purchase_date"),
+                "type": "GOLD_PURCHASE",
+                "ref_no": p.get("purchase_no"),
+                "amount": p.get("total_amount"),
+                "details": f"{p.get('customer_name')} | Net Wt: {p.get('total_net_weight')}g",
+                "doc_url": None
+            })
+
+        exp_period = (
+            supabase.table("mg_branch_expenses")
+            .select("id, expense_no, expense_date, category, amount, description, receipt_url, status")
+            .eq("branch_id", branch_id)
+            .gte("expense_date", p_from)
+            .lte("expense_date", p_to)
+            .execute()
+            .data or []
+        )
+        for ex in exp_period:
+            txns.append({
+                "date": ex.get("expense_date"),
+                "type": "EXPENSE",
+                "ref_no": ex.get("expense_no") or f"EXP-{ex.get('id')}",
+                "amount": ex.get("amount"),
+                "details": f"{ex.get('category')} - {ex.get('description') or ''}",
+                "doc_url": ex.get("receipt_url")
+            })
+
+        txns.sort(key=lambda x: str(x.get("date") or ""))
+
+        # D. தேர்வு செய்த நாட்களில் பதிவான புதிய வாடிக்கையாளர் KYC ஆவணங்கள்
+        kyc_list = (
+            supabase.table("mg_customers")
+            .select("id, customer_code, full_name, mobile, aadhaar_no, pan_no, photo_url, kyc_doc_url, created_at")
+            .eq("branch_id", branch_id)
+            .gte("created_at", f"{p_from}T00:00:00")
+            .lte("created_at", f"{p_to}T23:59:59")
+            .order("id", desc=False)
+            .execute()
+            .data or []
+        )
+
+        # E. கிளை பணியாளர்கள் பட்டியல் (Sign-off & Print அறிக்கைக்கு)
+        staff_list = (
+            supabase.table("mg_staff_users")
+            .select("id, full_name, username, role_key, is_manager")
+            .eq("branch_id", branch_id)
+            .eq("is_active", True)
+            .execute()
+            .data or []
+        )
+
+        return {
+            "status": "success",
+            "gl_packets": gl_packets,
+            "gp_packets": gp_packets,
+            "period_transactions": txns,
+            "period_kycs": kyc_list,
+            "branch_staffs": staff_list
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"தணிக்கைத் தரவு தொகுப்புப் பிழை: {str(e)}")
+
+
+# 5. கிளை தணிக்கை முழுப் படிவத்தையும் சமர்ப்பித்தல் (Submit Audit -> Blink on Branch Desk)
+@app.post("/api/audit/branch/{audit_id}/submit")
+def submit_branch_audit_report(audit_id: int, data: dict):
+    try:
+        aud_res = supabase.table("mg_branch_audits").select("*").eq("id", audit_id).execute().data or []
+        if not aud_res:
+            raise HTTPException(status_code=404, detail="தணிக்கைப் பதிவு கிடைக்கவில்லை.")
+        aud = aud_res[0]
+
+        tot_sys = float(data.get("total_system_cash") or 0)
+        tot_db = float(data.get("total_daybook_cash") or 0)
+        tot_man = float(data.get("total_manual_cash") or 0)
+        cash_reason = str(data.get("cash_diff_reason") or "").strip()
+
+        if (round(tot_sys, 2) != round(tot_db, 2) or round(tot_db, 2) != round(tot_man, 2)) and not cash_reason:
+            raise HTTPException(status_code=400, detail="System, Daybook மற்றும் Manual பண எண்ணிக்கையில் வித்தியாசம் உள்ளது! காரணத்தைக் கட்டாயம் உள்ளிடவும்.")
+
+        upd = {
+            "hq_permission_status": "SUBMITTED_TO_BRANCH",
+            "period_from": (data.get("period_from") or aud.get("period_from"))[:10],
+            "period_to": (data.get("period_to") or aud.get("period_to"))[:10],
+            "key_holder_movement": data.get("key_holder_movement"),
+            "key_holder_actual": data.get("key_holder_actual"),
+            "key_movement_remarks": data.get("key_movement_remarks"),
+            "denom_system_json": data.get("denom_system_json") or {},
+            "denom_daybook_json": data.get("denom_daybook_json") or {},
+            "denom_manual_json": data.get("denom_manual_json") or {},
+            "total_system_cash": tot_sys,
+            "total_daybook_cash": tot_db,
+            "total_manual_cash": tot_man,
+            "cash_diff_reason": cash_reason,
+            "packet_audit_json": data.get("packet_audit_json") or [],
+            "tools_audit_json": data.get("tools_audit_json") or {},
+            "txn_reports_json": data.get("txn_reports_json") or [],
+            "kyc_reports_json": data.get("kyc_reports_json") or [],
+            "assets_audit_json": data.get("assets_audit_json") or {},
+            "registers_audit_json": data.get("registers_audit_json") or {},
+            "files_audit_json": data.get("files_audit_json") or {},
+            "overall_observations": data.get("overall_observations"),
+            "branch_staff_list_json": data.get("branch_staff_list_json") or [],
+            "branch_acceptance_status": "PENDING"
+        }
+        supabase.table("mg_branch_audits").update(upd).eq("id", audit_id).execute()
+
+        # Admin கண்காணிப்பிற்காகக் குறைகளை (Flags) தனியாகப் பதிதல்
+        flags = []
+        if round(tot_sys, 2) != round(tot_man, 2) or round(tot_db, 2) != round(tot_man, 2):
+            flags.append({
+                "audit_id": audit_id, "audit_no": aud["audit_no"], "branch_id": aud["branch_id"],
+                "flag_category": "CASH_DIFF", "ref_code": "CASH-3WAY",
+                "issue_type": f"Sys:₹{tot_sys} | DB:₹{tot_db} | Phy:₹{tot_man}", "remarks": cash_reason
+            })
+        for pkt in (data.get("packet_audit_json") or []):
+            if pkt.get("status") == "QUERY":
+                flags.append({
+                    "audit_id": audit_id, "audit_no": aud["audit_no"], "branch_id": aud["branch_id"],
+                    "flag_category": "PACKET_QUERY", "ref_code": pkt.get("ref_no"),
+                    "issue_type": pkt.get("packet_type"), "remarks": pkt.get("reason")
+                })
+        for tr in (data.get("txn_reports_json") or []):
+            if tr.get("status") == "REPORT":
+                flags.append({
+                    "audit_id": audit_id, "audit_no": aud["audit_no"], "branch_id": aud["branch_id"],
+                    "flag_category": "TXN_REPORT", "ref_code": tr.get("ref_no"),
+                    "issue_type": tr.get("reason_type"), "remarks": tr.get("remarks")
+                })
+        for kr in (data.get("kyc_reports_json") or []):
+            if kr.get("status") == "REPORT":
+                flags.append({
+                    "audit_id": audit_id, "audit_no": aud["audit_no"], "branch_id": aud["branch_id"],
+                    "flag_category": "KYC_REPORT", "ref_code": kr.get("customer_code"),
+                    "issue_type": "KYC_DISCREPANCY", "remarks": kr.get("remarks")
+                })
+        if flags:
+            supabase.table("mg_branch_audit_flags").insert(flags).execute()
+
+        return {"status": "success", "message": f"✅ தணிக்கை அறிக்கை ({aud['audit_no']}) சமர்ப்பிக்கப்பட்டது! கிளை டெஸ்கில் ஒப்புதல் சாரளம் அனுப்பப்பட்டுள்ளது."}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"தணிக்கை சமர்ப்பிப்புப் பிழை: {str(e)}")
+
+
+# 6. கிளை டெஸ்கில் தணிக்கை அறிக்கையைப் பெறுதல் & பணியாளர்கள் கருத்து பதிந்து Sign-Off செய்தல்
+@app.get("/api/audit/branch/{branch_id}/pending-signoff")
+def get_branch_pending_audit_signoffs(branch_id: int):
+    try:
+        res = (
+            supabase.table("mg_branch_audits")
+            .select("*")
+            .eq("branch_id", branch_id)
+            .in_("hq_permission_status", ["SUBMITTED_TO_BRANCH", "BRANCH_SIGNED_OFF"])
+            .order("id", desc=True)
+            .limit(20)
+            .execute()
+            .data or []
+        )
+        pending = [x for x in res if x.get("hq_permission_status") == "SUBMITTED_TO_BRANCH"]
+        return {"status": "success", "pending_count": len(pending), "audits": res}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/audit/branch/{audit_id}/signoff")
+def branch_signoff_audit_report(audit_id: int, data: dict):
+    try:
+        acc_status = str(data.get("branch_acceptance_status") or "ACCEPTED").upper()
+        mgr_rem = str(data.get("branch_incharge_remarks") or "").strip()
+        staff_rems = data.get("branch_staff_remarks_json") or []
+
+        supabase.table("mg_branch_audits").update({
+            "hq_permission_status": "BRANCH_SIGNED_OFF",
+            "branch_acceptance_status": acc_status,
+            "branch_incharge_remarks": mgr_rem,
+            "branch_staff_remarks_json": staff_rems,
+            "branch_signed_at": datetime.now(IST).isoformat()
+        }).eq("id", audit_id).execute()
+
+        return {"status": "success", "message": "✅ கிளை தணிக்கை ஒப்புதல் & கருத்துக்கள் வெற்றிகரமாகப் பதியப்பட்டன! இப்போது பிரிண்ட் எடுத்துக் கொள்ளலாம்."}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# 7. அட்மின் முழு தணிக்கை கண்காணிப்பு & HQ அனுமதிப் பட்டியல் (Admin Audit Command Center)
+@app.get("/api/audit/admin/overview")
+def get_admin_branch_audit_overview():
+    try:
+        audits = supabase.table("mg_branch_audits").select("*").order("id", desc=True).limit(200).execute().data or []
+        flags = supabase.table("mg_branch_audit_flags").select("*").order("id", desc=True).limit(300).execute().data or []
+        branches = supabase.table("mg_branches").select("id, branch_name, branch_code").execute().data or []
+        br_map = {b["id"]: b["branch_name"] for b in branches}
+
+        for a in audits:
+            a["branch_name"] = br_map.get(a.get("branch_id"), f"Branch #{a.get('branch_id')}")
+        for f in flags:
+            f["branch_name"] = br_map.get(f.get("branch_id"), f"Branch #{f.get('branch_id')}")
+
+        return {
+            "status": "success",
+            "pending_hq_approvals": [a for a in audits if a.get("hq_permission_status") == "PENDING_HQ_APPROVAL"],
+            "all_audits": audits,
+            "open_flags": [f for f in flags if f.get("admin_status") == "OPEN"],
+            "all_flags": flags
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

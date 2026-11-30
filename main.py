@@ -7515,3 +7515,177 @@ def get_admin_branch_audit_overview():
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+# ==============================================================================
+# 🏢 ENTERPRISE FIXED ASSET MANAGEMENT & AUDIT SECTION 6 AUTO-SYNC
+# ==============================================================================
+
+# 1. புதிய சொத்து பதிவு & தானியங்கி Asset Tag ID உருவாக்கம் (எ.கா: MG-NGL-APP-001)
+@app.post("/api/assets/create")
+def create_fixed_asset(data: dict):
+    try:
+        branch_id = int(data.get("branch_id") or 0)
+        cat_code = str(data.get("category_code") or "ITE").strip().upper()
+        asset_name = str(data.get("asset_name") or "").strip()
+        brand_model = str(data.get("brand_model") or "").strip() or None
+        serial_no = str(data.get("serial_no") or "").strip() or None
+        p_date = (data.get("purchase_date") or "").strip()[:10] or None
+        p_cost = float(data.get("purchase_cost") or 0)
+        ren_date = (data.get("warranty_or_renewal_date") or "").strip()[:10] or None
+        cond = str(data.get("asset_condition") or "WORKING").strip().upper()
+        remarks = str(data.get("remarks") or "").strip() or None
+        staff_id = int(data.get("staff_id") or 1)
+        is_hq = bool(data.get("is_hq_admin", False))
+
+        if not branch_id or not asset_name:
+            raise HTTPException(status_code=400, detail="கிளை மற்றும் சொத்தின் பெயர் அவசியம்.")
+
+        br_res = supabase.table("mg_branches").select("branch_code, branch_name").eq("id", branch_id).execute().data or []
+        br_code = (br_res[0].get("branch_code") if br_res else f"BR{branch_id}").strip().upper()
+
+        existing = (
+            supabase.table("mg_fixed_assets")
+            .select("id")
+            .eq("branch_id", branch_id)
+            .eq("category_code", cat_code)
+            .execute()
+            .data or []
+        )
+        seq = len(existing) + 1
+        asset_tag = f"MG-{br_code}-{cat_code}-{seq:03d}"
+
+        ins = supabase.table("mg_fixed_assets").insert({
+            "asset_tag": asset_tag,
+            "branch_id": branch_id,
+            "category_code": cat_code,
+            "asset_name": asset_name,
+            "brand_model": brand_model,
+            "serial_no": serial_no,
+            "purchase_date": p_date,
+            "purchase_cost": p_cost,
+            "warranty_or_renewal_date": ren_date,
+            "asset_condition": cond,
+            "approval_status": "APPROVED" if is_hq else "PENDING_HQ",
+            "remarks": remarks,
+            "created_by": staff_id
+        }).execute()
+
+        return {
+            "status": "success",
+            "message": f"✅ சொத்து பதிவு செய்யப்பட்டது! Asset Tag ID: {asset_tag}",
+            "asset": ins.data[0] if ins.data else {}
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"சொத்து பதிவுப் பிழை: {str(e)}")
+
+
+# 2. கிளை வாரியான / நிறுவனத்தின் அனைத்து சொத்துக்கள் பட்டியல் & KPI சுருக்கம்
+@app.get("/api/assets/list")
+def list_fixed_assets(branch_id: int = 0):
+    try:
+        q = supabase.table("mg_fixed_assets").select("*").order("id", desc=True)
+        if branch_id:
+            q = q.eq("branch_id", branch_id)
+        assets = q.limit(1000).execute().data or []
+
+        branches = supabase.table("mg_branches").select("id, branch_name, branch_code").execute().data or []
+        br_map = {b["id"]: b["branch_name"] for b in branches}
+
+        for a in assets:
+            a["branch_name"] = br_map.get(a.get("branch_id"), f"Branch #{a.get('branch_id')}")
+
+        movs = (
+            supabase.table("mg_asset_movements")
+            .select("*")
+            .eq("status", "PENDING_APPROVAL")
+            .order("id", desc=True)
+            .execute()
+            .data or []
+        )
+        for m in movs:
+            m["from_branch_name"] = br_map.get(m.get("from_branch_id"), "-")
+            m["to_branch_name"] = br_map.get(m.get("to_branch_id"), "-")
+
+        return {
+            "status": "success",
+            "summary": {
+                "total_count": len(assets),
+                "working_count": sum(1 for x in assets if x.get("asset_condition") == "WORKING"),
+                "repair_count": sum(1 for x in assets if x.get("asset_condition") == "UNDER_REPAIR"),
+                "total_value": round(sum(float(x.get("purchase_cost") or 0) for x in assets), 2)
+            },
+            "assets": assets,
+            "pending_movements": movs
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"சொத்துக்கள் பட்டியல் பிழை: {str(e)}")
+
+
+# 3. கிளை மாற்றம் (Transfer) அல்லது கழிவு (Scrap) கோரிக்கை & HQ ஒப்புதல்
+@app.post("/api/assets/movement/request")
+def request_asset_movement(data: dict):
+    try:
+        asset_id = int(data.get("asset_id") or 0)
+        m_type = str(data.get("movement_type") or "TRANSFER").upper()
+        to_br = int(data.get("to_branch_id") or 0)
+        reason = str(data.get("reason") or "").strip()
+        staff_id = int(data.get("staff_id") or 1)
+
+        a_res = supabase.table("mg_fixed_assets").select("*").eq("id", asset_id).execute().data or []
+        if not a_res:
+            raise HTTPException(status_code=404, detail="சொத்து விபரம் கிடைக்கவில்லை.")
+        asset = a_res[0]
+
+        if m_type == "TRANSFER" and not to_br:
+            raise HTTPException(status_code=400, detail="மாற்ற வேண்டிய கிளையைத் தேர்வு செய்யவும்.")
+
+        supabase.table("mg_asset_movements").insert({
+            "asset_id": asset_id,
+            "asset_tag": asset["asset_tag"],
+            "movement_type": m_type,
+            "from_branch_id": asset["branch_id"],
+            "to_branch_id": to_br if m_type == "TRANSFER" else None,
+            "reason": reason,
+            "status": "PENDING_APPROVAL",
+            "requested_by": staff_id
+        }).execute()
+
+        return {"status": "success", "message": f"✅ {asset['asset_tag']} ({m_type}) கோரிக்கை தலைமையக ஒப்புதலுக்கு அனுப்பப்பட்டது!"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/assets/movement/{mov_id}/decide")
+def decide_asset_movement(mov_id: int, data: dict):
+    try:
+        decision = str(data.get("decision") or "APPROVE").upper()
+        approver_id = int(data.get("approver_id") or 1)
+
+        m_res = supabase.table("mg_asset_movements").select("*").eq("id", mov_id).execute().data or []
+        if not m_res:
+            raise HTTPException(status_code=404, detail="கோரிக்கை கிடைக்கவில்லை.")
+        mov = m_res[0]
+
+        if decision == "APPROVE":
+            if mov["movement_type"] == "TRANSFER" and mov.get("to_branch_id"):
+                supabase.table("mg_fixed_assets").update({"branch_id": mov["to_branch_id"]}).eq("id", mov["asset_id"]).execute()
+            elif mov["movement_type"] == "SCRAP":
+                supabase.table("mg_fixed_assets").update({"asset_condition": "SCRAPPED"}).eq("id", mov["asset_id"]).execute()
+            elif mov["movement_type"] == "REPAIR":
+                supabase.table("mg_fixed_assets").update({"asset_condition": "UNDER_REPAIR"}).eq("id", mov["asset_id"]).execute()
+
+            supabase.table("mg_asset_movements").update({
+                "status": "APPROVED", "approved_by": approver_id, "approved_at": datetime.now(IST).isoformat()
+            }).eq("id", mov_id).execute()
+            return {"status": "success", "message": "✅ சொத்து மாற்றம் / நிலை ஒப்புதல் அளிக்கப்பட்டது!"}
+        else:
+            supabase.table("mg_asset_movements").update({
+                "status": "REJECTED", "approved_by": approver_id, "approved_at": datetime.now(IST).isoformat()
+            }).eq("id", mov_id).execute()
+            return {"status": "success", "message": "❌ கோரிக்கை நிராகரிக்கப்பட்டது."}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

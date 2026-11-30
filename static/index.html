@@ -1704,6 +1704,27 @@
               </div>
               <input type="checkbox" id="perm_audit_docs" class="hidden">
             </div>
+            <div class="col-span-1 sm:col-span-2 bg-indigo-50/90 p-3 rounded-2xl border-2 border-indigo-400 space-y-2">
+              <div class="font-black text-indigo-950 text-xs">🏢 14. AMS - சொத்துக்கள் மேலாண்மை அனுமதிகள் (4 தனிப் பிரிவுகள்):</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label class="flex items-center space-x-2 font-bold text-indigo-950 p-2 bg-white rounded-xl border border-indigo-300 cursor-pointer">
+                  <input type="checkbox" id="perm_ams_hq_approve" class="w-4 h-4 text-indigo-700 rounded">
+                  <span class="text-xs font-bold">14A. 🔐 HQ ஒப்புதல் & முழு AMS அணுகல் (Repair/Transfer/Scrap Approve)</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-purple-950 p-2 bg-white rounded-xl border border-purple-300 cursor-pointer">
+                  <input type="checkbox" id="perm_ams_branch_req" class="w-4 h-4 text-purple-700 rounded">
+                  <span class="text-xs font-bold">14B. 🏪 கிளை சொத்துப் பார்வை & Repair/Transfer/Scrap கோரல்</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-emerald-950 p-2 bg-white rounded-xl border border-emerald-300 cursor-pointer">
+                  <input type="checkbox" id="perm_ams_create" class="w-4 h-4 text-emerald-700 rounded">
+                  <span class="text-xs font-bold">14C. ➕ புதிய சொத்து பதிவு (Photo, Bill, Brand/Model/Serial)</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-amber-950 p-2 bg-white rounded-xl border border-amber-300 cursor-pointer">
+                  <input type="checkbox" id="perm_ams_print" class="w-4 h-4 text-amber-700 rounded">
+                  <span class="text-xs font-bold">14D. 🖨️ QR Sticker & A4 சொத்துப் பதிவேடு பிரிண்ட்</span>
+                </label>
+              </div>
+            </div>
             <label class="flex items-center space-x-2.5 font-bold text-amber-950 col-span-1 sm:col-span-2 bg-amber-50 p-2 rounded-xl border border-amber-300 hover:bg-amber-100 cursor-pointer shadow-xs">
               <input type="checkbox" id="perm_loan_reminders" class="w-4 h-4 text-amber-700 rounded">
               <span class="text-xs font-bold">📞 14. வட்டி & கடன் காலம் நினைவூட்டல் சாளர அணுகல் (Loan Reminder Dock Access)</span>
@@ -6578,6 +6599,10 @@
       setChk('perm_ia_doc_hub', s.can_audit_doc_hub || s.can_audit_documents);
       setChk('perm_ia_branch_form', s.can_audit_branch_form || s.can_audit_documents);
       setChk('perm_ia_hq_monitor', s.can_audit_hq_monitor || s.can_audit_documents);
+      setChk('perm_ams_hq_approve', s.can_ams_hq_approve);
+      setChk('perm_ams_branch_req', s.can_ams_branch_view_req);
+      setChk('perm_ams_create', s.can_ams_create_asset);
+      setChk('perm_ams_print', s.can_ams_print);
     }
 
     function cancelStaffEdit() {
@@ -6619,7 +6644,8 @@
         'perm_bullion_dash', 'perm_bullion_melt', 'perm_bullion_refine',
         'perm_bullion_vendor', 'perm_bullion_stock',
         'perm_crm_upload', 'perm_crm_telecaller', 'perm_crm_branch',
-        'perm_ia_main_tab', 'perm_ia_doc_hub', 'perm_ia_branch_form', 'perm_ia_hq_monitor'
+        'perm_ia_main_tab', 'perm_ia_doc_hub', 'perm_ia_branch_form', 'perm_ia_hq_monitor',
+        'perm_ams_hq_approve', 'perm_ams_branch_req', 'perm_ams_create', 'perm_ams_print'
       ].forEach(elId => {
         const el = document.getElementById(elId);
         if (el) el.checked = false;
@@ -6669,7 +6695,11 @@
         can_view_internal_audit_tab: document.getElementById('perm_ia_main_tab')?.checked || false,
         can_audit_doc_hub: document.getElementById('perm_ia_doc_hub')?.checked || false,
         can_audit_branch_form: document.getElementById('perm_ia_branch_form')?.checked || false,
-        can_audit_hq_monitor: document.getElementById('perm_ia_hq_monitor')?.checked || false
+        can_audit_hq_monitor: document.getElementById('perm_ia_hq_monitor')?.checked || false,
+        can_ams_hq_approve: document.getElementById('perm_ams_hq_approve')?.checked || false,
+        can_ams_branch_view_req: document.getElementById('perm_ams_branch_req')?.checked || false,
+        can_ams_create_asset: document.getElementById('perm_ams_create')?.checked || false,
+        can_ams_print: document.getElementById('perm_ams_print')?.checked || false
       };
   
       try {
@@ -18834,137 +18864,307 @@
     setTimeout(syncInternalAuditTabsAndPerms, 300);
   })();
 </script>
-  <!-- 🏢 ENTERPRISE FIXED ASSET MANAGEMENT + QR STICKER PRINT + AUDIT SECTION 6 AUTO-SYNC -->
+  <!-- 🏢 ENTERPRISE AMS - ASSET MANAGEMENT SYSTEM V2 (TOP TAB + PHOTO/BILL + 4 PERMISSIONS + 5 REQUESTS) -->
 <style>
   @media print {
-    body.printing-asset-stickers * { visibility: hidden !important; }
-    body.printing-asset-stickers #assetQrStickerPrintModal,
-    body.printing-asset-stickers #assetQrStickerPrintModal * { visibility: visible !important; }
-    body.printing-asset-stickers #assetQrStickerPrintModal {
-      position: fixed; left: 0; top: 0; width: 100%; background: #fff; padding: 10px;
+    body.printing-ams-sheet * { visibility: hidden !important; }
+    body.printing-ams-sheet #amsPrintModal,
+    body.printing-ams-sheet #amsPrintModal * { visibility: visible !important; }
+    body.printing-ams-sheet #amsPrintModal {
+      position: fixed; left: 0; top: 0; width: 100%; background: #fff; padding: 12px;
     }
   }
 </style>
 
-<!-- QR ஸ்டிக்கர் அச்சிடும் சாரளம் (QR Sticker Print Modal) -->
-<div id="assetQrStickerPrintModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-3 z-50 overflow-y-auto">
+<!-- QR Sticker & A4 Register பிரிண்ட் சாரளம் -->
+<div id="amsPrintModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-3 z-50 overflow-y-auto">
   <div class="bg-white rounded-3xl p-5 max-w-4xl w-full shadow-2xl space-y-4 border-2 border-brand-gold my-auto max-h-[92vh] overflow-y-auto">
-    <div class="flex justify-between items-center border-b border-purple-100 pb-3">
+    <div class="flex flex-wrap justify-between items-center gap-2 border-b border-purple-100 pb-3">
       <div>
-        <h3 class="text-base font-extrabold text-brand-violet">🏷️ சொத்துக்கள் QR Sticker அச்சுப் படிவம் (Muthusise Gold Asset Labels)</h3>
-        <p class="text-[11px] text-slate-500">Epson பிரிண்டரில் A4 / Vinyl Sticker தாளில் அச்சிட்டு ஒவ்வொரு பொருளின் மீதும் ஒட்டவும்</p>
+        <h3 id="amsPrintTitle" class="text-base font-extrabold text-brand-violet">🖨️ AMS அச்சுப் படிவம் (Muthusise Gold)</h3>
+        <p class="text-[11px] text-slate-500">Epson பிரிண்டரில் A4 / Sticker தாளில் அச்சிட்டுப் பராமரிக்கவும்</p>
       </div>
       <div class="flex gap-2">
-        <button type="button" onclick="window.triggerAssetStickerPrint()" class="px-4 py-1.5 bg-indigo-600 text-white rounded-xl text-xs font-black cursor-pointer">🖨️ பிரிண்ட் எடு (Print Stickers)</button>
-        <button type="button" onclick="window.closeAssetStickerModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2 cursor-pointer">✕</button>
+        <button type="button" onclick="window.triggerAmsWindowPrint()" class="px-4 py-1.5 bg-indigo-600 text-white rounded-xl text-xs font-black cursor-pointer">🖨️ பிரிண்ட் எடு (Print)</button>
+        <button type="button" onclick="window.closeAmsPrintModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2 cursor-pointer">✕</button>
       </div>
     </div>
-    <div id="assetQrStickersGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-3 p-2"></div>
+    <div id="amsPrintBodyArea" class="space-y-3 text-xs"></div>
+  </div>
+</div>
+
+<!-- கிளைப் பணியாளர் / பயனர் கோரிக்கை அனுப்பும் சாரளம் (Repair / Non-Working / Damaged / Transfer / Scrap) -->
+<div id="amsRequestActionModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-3 z-50">
+  <div class="bg-white rounded-3xl p-5 max-w-md w-full shadow-2xl space-y-3 border-2 border-indigo-500 text-xs">
+    <div class="flex justify-between items-center border-b pb-2">
+      <h4 id="amsReqModalTitle" class="font-black text-brand-violet text-sm">சொத்து நிலை மாற்றம் / அனுமதி கோரல்</h4>
+      <button type="button" onclick="window.closeAmsReqModal()" class="text-slate-400 text-lg font-bold cursor-pointer">✕</button>
+    </div>
+    <input type="hidden" id="ams_req_asset_id">
+    <div>
+      <label class="block font-bold mb-1">கோரிக்கை வகை (Action Type) *</label>
+      <select id="ams_req_type" onchange="document.getElementById('ams_req_to_br_wrap').classList.toggle('hidden', this.value!=='TRANSFER')" class="w-full border-2 border-indigo-300 p-2 rounded-xl font-bold bg-white">
+        <option value="REPAIR">🔧 Repair (பழுது பார்க்க அனுமதி)</option>
+        <option value="NON_WORKING">⚠️ Non-Working (செயல்படாதது)</option>
+        <option value="DAMAGED">💥 Damaged (உடைந்தது / சேதம்)</option>
+        <option value="TRANSFER">🚚 Transfer (வேறு கிளைக்கு மாற்றம்)</option>
+        <option value="SCRAP">🗑️ Scrap (கழிவில் போட அனுமதி)</option>
+      </select>
+    </div>
+    <div id="ams_req_to_br_wrap" class="hidden">
+      <label class="block font-bold mb-1">மாற்ற வேண்டிய கிளை (Target Branch) *</label>
+      <select id="ams_req_to_branch" class="w-full border p-2 rounded-xl font-bold bg-purple-50 text-brand-violet"></select>
+    </div>
+    <div>
+      <label class="block font-bold mb-1">விவரம் / காரணம் (Reason) *</label>
+      <textarea id="ams_req_reason" rows="3" placeholder="தெளிவான காரணத்தைப் பதிவிடவும்..." class="w-full border p-2 rounded-xl"></textarea>
+    </div>
+    <button type="button" onclick="window.submitAmsMovementRequest()" style="background-color:#723a91;color:#fff;" class="w-full py-2.5 rounded-xl font-black shadow cursor-pointer">🚀 HQ ஒப்புதலுக்கு அனுப்பு</button>
   </div>
 </div>
 
 <script>
-  (function initEnterpriseFixedAssetsSystem() {
-    if (window._enterpriseAssetsReady) return;
-    window._enterpriseAssetsReady = true;
+  (function initEnterpriseAmsV2System() {
+    if (window._enterpriseAmsV2Ready) return;
+    window._enterpriseAmsV2Ready = true;
 
-    let cachedAssetsList = [];
+    let amsAssetsCache = [];
+    let amsPhotoBase64 = '';
+    let amsBillBase64 = '';
 
     function getUserObj() {
       return window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || 'null');
     }
 
-    // 1. Admin பக்கத்தில் '🏢 சொத்துக்கள் மேலாண்மை & QR ஸ்டிக்கர் மையம்' இணைத்தல்
-    function injectAdminFixedAssetsPanel() {
-      const adminTab = document.getElementById('adminPanelTab');
-      if (!adminTab || document.getElementById('adminFixedAssetsBox')) return;
-
-      const box = document.createElement('div');
-      box.id = 'adminFixedAssetsBox';
-      box.className = 'bg-white p-5 rounded-3xl shadow-sm border-2 border-purple-400 space-y-4 text-xs mt-5';
-      box.innerHTML = `
-        <div class="flex flex-wrap justify-between items-center gap-2 border-b border-purple-100 pb-3">
-          <div>
-            <h3 class="text-base font-extrabold text-brand-violet">🏢 நிறுவன சொத்துக்கள் மேலாண்மை & QR ஸ்டிக்கர் மையம் (Fixed Assets)</h3>
-            <p class="text-[11px] text-slate-500">அனைத்து கிளைகளின் சொத்துக்கள் பதிவு, தானியங்கி Asset Tag ID, QR Sticker Print & கிளை மாற்றம்</p>
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <select id="fa_filter_branch" onchange="window.loadAllFixedAssets()" class="border border-purple-300 p-1.5 rounded-xl font-bold bg-purple-50 text-brand-violet"></select>
-            <button type="button" onclick="window.openAssetStickerModal()" class="px-3.5 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-400 rounded-xl font-black cursor-pointer">🏷️ QR Stickers பிரிண்ட்</button>
-            <button type="button" onclick="window.loadAllFixedAssets()" class="px-3.5 py-1.5 bg-purple-100 text-brand-violet rounded-xl font-black cursor-pointer">🔄 புதுப்பி</button>
-          </div>
-        </div>
-
-        <!-- KPI சுருக்கம் -->
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div class="p-3 rounded-2xl bg-purple-50 border border-purple-300">
-            <span class="text-purple-900 block font-bold text-[10.5px]">மொத்த சொத்துக்கள்:</span>
-            <b id="fa_kpi_total" class="text-lg font-black text-brand-violet">0</b>
-          </div>
-          <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-300">
-            <span class="text-emerald-900 block font-bold text-[10.5px]">நல்ல நிலையில் (Working):</span>
-            <b id="fa_kpi_work" class="text-lg font-black text-emerald-700">0</b>
-          </div>
-          <div class="p-3 rounded-2xl bg-rose-50 border border-rose-300">
-            <span class="text-rose-900 block font-bold text-[10.5px]">பழுதில் உள்ளவை (Repair):</span>
-            <b id="fa_kpi_rep" class="text-lg font-black text-rose-700">0</b>
-          </div>
-          <div class="p-3 rounded-2xl bg-amber-50 border border-amber-300">
-            <span class="text-amber-900 block font-bold text-[10.5px]">மொத்த சொத்து மதிப்பு:</span>
-            <b id="fa_kpi_val" class="text-lg font-black text-amber-950">₹ 0</b>
-          </div>
-        </div>
-
-        <!-- புதிய சொத்து பதிவுப் படிவம் -->
-        <div class="bg-purple-50/70 p-4 rounded-2xl border border-purple-200 space-y-2.5">
-          <div class="font-black text-brand-violet">➕ புதிய சொத்து பதிவு (Asset Tag ID தானாக உருவாகும்):</div>
-          <div class="grid grid-cols-1 sm:grid-cols-6 gap-2.5">
-            <select id="fa_new_branch" class="border p-2 rounded-xl bg-white font-bold text-brand-violet"></select>
-            <select id="fa_new_cat" class="border p-2 rounded-xl bg-white font-bold">
-              <option value="SEC">SEC - பாதுகாப்பு & லாக்கர் / CCTV</option>
-              <option value="APP">APP - எடை இயந்திரம் & நகை சோதனை</option>
-              <option value="ITE">ITE - கணினி / பிரிண்டர் / UPS</option>
-              <option value="FUR">FUR - நாற்காலி / மேசை / ஷோகேஸ்</option>
-              <option value="ELE">ELE - AC / Fan / Board / Counting</option>
-            </select>
-            <input type="text" id="fa_new_name" placeholder="பொருளின் பெயர் * (எ.கா: Weighing Scale)" class="border p-2 rounded-xl bg-white font-bold">
-            <input type="text" id="fa_new_brand" placeholder="Brand / Model / Serial No" class="border p-2 rounded-xl bg-white">
-            <input type="number" id="fa_new_cost" placeholder="விலை (₹)" class="border p-2 rounded-xl bg-white font-mono">
-            <button type="button" onclick="window.submitNewFixedAsset()" style="background-color:#723a91;color:#fff;" class="py-2 px-3 rounded-xl font-black shadow cursor-pointer">💾 பதிவு செய்</button>
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div><label class="text-[10px] font-bold text-slate-600">வாங்கிய தேதி:</label><input type="date" id="fa_new_pdate" class="w-full border p-1.5 rounded-xl bg-white"></div>
-            <div><label class="text-[10px] font-bold text-slate-600">Warranty / Stamping Renewal தேதி:</label><input type="date" id="fa_new_rdate" class="w-full border p-1.5 rounded-xl bg-white"></div>
-            <div><label class="text-[10px] font-bold text-slate-600">குறிப்பு (Remarks):</label><input type="text" id="fa_new_rem" placeholder="கூடுதல் விவரம்..." class="w-full border p-1.5 rounded-xl bg-white"></div>
-          </div>
-        </div>
-
-        <!-- நிலுவையில் உள்ள கிளை மாற்றம் / கழிவு ஒப்புதல்கள் -->
-        <div id="fa_pending_movs_box" class="space-y-1.5"></div>
-
-        <!-- சொத்துக்கள் பட்டியல் -->
-        <div class="overflow-x-auto border-2 border-purple-100 rounded-2xl max-h-80 overflow-y-auto">
-          <table class="w-full text-left text-xs">
-            <thead class="bg-purple-100 text-brand-violet sticky top-0">
-              <tr>
-                <th class="p-2.5">Asset Tag ID</th>
-                <th class="p-2.5">கிளை</th>
-                <th class="p-2.5">பொருள் & Brand/Serial</th>
-                <th class="p-2.5">நிலை</th>
-                <th class="p-2.5 text-right">விலை (₹)</th>
-                <th class="p-2.5">நடவடிக்கை (Transfer / Scrap)</th>
-              </tr>
-            </thead>
-            <tbody id="fa_assets_tbody" class="divide-y divide-purple-100"></tbody>
-          </table>
-        </div>
-      `;
-      adminTab.appendChild(box);
-      populateAssetBranches();
-      window.loadAllFixedAssets();
+    function getAmsPerms() {
+      const u = getUserObj();
+      const p = u?.permissions || {};
+      const hqApprove = Boolean(p.can_ams_hq_approve === true);
+      const branchReq = Boolean(p.can_ams_branch_view_req === true);
+      const createAsset = Boolean(p.can_ams_create_asset === true);
+      const canPrint = Boolean(p.can_ams_print === true);
+      const showTopTab = Boolean(hqApprove || branchReq || createAsset || canPrint);
+      return { u, hqApprove, branchReq, createAsset, canPrint, showTopTab };
     }
 
-    async function populateAssetBranches() {
+    // படத்தைச் சுருக்கி Base64-ஆக மாற்றும் உதவி ஃபங்ஷன் (வேகமான சேமிப்பிற்கு)
+    function compressFileToDataUrl(file, callback) {
+      if (!file) return callback('');
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        if (!file.type.startsWith('image/')) {
+          return callback(e.target.result);
+        }
+        const img = new Image();
+        img.onload = function() {
+          const canvas = document.createElement('canvas');
+          const maxW = 900;
+          const scale = img.width > maxW ? (maxW / img.width) : 1;
+          canvas.width = img.width * scale;
+          canvas.height = img.height * scale;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          callback(canvas.toDataURL('image/jpeg', 0.78));
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function ensureAmsTopTabAndPage() {
+      const mainDash = document.getElementById('mainDashboard');
+      const navBox = document.getElementById('navButtonsContainer');
+      if (!mainDash || !navBox) return;
+
+      const ap = getAmsPerms();
+
+      // 1. மேல் மெனு பட்டையில் '🏢 AMS' தனி டேப் பொத்தான்
+      let navBtn = document.getElementById('btn_amsHubTab');
+      if (!ap.showTopTab) {
+        if (navBtn) navBtn.remove();
+        const pg = document.getElementById('amsHubTab');
+        if (pg) pg.classList.add('hidden');
+        return;
+      }
+
+      if (!navBtn) {
+        navBtn = document.createElement('button');
+        navBtn.type = 'button';
+        navBtn.id = 'btn_amsHubTab';
+        navBtn.innerHTML = '🏢 AMS';
+        navBtn.className = 'px-3.5 py-1.5 text-xs font-bold rounded-xl bg-purple-900 bg-opacity-40 text-purple-100 hover:bg-opacity-60 border border-purple-400 cursor-pointer';
+        navBtn.onclick = () => window.switchTab('amsHubTab');
+        navBox.appendChild(navBtn);
+      }
+
+      // 2. பிரதான திரை (#amsHubTab)
+      if (!document.getElementById('amsHubTab')) {
+        const sec = document.createElement('div');
+        sec.id = 'amsHubTab';
+        sec.className = 'hidden space-y-5';
+        sec.innerHTML = `
+          <div class="bg-white p-5 rounded-3xl shadow-sm border-2 border-indigo-400 space-y-4 text-xs">
+            <div class="flex flex-wrap justify-between items-center gap-2 border-b border-indigo-100 pb-3">
+              <div>
+                <h2 class="text-base font-extrabold text-brand-violet">🏢 AMS — Asset Management System (நிறுவன சொத்துக்கள் மேலாண்மை)</h2>
+                <p class="text-[11px] text-slate-500">சொத்துப் பதிவு (படம் & பில் உடன்) ➔ QR Sticker & A4 Register Print ➔ Repair / Non-Working / Damaged / Transfer / Scrap ஒப்புதல்</p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <select id="ams_filter_branch" onchange="window.loadAmsDashboardData()" class="border border-purple-300 p-1.5 rounded-xl font-bold bg-purple-50 text-brand-violet"></select>
+                <button type="button" id="btnAmsPrintQr" onclick="window.openAmsQrStickerPrint()" class="px-3.5 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-400 rounded-xl font-black cursor-pointer">🏷️ QR Stickers பிரிண்ட்</button>
+                <button type="button" id="btnAmsPrintA4" onclick="window.openAmsA4RegisterPrint()" class="px-3.5 py-1.5 bg-indigo-100 hover:bg-indigo-200 text-indigo-950 border border-indigo-400 rounded-xl font-black cursor-pointer">🖨️ A4 பதிவேடு பிரிண்ட்</button>
+                <button type="button" onclick="window.loadAmsDashboardData()" class="px-3.5 py-1.5 bg-purple-100 text-brand-violet rounded-xl font-black cursor-pointer">🔄 புதுப்பி</button>
+              </div>
+            </div>
+
+            <!-- 5 KPI அட்டைகள் -->
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              <div class="p-3 rounded-2xl bg-purple-50 border border-purple-300">
+                <span class="text-purple-900 block font-bold text-[10.5px]">மொத்த சொத்துக்கள்:</span>
+                <b id="ams_kpi_total" class="text-lg font-black text-brand-violet">0</b>
+              </div>
+              <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-300">
+                <span class="text-emerald-900 block font-bold text-[10.5px]">நல்ல நிலையில் (Working):</span>
+                <b id="ams_kpi_work" class="text-lg font-black text-emerald-700">0</b>
+              </div>
+              <div class="p-3 rounded-2xl bg-rose-50 border border-rose-300">
+                <span class="text-rose-900 block font-bold text-[10.5px]">Repair / Damaged / Off:</span>
+                <b id="ams_kpi_issue" class="text-lg font-black text-rose-700">0</b>
+              </div>
+              <div class="p-3 rounded-2xl bg-orange-50 border border-orange-300">
+                <span class="text-orange-900 block font-bold text-[10.5px]">30-நாள் Renewal எச்சரிக்கை:</span>
+                <b id="ams_kpi_ren" class="text-lg font-black text-orange-700">0</b>
+              </div>
+              <div class="p-3 rounded-2xl bg-amber-50 border border-amber-300">
+                <span class="text-amber-900 block font-bold text-[10.5px]">மொத்த சொத்து மதிப்பு:</span>
+                <b id="ams_kpi_val" class="text-lg font-black text-amber-950">₹ 0</b>
+              </div>
+            </div>
+
+            <!-- புதிய சொத்து பதிவுப் படிவம் (அனுமதி 14C உள்ளவர்களுக்கு மட்டும் தெரியும்) -->
+            <div id="amsCreateAssetSection" class="bg-purple-50/70 p-4 rounded-2xl border-2 border-purple-300 space-y-3">
+              <div class="font-black text-brand-violet text-sm">➕ புதிய சொத்து பதிவு (Asset Tag ID தானாக உருவாகும்)</div>
+              <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                <div>
+                  <label class="block font-bold mb-1">கிளை (Branch) *</label>
+                  <select id="ams_new_branch" class="w-full border p-2 rounded-xl bg-white font-bold text-brand-violet"></select>
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">பிரிவு (Category) *</label>
+                  <select id="ams_new_cat" class="w-full border p-2 rounded-xl bg-white font-bold">
+                    <option value="SEC">SEC - பாதுகாப்பு & லாக்கர் / CCTV</option>
+                    <option value="APP">APP - எடை இயந்திரம் & நகை சோதனை</option>
+                    <option value="ITE">ITE - கணினி / பிரிண்டர் / UPS</option>
+                    <option value="FUR">FUR - நாற்காலி / மேசை / ஷோகேஸ்</option>
+                    <option value="ELE">ELE - AC / Fan / Board / Counting</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">சொத்தின் பெயர் (Asset Name) *</label>
+                  <input type="text" id="ams_new_name" placeholder="எ.கா: Electronic Weighing Scale" class="w-full border p-2 rounded-xl bg-white font-bold">
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">வாங்கிய விலை (Cost ₹)</label>
+                  <input type="number" step="0.01" id="ams_new_cost" placeholder="0.00" class="w-full border p-2 rounded-xl bg-white font-mono">
+                </div>
+              </div>
+
+              <!-- தனித்தனி Brand, Model, Serial No -->
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label class="block font-bold mb-1 text-indigo-950">Brand (நிறுவனம்)</label>
+                  <input type="text" id="ams_new_brand" placeholder="எ.கா: Essae / Dell / Epson / Godrej" class="w-full border border-indigo-200 p-2 rounded-xl bg-white font-bold">
+                </div>
+                <div>
+                  <label class="block font-bold mb-1 text-indigo-950">Model (மாடல் எண்)</label>
+                  <input type="text" id="ams_new_model" placeholder="எ.கா: DS-252 / G15 / L3250" class="w-full border border-indigo-200 p-2 rounded-xl bg-white font-bold">
+                </div>
+                <div>
+                  <label class="block font-bold mb-1 text-indigo-950">Serial No (வரிசை எண்)</label>
+                  <input type="text" id="ams_new_serial" placeholder="Serial Number" class="w-full border border-indigo-200 p-2 rounded-xl bg-white font-mono font-bold">
+                </div>
+              </div>
+
+              <!-- Asset Photo & Bill Image Upload + Dates -->
+              <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                <div>
+                  <label class="block font-bold mb-1 text-emerald-900">📸 சொத்துப் படம் (Asset Photo)</label>
+                  <input type="file" id="ams_new_photo_file" accept="image/*" onchange="window.onAmsPhotoSelected(event)" class="w-full border p-1.5 rounded-xl bg-white text-[11px]">
+                </div>
+                <div>
+                  <label class="block font-bold mb-1 text-amber-900">🧾 பில் நகல் (Invoice / Bill)</label>
+                  <input type="file" id="ams_new_bill_file" accept="image/*,.pdf" onchange="window.onAmsBillSelected(event)" class="w-full border p-1.5 rounded-xl bg-white text-[11px]">
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">வாங்கிய தேதி (Purchase Date)</label>
+                  <input type="date" id="ams_new_pdate" class="w-full border p-2 rounded-xl bg-white">
+                </div>
+                <div>
+                  <label class="block font-bold mb-1">Warranty / Renewal தேதி</label>
+                  <input type="date" id="ams_new_rdate" class="w-full border p-2 rounded-xl bg-white">
+                </div>
+              </div>
+
+              <div class="flex flex-wrap gap-2 items-center">
+                <input type="text" id="ams_new_rem" placeholder="கூடுதல் குறிப்புகள் (Remarks)..." class="flex-1 border p-2 rounded-xl bg-white">
+                <button type="button" onclick="window.submitNewAmsAssetV2()" style="background-color:#723a91;color:#fff;" class="px-6 py-2.5 rounded-xl font-black shadow cursor-pointer">💾 சொத்தைப் பதிவு செய்</button>
+              </div>
+            </div>
+
+            <!-- HQ ஒப்புதலுக்கான நிலுவைக் கோரிக்கைகள் (Repair / Non-Working / Damaged / Transfer / Scrap) -->
+            <div id="amsPendingApprovalsSection" class="space-y-2"></div>
+
+            <!-- சொத்துக்கள் முழுப் பட்டியல் -->
+            <div class="overflow-x-auto border-2 border-purple-100 rounded-2xl max-h-96 overflow-y-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-purple-100 text-brand-violet sticky top-0">
+                  <tr>
+                    <th class="p-2.5">Asset Tag ID</th>
+                    <th class="p-2.5">கிளை</th>
+                    <th class="p-2.5">சொத்து விவரம்</th>
+                    <th class="p-2.5">Brand / Model / Serial No</th>
+                    <th class="p-2.5">படம் & பில்</th>
+                    <th class="p-2.5">நிலை</th>
+                    <th class="p-2.5 text-right">விலை (₹)</th>
+                    <th class="p-2.5">நடவடிக்கை</th>
+                  </tr>
+                </thead>
+                <tbody id="amsAssetsMainTbody" class="divide-y divide-purple-100"></tbody>
+              </table>
+            </div>
+          </div>
+        `;
+        const refTab = document.getElementById('crmHubTab') || document.getElementById('bullionHubTab') || mainDash.lastElementChild;
+        if (refTab && refTab.parentElement) refTab.parentElement.appendChild(sec);
+        else mainDash.appendChild(sec);
+      }
+
+      // 4 அனுமதிகளின்படி UI பகுதிகளைக் கட்டுப்படுத்துதல்
+      const createSec = document.getElementById('amsCreateAssetSection');
+      const btnQr = document.getElementById('btnAmsPrintQr');
+      const btnA4 = document.getElementById('btnAmsPrintA4');
+      const fBr = document.getElementById('ams_filter_branch');
+
+      if (createSec) createSec.style.display = ap.createAsset ? '' : 'none';
+      if (btnQr) btnQr.style.display = ap.canPrint ? '' : 'none';
+      if (btnA4) btnA4.style.display = ap.canPrint ? '' : 'none';
+
+      // கிளை யூசர் மட்டும் என்றால் (HQ Approve இல்லையெனில்) அவரது சொந்தக் கிளை மட்டுமே தெரியும்
+      if (fBr && !ap.hqApprove && ap.u?.branch_id) {
+        fBr.disabled = true;
+      } else if (fBr) {
+        fBr.disabled = false;
+      }
+    }
+
+    window.onAmsPhotoSelected = function(evt) {
+      compressFileToDataUrl(evt.target.files?.[0], (res) => { amsPhotoBase64 = res; });
+    };
+    window.onAmsBillSelected = function(evt) {
+      compressFileToDataUrl(evt.target.files?.[0], (res) => { amsBillBase64 = res; });
+    };
+
+    async function populateAmsDropdowns() {
       if (!Array.isArray(branchesCache) || branchesCache.length === 0) {
         try {
           const r = await fetch('/api/admin/branches');
@@ -18972,126 +19172,183 @@
           branchesCache = d.data || [];
         } catch (e) {}
       }
+      const ap = getAmsPerms();
       const opts = (branchesCache || []).map(b => `<option value="${b.id}">${b.branch_name} (${b.branch_code})</option>`).join('');
-      const fSel = document.getElementById('fa_filter_branch');
-      const nSel = document.getElementById('fa_new_branch');
-      if (fSel && fSel.options.length === 0) fSel.innerHTML = `<option value="0">அனைத்து கிளைகள் (All Branches)</option>` + opts;
-      if (nSel && nSel.options.length === 0) nSel.innerHTML = `<option value="">-- கிளை தேர்வு --</option>` + opts;
+
+      const fSel = document.getElementById('ams_filter_branch');
+      const nSel = document.getElementById('ams_new_branch');
+      const rSel = document.getElementById('ams_req_to_branch');
+
+      if (fSel && fSel.options.length === 0) {
+        fSel.innerHTML = `<option value="0">அனைத்து கிளைகள் (All Branches)</option>` + opts;
+        if (!ap.hqApprove && ap.u?.branch_id) fSel.value = String(ap.u.branch_id);
+      }
+      if (nSel && nSel.options.length === 0) {
+        nSel.innerHTML = `<option value="">-- கிளை தேர்வு --</option>` + opts;
+        if (!ap.hqApprove && ap.u?.branch_id) nSel.value = String(ap.u.branch_id);
+      }
+      if (rSel && rSel.options.length === 0) {
+        rSel.innerHTML = `<option value="">-- மாற்ற வேண்டிய கிளை தேர்வு --</option>` + opts;
+      }
     }
 
-    window.submitNewFixedAsset = async function() {
-      const u = getUserObj();
-      const brId = parseInt(document.getElementById('fa_new_branch')?.value) || 0;
-      const cat = document.getElementById('fa_new_cat')?.value;
-      const name = document.getElementById('fa_new_name')?.value.trim();
-      const brand = document.getElementById('fa_new_brand')?.value.trim();
-      const cost = parseFloat(document.getElementById('fa_new_cost')?.value) || 0;
-      const pdate = document.getElementById('fa_new_pdate')?.value || '';
-      const rdate = document.getElementById('fa_new_rdate')?.value || '';
-      const rem = document.getElementById('fa_new_rem')?.value.trim();
+    window.submitNewAmsAssetV2 = async function() {
+      const ap = getAmsPerms();
+      if (!ap.createAsset) return alert("புதிய சொத்து பதிவு செய்யும் அனுமதி உங்களுக்கு இல்லை.");
 
+      const brId = parseInt(document.getElementById('ams_new_branch')?.value) || 0;
+      const cat = document.getElementById('ams_new_cat')?.value;
+      const name = document.getElementById('ams_new_name')?.value.trim();
       if (!brId || !name) return alert("கிளை மற்றும் சொத்தின் பெயரை உள்ளிடவும்.");
 
       const res = await fetch('/api/assets/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          branch_id: brId, category_code: cat, asset_name: name,
-          brand_model: brand, purchase_cost: cost,
-          purchase_date: pdate, warranty_or_renewal_date: rdate,
-          remarks: rem, staff_id: u?.id || 1, is_hq_admin: true
+          branch_id: brId,
+          category_code: cat,
+          asset_name: name,
+          brand: document.getElementById('ams_new_brand')?.value.trim(),
+          model: document.getElementById('ams_new_model')?.value.trim(),
+          serial_no: document.getElementById('ams_new_serial')?.value.trim(),
+          purchase_cost: parseFloat(document.getElementById('ams_new_cost')?.value) || 0,
+          purchase_date: document.getElementById('ams_new_pdate')?.value || '',
+          warranty_or_renewal_date: document.getElementById('ams_new_rdate')?.value || '',
+          photo_url: amsPhotoBase64 || null,
+          bill_url: amsBillBase64 || null,
+          remarks: document.getElementById('ams_new_rem')?.value.trim(),
+          staff_id: ap.u?.id || 1
         })
       });
       const out = await res.json();
       alert(res.ok ? out.message : ("❌ " + (out.detail || "பிழை")));
       if (res.ok) {
-        document.getElementById('fa_new_name').value = '';
-        document.getElementById('fa_new_brand').value = '';
-        document.getElementById('fa_new_cost').value = '';
-        document.getElementById('fa_new_rem').value = '';
-        await window.loadAllFixedAssets();
+        ['ams_new_name', 'ams_new_brand', 'ams_new_model', 'ams_new_serial', 'ams_new_cost', 'ams_new_rem', 'ams_new_photo_file', 'ams_new_bill_file'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.value = '';
+        });
+        amsPhotoBase64 = '';
+        amsBillBase64 = '';
+        await window.loadAmsDashboardData();
       }
     };
 
-    window.loadAllFixedAssets = async function() {
+    window.loadAmsDashboardData = async function() {
+      ensureAmsTopTabAndPage();
+      await populateAmsDropdowns();
+      const ap = getAmsPerms();
+      if (!ap.showTopTab) return;
+
+      let brId = parseInt(document.getElementById('ams_filter_branch')?.value) || 0;
+      if (!ap.hqApprove && ap.u?.branch_id) brId = ap.u.branch_id;
+
       try {
-        const brId = parseInt(document.getElementById('fa_filter_branch')?.value) || 0;
         const res = await fetch(`/api/assets/list?branch_id=${brId}&t=` + Date.now());
         const out = await res.json();
         const s = out.summary || {};
-        cachedAssetsList = out.assets || [];
+        amsAssetsCache = out.assets || [];
 
-        const kTot = document.getElementById('fa_kpi_total'); if (kTot) kTot.innerText = s.total_count || 0;
-        const kWrk = document.getElementById('fa_kpi_work'); if (kWrk) kWrk.innerText = s.working_count || 0;
-        const kRep = document.getElementById('fa_kpi_rep'); if (kRep) kRep.innerText = s.repair_count || 0;
-        const kVal = document.getElementById('fa_kpi_val'); if (kVal) kVal.innerText = `₹ ${(s.total_value || 0).toLocaleString('en-IN')}`;
+        document.getElementById('ams_kpi_total').innerText = s.total_count || 0;
+        document.getElementById('ams_kpi_work').innerText = s.working_count || 0;
+        document.getElementById('ams_kpi_issue').innerText = s.issue_count || 0;
+        document.getElementById('ams_kpi_ren').innerText = s.renewal_alerts || 0;
+        document.getElementById('ams_kpi_val').innerText = `₹ ${(s.total_value || 0).toLocaleString('en-IN')}`;
 
-        const movBox = document.getElementById('fa_pending_movs_box');
-        if (movBox) {
+        // நிலுவையில் உள்ள Repair / Non-Working / Damaged / Transfer / Scrap கோரிக்கைகள்
+        const appBox = document.getElementById('amsPendingApprovalsSection');
+        if (appBox) {
           const pMovs = out.pending_movements || [];
-          movBox.innerHTML = pMovs.map(m => `
-            <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-400 flex flex-wrap justify-between items-center gap-2">
-              <span>🚚 <b>${m.asset_tag}</b> — <b>${m.movement_type}</b> (${m.from_branch_name} ➔ ${m.to_branch_name}) | காரணம்: ${m.reason || '-'}</span>
-              <div class="flex gap-1.5">
-                <button type="button" onclick="window.decideAssetMov(${m.id}, 'APPROVE')" class="px-3 py-1 bg-emerald-600 text-white rounded-lg font-bold cursor-pointer">✅ Approve</button>
-                <button type="button" onclick="window.decideAssetMov(${m.id}, 'REJECT')" class="px-3 py-1 bg-rose-600 text-white rounded-lg font-bold cursor-pointer">✕ Reject</button>
+          appBox.innerHTML = pMovs.map(m => `
+            <div class="p-3 rounded-2xl bg-amber-50 border-2 border-amber-400 flex flex-wrap justify-between items-center gap-2">
+              <div>
+                <span class="px-2 py-0.5 bg-purple-900 text-yellow-300 rounded font-mono font-black">${m.asset_tag}</span>
+                <b class="ml-1 text-rose-800">[${m.movement_type}]</b>
+                <span> — ${m.from_branch_name} ${m.to_branch_id ? '➔ ' + m.to_branch_name : ''}</span>
+                <span class="block text-[11px] text-slate-700 mt-0.5">காரணம்: <b>${m.reason || '-'}</b></span>
               </div>
+              ${ap.hqApprove ? `
+                <div class="flex gap-1.5">
+                  <button type="button" onclick="window.decideAmsMovement(${m.id}, 'APPROVE')" style="background-color:#059669;color:#fff;" class="px-3.5 py-1.5 rounded-xl font-black cursor-pointer">✅ Approve அளி</button>
+                  <button type="button" onclick="window.decideAmsMovement(${m.id}, 'REJECT')" style="background-color:#e11d48;color:#fff;" class="px-3 py-1.5 rounded-xl font-bold cursor-pointer">✕ Reject</button>
+                </div>
+              ` : `<span class="px-2.5 py-1 bg-amber-200 text-amber-950 rounded-xl font-bold">⏳ HQ ஒப்புதல் நிலுவையில்</span>`}
             </div>
           `).join('');
         }
 
-        const tbody = document.getElementById('fa_assets_tbody');
+        const tbody = document.getElementById('amsAssetsMainTbody');
         if (tbody) {
-          tbody.innerHTML = cachedAssetsList.length === 0
-            ? `<tr><td colspan="6" class="p-4 text-center text-slate-400">சொத்துக்கள் இன்னும் பதிவு செய்யப்படவில்லை</td></tr>`
-            : cachedAssetsList.map(a => `
-                <tr>
-                  <td class="p-2.5 font-mono font-black text-brand-violet">${a.asset_tag}</td>
-                  <td class="p-2.5 font-bold">${a.branch_name}</td>
-                  <td class="p-2.5"><b>${a.asset_name}</b><br><span class="text-[10.5px] text-slate-500">${a.brand_model || '-'}</span></td>
-                  <td class="p-2.5"><span class="px-2 py-0.5 rounded font-bold text-[10px] ${a.asset_condition==='WORKING'?'bg-emerald-100 text-emerald-900':'bg-rose-100 text-rose-900'}">${a.asset_condition}</span></td>
-                  <td class="p-2.5 text-right font-mono font-bold">₹ ${Number(a.purchase_cost || 0).toLocaleString('en-IN')}</td>
-                  <td class="p-2.5 flex gap-1">
-                    <button type="button" onclick="window.promptAssetTransfer(${a.id}, '${a.asset_tag}')" class="px-2 py-1 bg-indigo-100 text-indigo-900 rounded font-bold cursor-pointer">🚚 Transfer</button>
-                    <button type="button" onclick="window.promptAssetScrap(${a.id}, '${a.asset_tag}')" class="px-2 py-1 bg-rose-100 text-rose-900 rounded font-bold cursor-pointer">🗑️ Scrap</button>
-                  </td>
-                </tr>
-              `).join('');
+          tbody.innerHTML = amsAssetsCache.length === 0
+            ? `<tr><td colspan="8" class="p-4 text-center text-slate-400">சொத்துக்கள் இன்னும் பதிவு செய்யப்படவில்லை</td></tr>`
+            : amsAssetsCache.map(a => {
+                const condBadge = a.asset_condition === 'WORKING'
+                  ? 'bg-emerald-100 text-emerald-900'
+                  : (a.asset_condition === 'SCRAPPED' ? 'bg-slate-200 text-slate-700' : 'bg-rose-100 text-rose-900');
+                return `
+                  <tr>
+                    <td class="p-2.5 font-mono font-black text-brand-violet">${a.asset_tag}</td>
+                    <td class="p-2.5 font-bold">${a.branch_name}</td>
+                    <td class="p-2.5"><b>${a.asset_name}</b><span class="block text-[10px] text-slate-500">${a.remarks || ''}</span></td>
+                    <td class="p-2.5 text-[11px]">
+                      <div>Brand: <b>${a.brand || '-'}</b></div>
+                      <div>Model: <b>${a.model || '-'}</b></div>
+                      <div class="font-mono">S/N: <b>${a.serial_no || '-'}</b></div>
+                    </td>
+                    <td class="p-2.5 space-x-1">
+                      ${a.photo_url ? `<button type="button" onclick="window.open('${a.photo_url}', '_blank')" class="px-2 py-0.5 bg-emerald-100 text-emerald-900 rounded font-bold cursor-pointer">📸 படம்</button>` : '<span class="text-slate-400">-</span>'}
+                      ${a.bill_url ? `<button type="button" onclick="window.open('${a.bill_url}', '_blank')" class="px-2 py-0.5 bg-amber-100 text-amber-950 rounded font-bold cursor-pointer">🧾 பில்</button>` : ''}
+                    </td>
+                    <td class="p-2.5"><span class="px-2 py-0.5 rounded font-black text-[10px] ${condBadge}">${a.asset_condition}</span></td>
+                    <td class="p-2.5 text-right font-mono font-bold">₹ ${Number(a.purchase_cost || 0).toLocaleString('en-IN')}</td>
+                    <td class="p-2.5">
+                      ${(ap.branchReq || ap.hqApprove) ? `
+                        <button type="button" onclick="window.openAmsReqModal(${a.id}, '${a.asset_tag}')" class="px-2.5 py-1 bg-indigo-100 hover:bg-indigo-200 text-indigo-950 rounded-lg font-bold cursor-pointer">⚙️ கோரிக்கை / நிலை</button>
+                      ` : '-'}
+                    </td>
+                  </tr>
+                `;
+              }).join('');
         }
       } catch (e) {}
     };
 
-    window.promptAssetTransfer = async function(assetId, tag) {
-      const brListText = (branchesCache || []).map(b => `${b.id} = ${b.branch_name}`).join('\n');
-      const toBr = prompt(`"${tag}" சொத்தை எந்தக் கிளைக்கு மாற்ற வேண்டும்? கிளை ID எண்ணை உள்ளிடவும்:\n\n${brListText}`);
-      if (!toBr) return;
-      const reason = prompt("கிளை மாற்றத்திற்கான காரணம்:") || "Branch Requirement";
+    window.openAmsReqModal = async function(assetId, tag) {
+      await populateAmsDropdowns();
+      document.getElementById('ams_req_asset_id').value = assetId;
+      document.getElementById('amsReqModalTitle').innerText = `⚙️ ${tag} — நிலை மாற்றம் / அனுமதி கோரல்`;
+      document.getElementById('ams_req_reason').value = '';
+      const m = document.getElementById('amsRequestActionModal');
+      m.classList.remove('hidden'); m.style.display = 'flex';
+    };
+
+    window.closeAmsReqModal = function() {
+      const m = document.getElementById('amsRequestActionModal');
+      if (m) { m.classList.add('hidden'); m.style.display = 'none'; }
+    };
+
+    window.submitAmsMovementRequest = async function() {
       const u = getUserObj();
+      const assetId = parseInt(document.getElementById('ams_req_asset_id')?.value) || 0;
+      const mType = document.getElementById('ams_req_type')?.value;
+      const toBr = parseInt(document.getElementById('ams_req_to_branch')?.value) || 0;
+      const reason = document.getElementById('ams_req_reason')?.value.trim();
+
+      if (!reason) return alert("காரணத்தைக் கட்டாயம் உள்ளிடவும்.");
+
       const res = await fetch('/api/assets/movement/request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ asset_id: assetId, movement_type: 'TRANSFER', to_branch_id: parseInt(toBr), reason: reason, staff_id: u?.id || 1 })
+        body: JSON.stringify({ asset_id: assetId, movement_type: mType, to_branch_id: toBr, reason: reason, staff_id: u?.id || 1 })
       });
       const out = await res.json();
-      alert(res.ok ? out.message : ("❌ " + out.detail));
-      await window.loadAllFixedAssets();
+      alert(res.ok ? out.message : ("❌ " + (out.detail || "பிழை")));
+      if (res.ok) {
+        window.closeAmsReqModal();
+        await window.loadAmsDashboardData();
+      }
     };
 
-    window.promptAssetScrap = async function(assetId, tag) {
-      const reason = prompt(`"${tag}" சொத்தைக் கழிவில் (Scrap) போடுவதற்கான காரணத்தை உள்ளிடவும்:`);
-      if (!reason) return;
-      const u = getUserObj();
-      const res = await fetch('/api/assets/movement/request', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ asset_id: assetId, movement_type: 'SCRAP', reason: reason, staff_id: u?.id || 1 })
-      });
-      const out = await res.json();
-      alert(res.ok ? out.message : ("❌ " + out.detail));
-      await window.loadAllFixedAssets();
-    };
-
-    window.decideAssetMov = async function(movId, decision) {
+    window.decideAmsMovement = async function(movId, decision) {
       const u = getUserObj();
       const res = await fetch(`/api/assets/movement/${movId}/decide`, {
         method: 'POST',
@@ -19100,85 +19357,127 @@
       });
       const out = await res.json();
       alert(res.ok ? out.message : ("❌ " + out.detail));
-      await window.loadAllFixedAssets();
+      if (res.ok) await window.loadAmsDashboardData();
     };
 
-    // 2. QR Sticker அச்சிடுதல் (Google/QRServer API மூலம் உடனடி QR படங்கள்)
-    window.openAssetStickerModal = function() {
-      if (!cachedAssetsList || cachedAssetsList.length === 0) {
-        return alert("அச்சிடுவதற்குச் சொத்துக்கள் பட்டியல் காலியாக உள்ளது. முதலில் சொத்துக்களைப் பதிவு செய்யவும்.");
-      }
-      const m = document.getElementById('assetQrStickerPrintModal');
-      const grid = document.getElementById('assetQrStickersGrid');
-      grid.innerHTML = cachedAssetsList.map(a => {
-        const qrData = encodeURIComponent(`MUTHUSISE GOLD | ${a.asset_tag} | ${a.asset_name} | ${a.branch_name}`);
-        return `
-          <div class="border-2 border-slate-900 rounded-xl p-2.5 flex items-center gap-2.5 bg-white">
-            <img src="https://api.qrserver.com/v1/create-qr-code/?size=90x90&data=${qrData}" alt="QR" class="w-16 h-16 border p-0.5">
-            <div class="text-[10px] leading-tight">
-              <div class="font-black text-brand-violet text-[11px]">MUTHUSISE GOLD</div>
-              <div class="font-mono font-black text-xs text-slate-950 my-0.5">${a.asset_tag}</div>
-              <div class="font-bold text-slate-800">${a.asset_name}</div>
-              <div class="text-slate-600">${a.branch_name}</div>
-            </div>
-          </div>
-        `;
-      }).join('');
+    // பிரிண்ட் வசதிகள் (QR Sticker Print & A4 Register Print)
+    window.openAmsQrStickerPrint = function() {
+      if (!amsAssetsCache.length) return alert("அச்சிடுவதற்குச் சொத்துக்கள் இல்லை.");
+      document.getElementById('amsPrintTitle').innerText = "🏷️ Muthusise Gold — Asset QR Stickers";
+      document.getElementById('amsPrintBodyArea').innerHTML = `
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          ${amsAssetsCache.map(a => {
+            const qr = encodeURIComponent(`MUTHUSISE GOLD | ${a.asset_tag} | ${a.asset_name} | ${a.branch_name}`);
+            return `
+              <div class="border-2 border-slate-900 rounded-xl p-2.5 flex items-center gap-2.5 bg-white">
+                <img src="https://api.qrserver.com/v1/create-qr-code/?size=90x90&data=${qr}" class="w-16 h-16 border p-0.5">
+                <div class="text-[10px] leading-tight">
+                  <div class="font-black text-brand-violet">MUTHUSISE GOLD</div>
+                  <div class="font-mono font-black text-xs text-slate-950 my-0.5">${a.asset_tag}</div>
+                  <div class="font-bold">${a.asset_name}</div>
+                  <div class="text-slate-600">${a.branch_name}</div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+      const m = document.getElementById('amsPrintModal');
       m.classList.remove('hidden'); m.style.display = 'flex';
     };
 
-    window.closeAssetStickerModal = function() {
-      const m = document.getElementById('assetQrStickerPrintModal');
+    window.openAmsA4RegisterPrint = function() {
+      if (!amsAssetsCache.length) return alert("அச்சிடுவதற்குச் சொத்துக்கள் இல்லை.");
+      document.getElementById('amsPrintTitle').innerText = "🖨️ Muthusise Gold — Fixed Asset Custody Register (A4)";
+      document.getElementById('amsPrintBodyArea').innerHTML = `
+        <div class="border-2 border-slate-800 p-4 rounded-xl space-y-3 bg-white">
+          <div class="text-center border-b-2 border-slate-800 pb-2">
+            <h2 class="text-base font-black text-brand-violet">MUTHUSISE GOLD PRODUCT PRIVATE LIMITED — FIXED ASSET REGISTER</h2>
+            <p class="text-[11px]">அச்சிடப்பட்ட தேதி: ${new Date().toLocaleDateString('en-IN')}</p>
+          </div>
+          <table class="w-full text-left border-collapse border border-slate-400 text-[11px]">
+            <thead>
+              <tr class="bg-slate-100">
+                <th class="border border-slate-400 p-1.5">Tag ID</th>
+                <th class="border border-slate-400 p-1.5">கிளை</th>
+                <th class="border border-slate-400 p-1.5">பொருள்</th>
+                <th class="border border-slate-400 p-1.5">Brand / Model / Serial</th>
+                <th class="border border-slate-400 p-1.5">நிலை</th>
+                <th class="border border-slate-400 p-1.5 text-right">விலை (₹)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${amsAssetsCache.map(a => `
+                <tr>
+                  <td class="border border-slate-400 p-1.5 font-mono font-bold">${a.asset_tag}</td>
+                  <td class="border border-slate-400 p-1.5">${a.branch_name}</td>
+                  <td class="border border-slate-400 p-1.5 font-bold">${a.asset_name}</td>
+                  <td class="border border-slate-400 p-1.5">${a.brand || '-'} / ${a.model || '-'} / ${a.serial_no || '-'}</td>
+                  <td class="border border-slate-400 p-1.5">${a.asset_condition}</td>
+                  <td class="border border-slate-400 p-1.5 text-right font-mono">${Number(a.purchase_cost || 0).toLocaleString('en-IN')}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+          <div class="pt-6 grid grid-cols-2 gap-4 text-center font-bold">
+            <div>___________________________<br>Branch Manager / Incharge Signature</div>
+            <div>___________________________<br>Admin / Internal Auditor Signature</div>
+          </div>
+        </div>
+      `;
+      const m = document.getElementById('amsPrintModal');
+      m.classList.remove('hidden'); m.style.display = 'flex';
+    };
+
+    window.closeAmsPrintModal = function() {
+      const m = document.getElementById('amsPrintModal');
       if (m) { m.classList.add('hidden'); m.style.display = 'none'; }
     };
 
-    window.triggerAssetStickerPrint = function() {
-      document.body.classList.add('printing-asset-stickers');
+    window.triggerAmsWindowPrint = function() {
+      document.body.classList.add('printing-ams-sheet');
       window.print();
-      setTimeout(() => document.body.classList.remove('printing-asset-stickers'), 500);
+      setTimeout(() => document.body.classList.remove('printing-ams-sheet'), 500);
     };
 
-    // 3. அகத்தணிக்கை (Branch Audit - பிரிவு 6: Assets Audit) உடன் தானியங்கி இணைப்பு
-    async function syncBranchAssetsIntoAuditSection6() {
-      const brId = parseInt(document.getElementById('ba_branch_id')?.value) || 0;
-      const diffInput = document.getElementById('ba_asset_diff');
-      if (!brId || !diffInput || document.getElementById('ba_section6_auto_assets_list')) return;
+    // switchTab உடன் 'amsHubTab'-ஐ இணைத்தல்
+    const prevSwitchForAms = window.switchTab;
+    window.switchTab = function(tabId) {
+      ensureAmsTopTabAndPage();
+      const amsEl = document.getElementById('amsHubTab');
+      if (amsEl) {
+        if (tabId === 'amsHubTab') {
+          ['counterTab', 'hqApprovalTab', 'adminPanelTab', 'internalAuditTab', 'misTab', 'bullionHubTab', 'crmHubTab'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) { el.classList.add('hidden'); el.style.setProperty('display', 'none', 'important'); }
+          });
+          amsEl.classList.remove('hidden');
+          amsEl.style.setProperty('display', 'block', 'important');
+          window.loadAmsDashboardData();
+        } else {
+          amsEl.classList.add('hidden');
+          amsEl.style.setProperty('display', 'none', 'important');
+          if (typeof prevSwitchForAms === 'function') prevSwitchForAms.apply(this, arguments);
+        }
+      } else if (typeof prevSwitchForAms === 'function') {
+        prevSwitchForAms.apply(this, arguments);
+      }
 
-      const wrap = document.createElement('div');
-      wrap.id = 'ba_section6_auto_assets_list';
-      wrap.className = 'mt-2 border rounded-2xl overflow-hidden';
-      diffInput.parentElement.parentElement.appendChild(wrap);
+      const navBox = document.getElementById('navButtonsContainer');
+      if (navBox) {
+        navBox.querySelectorAll('button').forEach(btn => {
+          if (btn.id && btn.id.startsWith('btn_')) {
+            const active = (btn.id === `btn_${tabId}`);
+            btn.className = active
+              ? 'px-3.5 py-1.5 text-xs font-black rounded-xl brand-gradient-gold-btn border border-yellow-400 shadow cursor-pointer'
+              : 'px-3.5 py-1.5 text-xs font-bold rounded-xl bg-purple-900 bg-opacity-40 text-purple-100 hover:bg-opacity-60 border border-purple-400 cursor-pointer';
+          }
+        });
+      }
+    };
 
-      try {
-        const res = await fetch(`/api/assets/list?branch_id=${brId}&t=` + Date.now());
-        const out = await res.json();
-        const items = out.assets || [];
-        wrap.innerHTML = items.length === 0
-          ? `<div class="p-2.5 bg-slate-50 text-slate-500 text-[11px]">இந்தக் கிளைக்கு இன்னும் Asset Tag பதிவு செய்யப்படவில்லை.</div>`
-          : `
-            <table class="w-full text-left text-xs">
-              <thead class="bg-indigo-100 text-indigo-950">
-                <tr><th class="p-2">Asset Tag ID</th><th class="p-2">பொருள் & Brand</th><th class="p-2">System நிலை</th><th class="p-2">Physical Audit</th></tr>
-              </thead>
-              <tbody class="divide-y">
-                ${items.map(it => `
-                  <tr>
-                    <td class="p-2 font-mono font-black text-brand-violet">${it.asset_tag}</td>
-                    <td class="p-2">${it.asset_name} (${it.brand_model || '-'})</td>
-                    <td class="p-2 font-bold">${it.asset_condition}</td>
-                    <td class="p-2"><select class="border p-1 rounded bg-white font-bold"><option>✅ Verified Present</option><option>⚠️ Damaged / Repair</option><option>❌ Missing</option></select></td>
-                  </tr>
-                `).join('')}
-              </tbody>
-            </table>
-          `;
-      } catch (e) {}
-    }
-
-    setInterval(() => {
-      injectAdminFixedAssetsPanel();
-      syncBranchAssetsIntoAuditSection6();
-    }, 1200);
+    setInterval(ensureAmsTopTabAndPage, 950);
+    setTimeout(ensureAmsTopTabAndPage, 350);
   })();
 </script>
 </body>

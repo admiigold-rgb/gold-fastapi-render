@@ -1682,10 +1682,28 @@
                 <span class="text-xs font-bold">🛡️ 12. பாக்கெட் சிறப்பு ஒப்புதல்கள் (நேரடி விடுவிப்பு / திரும்பப் பெறுதல் / மறு-அடகு) & 2-வது வங்கி லாக்கர் சரிபார்ப்பு</span>
               </label>
             </div>
-            <label class="flex items-center space-x-2.5 font-bold text-teal-950 col-span-1 sm:col-span-2 bg-teal-50 p-2 rounded-xl border border-teal-300 hover:bg-teal-100 cursor-pointer shadow-xs">
-              <input type="checkbox" id="perm_audit_docs" class="w-4 h-4 text-teal-700 rounded">
-              <span class="text-xs font-bold">🔍 13. அகத்தணிக்கை மையம் & ஆவணச் சரிபார்ப்பு உரிமை (Internal Auditor Hub)</span>
-            </label>
+            <div class="col-span-1 sm:col-span-2 bg-purple-50/90 p-3 rounded-2xl border-2 border-purple-400 space-y-2">
+              <div class="font-black text-brand-violet text-xs">🛡️ 13. அகத்தணிக்கை மையம் & கிளை தணிக்கை அனுமதிகள் (4 தனிப் பிரிவுகள்):</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label class="flex items-center space-x-2 font-bold text-purple-950 p-2 bg-white rounded-xl border border-purple-300 cursor-pointer">
+                  <input type="checkbox" id="perm_ia_main_tab" class="w-4 h-4 text-purple-700 rounded">
+                  <span class="text-xs font-bold">13A. 🛡️ அகத்தணிக்கை மையம் (Internal Audit Tab)</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-indigo-950 p-2 bg-white rounded-xl border border-indigo-300 cursor-pointer">
+                  <input type="checkbox" id="perm_ia_doc_hub" class="w-4 h-4 text-indigo-700 rounded">
+                  <span class="text-xs font-bold">13B. 📄 ஆவணச் சரிபார்ப்பு மையம் (Document Audit)</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-amber-950 p-2 bg-white rounded-xl border border-amber-300 cursor-pointer">
+                  <input type="checkbox" id="perm_ia_branch_form" class="w-4 h-4 text-amber-700 rounded">
+                  <span class="text-xs font-bold">13C. 📋 கிளை தணிக்கை (Branch Audit Form)</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-emerald-950 p-2 bg-white rounded-xl border border-emerald-300 cursor-pointer">
+                  <input type="checkbox" id="perm_ia_hq_monitor" class="w-4 h-4 text-emerald-700 rounded">
+                  <span class="text-xs font-bold">13D. 🔐 HQ Approve & தணிக்கை கண்காணிப்பு மையம்</span>
+                </label>
+              </div>
+              <input type="checkbox" id="perm_audit_docs" class="hidden">
+            </div>
             <label class="flex items-center space-x-2.5 font-bold text-amber-950 col-span-1 sm:col-span-2 bg-amber-50 p-2 rounded-xl border border-amber-300 hover:bg-amber-100 cursor-pointer shadow-xs">
               <input type="checkbox" id="perm_loan_reminders" class="w-4 h-4 text-amber-700 rounded">
               <span class="text-xs font-bold">📞 14. வட்டி & கடன் காலம் நினைவூட்டல் சாளர அணுகல் (Loan Reminder Dock Access)</span>
@@ -6556,6 +6574,10 @@
       setChk('perm_crm_upload', s.can_crm_upload);
       setChk('perm_crm_telecaller', s.can_crm_telecaller);
       setChk('perm_crm_branch', s.can_crm_branch);
+      setChk('perm_ia_main_tab', s.can_view_internal_audit_tab || s.can_audit_documents);
+      setChk('perm_ia_doc_hub', s.can_audit_doc_hub || s.can_audit_documents);
+      setChk('perm_ia_branch_form', s.can_audit_branch_form || s.can_audit_documents);
+      setChk('perm_ia_hq_monitor', s.can_audit_hq_monitor || s.can_audit_documents);
     }
 
     function cancelStaffEdit() {
@@ -6596,7 +6618,8 @@
       [
         'perm_bullion_dash', 'perm_bullion_melt', 'perm_bullion_refine',
         'perm_bullion_vendor', 'perm_bullion_stock',
-        'perm_crm_upload', 'perm_crm_telecaller', 'perm_crm_branch'
+        'perm_crm_upload', 'perm_crm_telecaller', 'perm_crm_branch',
+        'perm_ia_main_tab', 'perm_ia_doc_hub', 'perm_ia_branch_form', 'perm_ia_hq_monitor'
       ].forEach(elId => {
         const el = document.getElementById(elId);
         if (el) el.checked = false;
@@ -6642,7 +6665,11 @@
         can_bullion_stock: document.getElementById('perm_bullion_stock')?.checked || false,
         can_crm_upload: document.getElementById('perm_crm_upload')?.checked || false,
         can_crm_telecaller: document.getElementById('perm_crm_telecaller')?.checked || false,
-        can_crm_branch: document.getElementById('perm_crm_branch')?.checked || false
+        can_crm_branch: document.getElementById('perm_crm_branch')?.checked || false,
+        can_view_internal_audit_tab: document.getElementById('perm_ia_main_tab')?.checked || false,
+        can_audit_doc_hub: document.getElementById('perm_ia_doc_hub')?.checked || false,
+        can_audit_branch_form: document.getElementById('perm_ia_branch_form')?.checked || false,
+        can_audit_hq_monitor: document.getElementById('perm_ia_hq_monitor')?.checked || false
       };
   
       try {
@@ -17931,7 +17958,7 @@
     setTimeout(ensureCrmTabAndFloatingWidget, 400);
   })();
 </script>
-  <!-- 📋 ENTERPRISE BRANCH AUDIT MODULE (9-SECTION FORM + HQ GATE + BRANCH BLINKING SIGN-OFF + ADMIN MONITOR) -->
+<!-- 📋 ENTERPRISE BRANCH AUDIT MODULE V2 (4 GRANULAR PERMISSIONS + 3 SUB-TABS + WORKING HQ CHECK) -->
 <style>
   @keyframes auditBlinkGlow {
     0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.9); }
@@ -17966,9 +17993,9 @@
 </div>
 
 <script>
-  (function initEnterpriseBranchAuditSystem() {
-    if (window._enterpriseBranchAuditReady) return;
-    window._enterpriseBranchAuditReady = true;
+  (function initEnterpriseBranchAuditV2() {
+    if (window._enterpriseBranchAuditV2Ready) return;
+    window._enterpriseBranchAuditV2Ready = true;
 
     const DENOMS = [500, 200, 100, 50, 20, 10, 5, 1];
     const REGISTERS_LIST = [
@@ -17992,56 +18019,101 @@
       return window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || 'null');
     }
 
-    // 1. Internal Audit டேபிற்குள் 'கிளை தணிக்கை (Branch Audit)' உள்-டேபை இணைத்தல்
-    function injectBranchAuditSubTabs() {
+    function getAuditPerms() {
+      const u = getUserObj();
+      const p = u?.permissions || {};
+      const legacy = Boolean(p.can_audit_documents === true);
+      const docHub = Boolean(p.can_audit_doc_hub === true || legacy);
+      const branchForm = Boolean(p.can_audit_branch_form === true || legacy);
+      const hqMonitor = Boolean(p.can_audit_hq_monitor === true || legacy);
+      const mainTab = Boolean(p.can_view_internal_audit_tab === true || docHub || branchForm || hqMonitor);
+      return { u, mainTab, docHub, branchForm, hqMonitor };
+    }
+
+    // 1. Internal Audit டேப் மற்றும் அதன் 3 உள்-டேப்களை அனுமதிக்கு ஏற்ப அமைத்தல்
+    function syncInternalAuditTabsAndPerms() {
+      const ap = getAuditPerms();
+      const topNavBtn = document.getElementById('btn_internalAuditTab') ||
+        Array.from(document.querySelectorAll('#navButtonsContainer button')).find(b => b.textContent.includes('Internal Audit'));
+
+      if (topNavBtn) {
+        topNavBtn.style.display = ap.mainTab ? '' : 'none';
+      }
+
       const auditTab = document.getElementById('internalAuditTab');
-      if (!auditTab || document.getElementById('iaSubTabsBar')) return;
+      if (!auditTab) return;
 
-      const existingChildren = Array.from(auditTab.children);
-      const docHubWrap = document.createElement('div');
-      docHubWrap.id = 'iaSec_DOC_HUB';
-      docHubWrap.className = 'space-y-4';
-      existingChildren.forEach(ch => docHubWrap.appendChild(ch));
+      if (!document.getElementById('iaSubTabsBar')) {
+        const existingChildren = Array.from(auditTab.children);
+        const docHubWrap = document.createElement('div');
+        docHubWrap.id = 'iaSec_DOC_HUB';
+        docHubWrap.className = 'space-y-4';
+        existingChildren.forEach(ch => docHubWrap.appendChild(ch));
 
-      const bar = document.createElement('div');
-      bar.id = 'iaSubTabsBar';
-      bar.className = 'flex flex-wrap gap-2 bg-white p-3 rounded-2xl border-2 border-purple-200 shadow-xs text-xs';
-      bar.innerHTML = `
-        <button type="button" id="iaTabBtn_DOC" onclick="window.switchInternalAuditSubTab('DOC')" class="px-4 py-2 rounded-xl brand-gradient-gold-btn border border-yellow-500 font-black cursor-pointer shadow">📄 1. ஆவணச் சரிபார்ப்பு மையம் (Document Audit)</button>
-        <button type="button" id="iaTabBtn_BRANCH" onclick="window.switchInternalAuditSubTab('BRANCH')" class="px-4 py-2 rounded-xl bg-purple-100 text-brand-violet border border-purple-200 font-bold cursor-pointer">📋 2. கிளை தணிக்கை (Branch Audit Form)</button>
-      `;
+        const bar = document.createElement('div');
+        bar.id = 'iaSubTabsBar';
+        bar.className = 'flex flex-wrap gap-2 bg-white p-3 rounded-2xl border-2 border-purple-200 shadow-xs text-xs';
+        bar.innerHTML = `
+          <button type="button" id="iaTabBtn_DOC" onclick="window.switchInternalAuditSubTab('DOC')" class="px-4 py-2 rounded-xl font-black cursor-pointer">📄 1. ஆவணச் சரிபார்ப்பு மையம் (Document Audit)</button>
+          <button type="button" id="iaTabBtn_BRANCH" onclick="window.switchInternalAuditSubTab('BRANCH')" class="px-4 py-2 rounded-xl font-bold cursor-pointer">📋 2. கிளை தணிக்கை (Branch Audit Form)</button>
+          <button type="button" id="iaTabBtn_MONITOR" onclick="window.switchInternalAuditSubTab('MONITOR')" class="px-4 py-2 rounded-xl font-bold cursor-pointer">🛡️ 3. கிளை அகத்தணிக்கை கண்காணிப்பு & HQ Approve மையம்</button>
+        `;
 
-      const branchAuditSec = document.createElement('div');
-      branchAuditSec.id = 'iaSec_BRANCH_AUDIT';
-      branchAuditSec.className = 'hidden space-y-4 text-xs';
-      branchAuditSec.innerHTML = buildBranchAuditFormHtml();
+        const branchAuditSec = document.createElement('div');
+        branchAuditSec.id = 'iaSec_BRANCH_AUDIT';
+        branchAuditSec.className = 'hidden space-y-4 text-xs';
+        branchAuditSec.innerHTML = buildBranchAuditFormHtml();
 
-      auditTab.appendChild(bar);
-      auditTab.appendChild(docHubWrap);
-      auditTab.appendChild(branchAuditSec);
+        const hqMonitorSec = document.createElement('div');
+        hqMonitorSec.id = 'iaSec_HQ_MONITOR';
+        hqMonitorSec.className = 'hidden space-y-4 text-xs';
+        hqMonitorSec.innerHTML = buildHqAuditMonitorHtml();
 
-      populateAuditBranchSelect();
+        auditTab.appendChild(bar);
+        auditTab.appendChild(docHubWrap);
+        auditTab.appendChild(branchAuditSec);
+        auditTab.appendChild(hqMonitorSec);
+
+        populateAuditBranchSelect();
+      }
+
+      // 4 அனுமதிகளின்படி 3 உள்-டேப்களை மட்டும் காட்டுதல்
+      const bDoc = document.getElementById('iaTabBtn_DOC');
+      const bBr = document.getElementById('iaTabBtn_BRANCH');
+      const bMon = document.getElementById('iaTabBtn_MONITOR');
+      if (bDoc) bDoc.style.display = ap.docHub ? '' : 'none';
+      if (bBr) bBr.style.display = ap.branchForm ? '' : 'none';
+      if (bMon) bMon.style.display = ap.hqMonitor ? '' : 'none';
+
+      if (!window._iaDefaultTabApplied) {
+        window._iaDefaultTabApplied = true;
+        if (ap.docHub) window.switchInternalAuditSubTab('DOC');
+        else if (ap.branchForm) window.switchInternalAuditSubTab('BRANCH');
+        else if (ap.hqMonitor) window.switchInternalAuditSubTab('MONITOR');
+      }
     }
 
     window.switchInternalAuditSubTab = function(key) {
-      const docSec = document.getElementById('iaSec_DOC_HUB');
-      const brSec = document.getElementById('iaSec_BRANCH_AUDIT');
-      const bDoc = document.getElementById('iaTabBtn_DOC');
-      const bBr = document.getElementById('iaTabBtn_BRANCH');
-      if (!docSec || !brSec) return;
+      const ap = getAuditPerms();
+      const mapAllow = { DOC: ap.docHub, BRANCH: ap.branchForm, MONITOR: ap.hqMonitor };
+      if (!mapAllow[key]) return;
 
-      if (key === 'BRANCH') {
-        docSec.classList.add('hidden');
-        brSec.classList.remove('hidden');
-        bBr.className = 'px-4 py-2 rounded-xl brand-gradient-gold-btn border border-yellow-500 font-black cursor-pointer shadow';
-        bDoc.className = 'px-4 py-2 rounded-xl bg-purple-100 text-brand-violet border border-purple-200 font-bold cursor-pointer';
-        populateAuditBranchSelect();
-      } else {
-        brSec.classList.add('hidden');
-        docSec.classList.remove('hidden');
-        bDoc.className = 'px-4 py-2 rounded-xl brand-gradient-gold-btn border border-yellow-500 font-black cursor-pointer shadow';
-        bBr.className = 'px-4 py-2 rounded-xl bg-purple-100 text-brand-violet border border-purple-200 font-bold cursor-pointer';
-      }
+      const secMap = { DOC: 'iaSec_DOC_HUB', BRANCH: 'iaSec_BRANCH_AUDIT', MONITOR: 'iaSec_HQ_MONITOR' };
+      const btnMap = { DOC: 'iaTabBtn_DOC', BRANCH: 'iaTabBtn_BRANCH', MONITOR: 'iaTabBtn_MONITOR' };
+
+      ['DOC', 'BRANCH', 'MONITOR'].forEach(k => {
+        const sEl = document.getElementById(secMap[k]);
+        const bEl = document.getElementById(btnMap[k]);
+        if (sEl) sEl.classList.toggle('hidden', k !== key);
+        if (bEl && mapAllow[k]) {
+          bEl.className = (k === key)
+            ? 'px-4 py-2 rounded-xl brand-gradient-gold-btn border border-yellow-500 font-black cursor-pointer shadow'
+            : 'px-4 py-2 rounded-xl bg-purple-100 text-brand-violet border border-purple-200 font-bold cursor-pointer';
+        }
+      });
+
+      if (key === 'BRANCH') populateAuditBranchSelect();
+      if (key === 'MONITOR') window.loadAdminBranchAuditOverview();
     };
 
     async function populateAuditBranchSelect() {
@@ -18062,6 +18134,35 @@
       if (byEl && u) byEl.value = `${u.full_name || u.username} (${u.username})`;
       const dtEl = document.getElementById('ba_audit_date');
       if (dtEl && !dtEl.value) dtEl.value = new Date().toISOString().slice(0, 10);
+    }
+
+    function buildHqAuditMonitorHtml() {
+      return `
+        <div class="bg-white p-5 rounded-3xl shadow-sm border-2 border-emerald-400 space-y-4">
+          <div class="flex flex-wrap justify-between items-center gap-2 border-b border-emerald-100 pb-3">
+            <div>
+              <h3 class="text-base font-extrabold text-brand-violet">🛡️ கிளை அகத்தணிக்கை கண்காணிப்பு & HQ Approve மையம்</h3>
+              <p class="text-[11px] text-slate-500">ஆடிட்டர்களின் HQ அனுமதிக் கோரிக்கைகளை ஒப்புதல் அளித்தல் & கண்டுபிடிக்கப்பட்ட குறைகளைக் கண்காணித்தல்</p>
+            </div>
+            <button type="button" onclick="window.loadAdminBranchAuditOverview()" class="px-4 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-950 rounded-xl font-black cursor-pointer">🔄 தணிக்கை நிலை புதுப்பி</button>
+          </div>
+          <div id="adminPendingAuditReqs" class="space-y-2"></div>
+          <div class="overflow-x-auto border-2 border-purple-100 rounded-2xl max-h-96 overflow-y-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-purple-100 text-brand-violet sticky top-0">
+                <tr>
+                  <th class="p-2.5">Audit No</th>
+                  <th class="p-2.5">கிளை & தணிக்கை காலம்</th>
+                  <th class="p-2.5">ஆடிட்டர்</th>
+                  <th class="p-2.5">நிலை</th>
+                  <th class="p-2.5">பண வித்தியாசம் / குறைகள்</th>
+                </tr>
+              </thead>
+              <tbody id="adminAllAuditsTbody" class="divide-y divide-purple-100"></tbody>
+            </table>
+          </div>
+        </div>
+      `;
     }
 
     function buildBranchAuditFormHtml() {
@@ -18115,12 +18216,11 @@
       `).join('');
 
       return `
-        <!-- தலைப்பு & HQ அனுமதிப் பூட்டு -->
         <div class="bg-white p-5 rounded-3xl border-2 border-brand-gold shadow-sm space-y-4">
           <div class="flex flex-wrap justify-between items-center gap-2 border-b border-purple-100 pb-3">
             <div>
               <h3 class="text-base font-extrabold text-brand-violet">📋 கிளை அகத்தணிக்கைப் படிவம் (Internal Branch Audit Form)</h3>
-              <p class="text-[11px] text-slate-500">தலைமையக (HQ) அனுமதி பெற்ற பிறகே கீழே உள்ள தணிக்கைப் படிவம் செயல்பாட்டிற்கு வரும்</p>
+              <p class="text-[11px] text-slate-500">தலைமையக (HQ) Approve பெற்ற பிறகே கீழே உள்ள தணிக்கைப் படிவம் செயல்பாட்டிற்கு வரும்</p>
             </div>
             <div id="ba_hq_gate_badge" class="px-3 py-1 rounded-xl bg-amber-100 text-amber-950 font-black text-xs">நிலை: கிளை தேர்வு செய்க</div>
           </div>
@@ -18132,7 +18232,7 @@
             </div>
             <div>
               <label class="block font-bold text-slate-700 mb-1">Branch *</label>
-              <select id="ba_branch_id" onchange="window.onAuditBranchChanged()" class="w-full border-2 border-brand-violet p-2 rounded-xl bg-white font-bold text-brand-violet"></select>
+              <select id="ba_branch_id" onchange="window.onAuditBranchChanged(false)" class="w-full border-2 border-brand-violet p-2 rounded-xl bg-white font-bold text-brand-violet"></select>
             </div>
             <div>
               <label class="block font-bold text-slate-700 mb-1">Audit By (பெயர் & எண்)</label>
@@ -18155,253 +18255,192 @@
           <div class="flex flex-wrap items-center justify-between gap-2 bg-amber-50 p-3 rounded-2xl border border-amber-300">
             <div id="ba_prev_audit_hint" class="text-[11px] font-bold text-amber-950">கிளையைத் தேர்வு செய்தால் முந்தைய தணிக்கை விவரம் & அனுமதி நிலை வரும்.</div>
             <div class="flex gap-2">
-              <button type="button" id="btnReqHqAuditPerm" onclick="window.requestHqAuditGatePermission()" style="background-color:#723a91;color:#fff;" class="px-4 py-2 rounded-xl font-black shadow cursor-pointer">🔐 தலைமையக அனுமதி கோருக</button>
-              <button type="button" onclick="window.onAuditBranchChanged()" class="px-3.5 py-2 bg-white border border-purple-300 text-brand-violet rounded-xl font-bold cursor-pointer">🔄 அனுமதி நிலை சரிபார்</button>
+              <button type="button" id="btnReqHqAuditPerm" onclick="window.requestHqAuditGatePermission()" style="background-color:#723a91;color:#fff;" class="px-4 py-2 rounded-xl font-black shadow cursor-pointer">🔐 தலைமையக Approve கோருக</button>
+              <button type="button" onclick="window.checkHqAuditApprovalStatusNow()" class="px-4 py-2 bg-white hover:bg-purple-50 border-2 border-purple-400 text-brand-violet rounded-xl font-black cursor-pointer shadow-xs">🔄 Approve நிலை சரிபார்</button>
             </div>
           </div>
         </div>
 
         <!-- HQ அனுமதி கிடைத்ததும் திறக்கும் 9 பிரிவுகள் -->
         <div id="ba_locked_form_container" class="hidden space-y-5">
-
-          <!-- பிரிவு 1: Key Movement & 3-Way Cash Denomination -->
           <div class="bg-white p-4 rounded-3xl border-2 border-purple-200 space-y-3">
             <h4 class="font-black text-brand-violet text-sm">1) Key Movement & Cash Denomination Details (System vs Daybook vs Manual)</h4>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label class="block font-bold mb-1">Key Holder as per Movement *</label>
-                <input type="text" id="ba_key_mov_holder" placeholder="பதிவேட்டின்படி பெயர்" class="w-full border p-2 rounded-xl">
-              </div>
-              <div>
-                <label class="block font-bold mb-1">Actual Key Holder *</label>
-                <input type="text" id="ba_key_act_holder" placeholder="நேரில் சாவி வைத்திருப்பவர்" class="w-full border p-2 rounded-xl">
-              </div>
-              <div>
-                <label class="block font-bold mb-1">Key Movement Remarks</label>
-                <input type="text" id="ba_key_rem" placeholder="குறிப்பு..." class="w-full border p-2 rounded-xl">
-              </div>
+              <div><label class="block font-bold mb-1">Key Holder as per Movement *</label><input type="text" id="ba_key_mov_holder" placeholder="பதிவேட்டின்படி பெயர்" class="w-full border p-2 rounded-xl"></div>
+              <div><label class="block font-bold mb-1">Actual Key Holder *</label><input type="text" id="ba_key_act_holder" placeholder="நேரில் சாவி வைத்திருப்பவர்" class="w-full border p-2 rounded-xl"></div>
+              <div><label class="block font-bold mb-1">Key Movement Remarks</label><input type="text" id="ba_key_rem" placeholder="குறிப்பு..." class="w-full border p-2 rounded-xl"></div>
             </div>
-
             <div class="overflow-x-auto border rounded-2xl">
               <table class="w-full text-left text-xs">
                 <thead class="bg-purple-100 text-brand-violet">
-                  <tr>
-                    <th class="p-2">Denomination</th>
-                    <th class="p-2">System Count</th>
-                    <th class="p-2 text-right">System Total</th>
-                    <th class="p-2">Daybook Count</th>
-                    <th class="p-2 text-right">Daybook Total</th>
-                    <th class="p-2">Manual Count</th>
-                    <th class="p-2 text-right">Manual Total</th>
-                  </tr>
+                  <tr><th class="p-2">Denomination</th><th class="p-2">System Count</th><th class="p-2 text-right">System Total</th><th class="p-2">Daybook Count</th><th class="p-2 text-right">Daybook Total</th><th class="p-2">Manual Count</th><th class="p-2 text-right">Manual Total</th></tr>
                 </thead>
                 <tbody class="divide-y">${denomRows}</tbody>
                 <tfoot class="bg-amber-50 font-black">
-                  <tr>
-                    <td class="p-2">Total (₹)</td>
-                    <td></td>
-                    <td class="p-2 text-right font-mono text-brand-violet" id="ba_tot_sys">₹ 0</td>
-                    <td></td>
-                    <td class="p-2 text-right font-mono text-amber-900" id="ba_tot_db">₹ 0</td>
-                    <td></td>
-                    <td class="p-2 text-right font-mono text-emerald-800" id="ba_tot_man">₹ 0</td>
-                  </tr>
+                  <tr><td class="p-2">Total (₹)</td><td></td><td class="p-2 text-right font-mono text-brand-violet" id="ba_tot_sys">₹ 0</td><td></td><td class="p-2 text-right font-mono text-amber-900" id="ba_tot_db">₹ 0</td><td></td><td class="p-2 text-right font-mono text-emerald-800" id="ba_tot_man">₹ 0</td></tr>
                 </tfoot>
               </table>
             </div>
             <div id="ba_cash_diff_alert" class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 font-bold text-emerald-900">வித்தியாசம்: ₹ 0 (சரியாக உள்ளது)</div>
-            <div>
-              <label class="block font-bold text-rose-700 mb-1">If different — வித்தியாசத்திற்கான காரணம் (Difference Reason):</label>
-              <input type="text" id="ba_cash_diff_reason" placeholder="System, Daybook, Manual இடையே வித்தியாசம் இருந்தால் காரணத்தைக் கட்டாயம் பதியவும்..." class="w-full border-2 border-rose-200 p-2 rounded-xl">
-            </div>
+            <div><label class="block font-bold text-rose-700 mb-1">If different — வித்தியாசத்திற்கான காரணம்:</label><input type="text" id="ba_cash_diff_reason" placeholder="வித்தியாசம் இருந்தால் காரணத்தைக் கட்டாயம் பதியவும்..." class="w-full border-2 border-rose-200 p-2 rounded-xl"></div>
           </div>
 
-          <!-- பிரிவு 2: Hand Gold Packet Verification -->
           <div class="bg-white p-4 rounded-3xl border-2 border-amber-300 space-y-3">
             <h4 class="font-black text-amber-950 text-sm">2) Hand Gold Packet Verification (கிளை கையில் உள்ள Pledge & GP பாக்கெட்டுகள்)</h4>
             <div class="overflow-x-auto border rounded-2xl max-h-80 overflow-y-auto">
               <table class="w-full text-left text-xs">
                 <thead class="bg-amber-100 text-amber-950 sticky top-0">
-                  <tr>
-                    <th class="p-2">Type</th>
-                    <th class="p-2">கடன் / டேக் எண்</th>
-                    <th class="p-2">நகை விவரம் & எடை</th>
-                    <th class="p-2">நகை படம்</th>
-                    <th class="p-2">As per Physical</th>
-                    <th class="p-2">If differ Reason</th>
-                  </tr>
+                  <tr><th class="p-2">Type</th><th class="p-2">கடன் / டேக் எண்</th><th class="p-2">நகை விவரம் & எடை</th><th class="p-2">நகை படம்</th><th class="p-2">As per Physical</th><th class="p-2">If differ Reason</th></tr>
                 </thead>
                 <tbody id="ba_packets_tbody" class="divide-y"></tbody>
               </table>
             </div>
           </div>
 
-          <!-- பிரிவு 3: Tool & Acid Verification -->
           <div class="bg-white p-4 rounded-3xl border-2 border-emerald-200 space-y-3">
             <h4 class="font-black text-emerald-950 text-sm">3) Tool & Testing Acid Verification</h4>
             <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-emerald-50/60 p-3 rounded-2xl">
-              <div>
-                <label class="block font-bold mb-1">Weighing Machine Renewal Date</label>
-                <input type="date" id="ba_wm_renewal" class="w-full border p-2 rounded-xl bg-white">
-              </div>
-              <div>
-                <label class="block font-bold mb-1">Weighing Machine Working Test</label>
-                <input type="text" id="ba_wm_remarks" placeholder="Working OK / Remarks" class="w-full border p-2 rounded-xl bg-white">
-              </div>
-              <div>
-                <label class="block font-bold mb-1">Testing Acid Changed Date</label>
-                <input type="date" id="ba_acid_date" class="w-full border p-2 rounded-xl bg-white">
-              </div>
-              <div>
-                <label class="block font-bold mb-1">Describe Power of Acid</label>
-                <input type="text" id="ba_acid_power" placeholder="Good / Weak / Remarks" class="w-full border p-2 rounded-xl bg-white">
-              </div>
+              <div><label class="block font-bold mb-1">Weighing Machine Renewal Date</label><input type="date" id="ba_wm_renewal" class="w-full border p-2 rounded-xl bg-white"></div>
+              <div><label class="block font-bold mb-1">Weighing Machine Working Test</label><input type="text" id="ba_wm_remarks" placeholder="Working OK" class="w-full border p-2 rounded-xl bg-white"></div>
+              <div><label class="block font-bold mb-1">Testing Acid Changed Date</label><input type="date" id="ba_acid_date" class="w-full border p-2 rounded-xl bg-white"></div>
+              <div><label class="block font-bold mb-1">Describe Power of Acid</label><input type="text" id="ba_acid_power" placeholder="Good / Weak" class="w-full border p-2 rounded-xl bg-white"></div>
             </div>
             <div class="overflow-x-auto border rounded-2xl">
               <table class="w-full text-left text-xs">
-                <thead class="bg-emerald-100 text-emerald-950">
-                  <tr><th class="p-2">Tool Type</th><th class="p-2 text-center">Yes</th><th class="p-2 text-center">No</th><th class="p-2">Remarks</th></tr>
-                </thead>
+                <thead class="bg-emerald-100 text-emerald-950"><tr><th class="p-2">Tool Type</th><th class="p-2 text-center">Yes</th><th class="p-2 text-center">No</th><th class="p-2">Remarks</th></tr></thead>
                 <tbody class="divide-y">${toolRows}</tbody>
               </table>
             </div>
           </div>
 
-          <!-- பிரிவு 4 & 5: Period Transactions & KYC Audit -->
           <div class="bg-white p-4 rounded-3xl border-2 border-rose-200 space-y-3">
             <div class="flex justify-between items-center">
-              <h4 class="font-black text-rose-900 text-sm">4) தணிக்கை கால கிளை நடவடிக்கைகள் & வவுச்சர் சரிபார்ப்பு (Period Transactions)</h4>
+              <h4 class="font-black text-rose-900 text-sm">4) தணிக்கை கால கிளை நடவடிக்கைகள் & வவுச்சர் சரிபார்ப்பு</h4>
               <button type="button" onclick="window.loadAuditWorkspaceDetails()" class="px-3 py-1 bg-purple-100 text-brand-violet rounded-xl font-bold cursor-pointer">🔄 நடவடிக்கைகள் & KYC ஏற்று</button>
             </div>
             <div class="overflow-x-auto border rounded-2xl max-h-72 overflow-y-auto">
               <table class="w-full text-left text-xs">
-                <thead class="bg-rose-100 text-rose-950 sticky top-0">
-                  <tr>
-                    <th class="p-2">தேதி & வகை</th>
-                    <th class="p-2">Ref No & விவரம்</th>
-                    <th class="p-2">வவுச்சர் / படம்</th>
-                    <th class="p-2">ஆடிட் நிலை</th>
-                    <th class="p-2">குறை காரணம் & குறிப்பு</th>
-                  </tr>
-                </thead>
+                <thead class="bg-rose-100 text-rose-950 sticky top-0"><tr><th class="p-2">தேதி & வகை</th><th class="p-2">Ref No & விவரம்</th><th class="p-2">வவுச்சர் / படம்</th><th class="p-2">ஆடிட் நிலை</th><th class="p-2">குறை காரணம் & குறிப்பு</th></tr></thead>
                 <tbody id="ba_txns_tbody" class="divide-y"></tbody>
               </table>
             </div>
-
-            <h4 class="font-black text-indigo-950 text-sm pt-2">5) புதிய வாடிக்கையாளர் KYC ஆவணங்கள் தணிக்கை (Period New KYCs)</h4>
+            <h4 class="font-black text-indigo-950 text-sm pt-2">5) புதிய வாடிக்கையாளர் KYC ஆவணங்கள் தணிக்கை</h4>
             <div class="overflow-x-auto border rounded-2xl max-h-64 overflow-y-auto">
               <table class="w-full text-left text-xs">
-                <thead class="bg-indigo-100 text-indigo-950 sticky top-0">
-                  <tr>
-                    <th class="p-2">Customer ID & பெயர்</th>
-                    <th class="p-2">Aadhaar / PAN</th>
-                    <th class="p-2">ஆவணம்</th>
-                    <th class="p-2">KYC நிலை</th>
-                    <th class="p-2">குறை காரணம்</th>
-                  </tr>
-                </thead>
+                <thead class="bg-indigo-100 text-indigo-950 sticky top-0"><tr><th class="p-2">Customer ID & பெயர்</th><th class="p-2">Aadhaar / PAN</th><th class="p-2">ஆவணம்</th><th class="p-2">KYC நிலை</th><th class="p-2">குறை காரணம்</th></tr></thead>
                 <tbody id="ba_kycs_tbody" class="divide-y"></tbody>
               </table>
             </div>
           </div>
 
-          <!-- பிரிவு 6, 7 & 8: Assets, 11 Registers, 9 Files -->
           <div class="bg-white p-4 rounded-3xl border-2 border-purple-200 space-y-4">
             <div>
               <h4 class="font-black text-brand-violet text-sm mb-2">6) Assets Audit (Asset Tiger vs Manual)</h4>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input type="text" id="ba_asset_diff" placeholder="Any Difference in Assets? (வித்தியாசம் இருப்பின் பதியவும்)" class="border p-2 rounded-xl">
+                <input type="text" id="ba_asset_diff" placeholder="Any Difference in Assets?" class="border p-2 rounded-xl">
                 <input type="text" id="ba_asset_file_note" placeholder="Verified Asset List submitted to Asset File note..." class="border p-2 rounded-xl">
               </div>
             </div>
-
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div>
                 <h4 class="font-black text-brand-violet text-sm mb-2">7) Register Audit (11 பதிவேடுகள்)</h4>
                 <div class="overflow-x-auto border rounded-2xl">
-                  <table class="w-full text-left text-xs">
-                    <thead class="bg-purple-100 text-brand-violet"><tr><th class="p-2">Register Type</th><th class="p-2">Status</th><th class="p-2">Remarks</th></tr></thead>
-                    <tbody class="divide-y">${regRows}</tbody>
-                  </table>
+                  <table class="w-full text-left text-xs"><thead class="bg-purple-100 text-brand-violet"><tr><th class="p-2">Register Type</th><th class="p-2">Status</th><th class="p-2">Remarks</th></tr></thead><tbody class="divide-y">${regRows}</tbody></table>
                 </div>
               </div>
               <div>
                 <h4 class="font-black text-brand-violet text-sm mb-2">8) File Audit (9 கோப்புகள்)</h4>
                 <div class="overflow-x-auto border rounded-2xl">
-                  <table class="w-full text-left text-xs">
-                    <thead class="bg-purple-100 text-brand-violet"><tr><th class="p-2">File Type</th><th class="p-2">Status</th><th class="p-2">Remarks</th></tr></thead>
-                    <tbody class="divide-y">${fileRows}</tbody>
-                  </table>
+                  <table class="w-full text-left text-xs"><thead class="bg-purple-100 text-brand-violet"><tr><th class="p-2">File Type</th><th class="p-2">Status</th><th class="p-2">Remarks</th></tr></thead><tbody class="divide-y">${fileRows}</tbody></table>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- பிரிவு 9: Overall Observations & Submit to Branch -->
           <div class="bg-amber-50/90 p-4 rounded-3xl border-2 border-amber-400 space-y-3">
             <h4 class="font-black text-amber-950 text-sm">9) Overall Observations & கிளை ஒப்புதலுக்கு அனுப்புதல்</h4>
-            <textarea id="ba_overall_obs" rows="3" placeholder="தணிக்கையாளரின் ஒட்டுமொத்தக் கருத்துக்கள் (Overall Observations)..." class="w-full border-2 border-amber-300 p-3 rounded-2xl bg-white"></textarea>
+            <textarea id="ba_overall_obs" rows="3" placeholder="தணிக்கையாளரின் ஒட்டுமொத்தக் கருத்துக்கள்..." class="w-full border-2 border-amber-300 p-3 rounded-2xl bg-white"></textarea>
             <div class="flex justify-end">
               <button type="button" onclick="window.submitFullBranchAudit()" style="background-color:#059669;color:#fff;" class="px-6 py-3 rounded-2xl font-black text-sm shadow-lg cursor-pointer">
                 ✅ தணிக்கையை முடித்து கிளை டெஸ்கிற்கு அனுப்பு (Submit to Branch)
               </button>
             </div>
           </div>
-
         </div>
       `;
     }
 
-    window.onAuditBranchChanged = async function() {
+    // வேலை செய்யும் 'Approve நிலை சரிபார்' பொத்தான் ஃபங்ஷன்
+    window.checkHqAuditApprovalStatusNow = async function() {
+      const brId = parseInt(document.getElementById('ba_branch_id')?.value) || 0;
+      if (!brId) {
+        return alert("⚠️ முதலில் Branch பட்டியலில் தணிக்கை செய்யும் கிளையைத் தேர்வு செய்யவும்!");
+      }
+      await window.onAuditBranchChanged(true);
+    };
+
+    window.onAuditBranchChanged = async function(showFeedbackAlert = false) {
       const brId = parseInt(document.getElementById('ba_branch_id')?.value) || 0;
       const u = getUserObj();
       if (!brId) return;
 
-      const res = await fetch(`/api/audit/branch/${brId}/init-info?auditor_id=${u?.id || 0}&t=` + Date.now());
-      const out = await res.json();
+      try {
+        const res = await fetch(`/api/audit/branch/${brId}/init-info?auditor_id=${u?.id || 0}&t=` + Date.now());
+        const out = await res.json();
+        if (!res.ok) {
+          if (showFeedbackAlert) alert("❌ பிழை: " + (out.detail || "தகவல் பெற முடியவில்லை"));
+          return;
+        }
 
-      const fromEl = document.getElementById('ba_period_from');
-      const toEl = document.getElementById('ba_period_to');
-      if (out.suggested_from_date && fromEl) fromEl.value = out.suggested_from_date;
-      if (toEl && !toEl.value) toEl.value = new Date().toISOString().slice(0, 10);
+        const fromEl = document.getElementById('ba_period_from');
+        const toEl = document.getElementById('ba_period_to');
+        if (out.suggested_from_date && fromEl) fromEl.value = out.suggested_from_date;
+        if (toEl && !toEl.value) toEl.value = new Date().toISOString().slice(0, 10);
 
-      sysDenomCache = out.system_denomination || {};
-      DENOMS.forEach(d => {
-        const el = document.getElementById(`ba_sys_c_${d}`);
-        if (el) el.value = parseInt(sysDenomCache[d] || sysDenomCache[String(d)] || 0);
-      });
-      window.recalcAuditDenoms();
+        sysDenomCache = out.system_denomination || {};
+        DENOMS.forEach(d => {
+          const el = document.getElementById(`ba_sys_c_${d}`);
+          if (el) el.value = parseInt(sysDenomCache[d] || sysDenomCache[String(d)] || 0);
+        });
+        window.recalcAuditDenoms();
 
-      const hint = document.getElementById('ba_prev_audit_hint');
-      const badge = document.getElementById('ba_hq_gate_badge');
-      const formBox = document.getElementById('ba_locked_form_container');
-      const reqBtn = document.getElementById('btnReqHqAuditPerm');
+        const hint = document.getElementById('ba_prev_audit_hint');
+        const badge = document.getElementById('ba_hq_gate_badge');
+        const formBox = document.getElementById('ba_locked_form_container');
+        const reqBtn = document.getElementById('btnReqHqAuditPerm');
 
-      activeAuditSession = out.active_session || null;
+        activeAuditSession = out.active_session || null;
 
-      if (activeAuditSession && activeAuditSession.hq_permission_status === 'APPROVED_IN_PROGRESS') {
-        badge.innerHTML = `✅ HQ அனுமதி கிடைத்தது (${activeAuditSession.audit_no})`;
-        badge.className = 'px-3 py-1 rounded-xl bg-emerald-100 text-emerald-900 font-black text-xs';
-        document.getElementById('ba_checkin_time').value = (activeAuditSession.check_in_time || '').replace('T', ' ').slice(0, 19);
-        if (activeAuditSession.period_from) fromEl.value = activeAuditSession.period_from;
-        if (activeAuditSession.period_to) toEl.value = activeAuditSession.period_to;
-        formBox.classList.remove('hidden');
-        if (reqBtn) reqBtn.classList.add('hidden');
-        await window.loadAuditWorkspaceDetails();
-      } else if (activeAuditSession && activeAuditSession.hq_permission_status === 'PENDING_HQ_APPROVAL') {
-        badge.innerHTML = `⏳ HQ அனுமதி நிலுவையில் (${activeAuditSession.audit_no})`;
-        badge.className = 'px-3 py-1 rounded-xl bg-amber-200 text-amber-950 font-black text-xs';
-        formBox.classList.add('hidden');
-        if (reqBtn) reqBtn.classList.add('hidden');
-        hint.innerText = `கோரிக்கை (${activeAuditSession.audit_no}) தலைமையகத்திற்கு அனுப்பப்பட்டுள்ளது. HQ ஒப்புதல் அளித்தவுடன் "அனுமதி நிலை சரிபார்" அழுத்தவும்.`;
-      } else {
-        badge.innerHTML = `🔒 HQ அனுமதி தேவை`;
-        badge.className = 'px-3 py-1 rounded-xl bg-rose-100 text-rose-900 font-black text-xs';
-        formBox.classList.add('hidden');
-        if (reqBtn) reqBtn.classList.remove('hidden');
-        hint.innerText = out.last_audit
-          ? `முந்தைய தணிக்கை (${out.last_audit.audit_no}) ${out.last_audit.period_to} வரை முடிந்துள்ளது. அடுத்த தேதி (${out.suggested_from_date}) தானாகத் தேர்வு செய்யப்பட்டுள்ளது.`
-          : `இந்தக் கிளைக்கான முதல் தணிக்கை. தேதிகளைச் சரிபார்த்து தலைமையக அனுமதி கோரவும்.`;
+        if (activeAuditSession && activeAuditSession.hq_permission_status === 'APPROVED_IN_PROGRESS') {
+          badge.innerHTML = `✅ HQ அனுமதி கிடைத்தது (${activeAuditSession.audit_no})`;
+          badge.className = 'px-3 py-1 rounded-xl bg-emerald-100 text-emerald-900 font-black text-xs';
+          document.getElementById('ba_checkin_time').value = (activeAuditSession.check_in_time || '').replace('T', ' ').slice(0, 19);
+          if (activeAuditSession.period_from) fromEl.value = activeAuditSession.period_from;
+          if (activeAuditSession.period_to) toEl.value = activeAuditSession.period_to;
+          formBox.classList.remove('hidden');
+          if (reqBtn) reqBtn.classList.add('hidden');
+          hint.innerText = `✅ HQ அனுமதி வழங்கப்பட்டுள்ளது! Check-In நேரம்: ${document.getElementById('ba_checkin_time').value}. கீழே உள்ள தணிக்கைப் படிவத்தைப் பூர்த்தி செய்யலாம்.`;
+          if (showFeedbackAlert) alert(`✅ அனுமதி கிடைத்துவிட்டது (${activeAuditSession.audit_no})! கீழே உள்ள தணிக்கைப் படிவம் திறக்கப்பட்டுள்ளது.`);
+          await window.loadAuditWorkspaceDetails();
+        } else if (activeAuditSession && activeAuditSession.hq_permission_status === 'PENDING_HQ_APPROVAL') {
+          badge.innerHTML = `⏳ HQ அனுமதி நிலுவையில் (${activeAuditSession.audit_no})`;
+          badge.className = 'px-3 py-1 rounded-xl bg-amber-200 text-amber-950 font-black text-xs';
+          formBox.classList.add('hidden');
+          if (reqBtn) reqBtn.classList.add('hidden');
+          hint.innerText = `⏳ கோரிக்கை (${activeAuditSession.audit_no}) இன்னும் HQ ஒப்புதலுக்காக நிலுவையில் உள்ளது. டேப் 3 (HQ Approve மையம்)-ல் Approve செய்த பின் மீண்டும் சரிபார்க்கவும்.`;
+          if (showFeedbackAlert) alert(`⏳ கோரிக்கை (${activeAuditSession.audit_no}) இன்னும் தலைமையக ஒப்புதலுக்காக நிலுவையில் உள்ளது!`);
+        } else {
+          badge.innerHTML = `🔒 HQ Approve தேவை`;
+          badge.className = 'px-3 py-1 rounded-xl bg-rose-100 text-rose-900 font-black text-xs';
+          formBox.classList.add('hidden');
+          if (reqBtn) reqBtn.classList.remove('hidden');
+          hint.innerText = out.last_audit
+            ? `முந்தைய தணிக்கை (${out.last_audit.audit_no}) ${out.last_audit.period_to} வரை முடிந்துள்ளது. அடுத்த தேதி (${out.suggested_from_date}) தானாகத் தேர்வு செய்யப்பட்டுள்ளது.`
+            : `இந்தக் கிளைக்கான முதல் தணிக்கை. தேதிகளைச் சரிபார்த்து தலைமையக Approve கோரவும்.`;
+          if (showFeedbackAlert) alert(`ℹ️ இந்தக் கிளைக்கு இன்னும் தணிக்கை அனுமதிக் கோரிக்கை அனுப்பப்படவில்லை. முதலில் "தலைமையக Approve கோருக" அழுத்தவும்.`);
+        }
+      } catch (e) {
+        if (showFeedbackAlert) alert("❌ இணைப்புப் பிழை: " + e.message);
       }
     };
 
@@ -18423,7 +18462,7 @@
       });
       const out = await res.json();
       alert(res.ok ? out.message : ("❌ " + (out.detail || "பிழை")));
-      if (res.ok) await window.onAuditBranchChanged();
+      if (res.ok) await window.onAuditBranchChanged(false);
     };
 
     window.recalcAuditDenoms = function() {
@@ -18462,7 +18501,6 @@
       const out = await res.json();
       workspaceCache = out || {};
 
-      // பாக்கெட்டுகள் (Pledge + GP)
       const allPkts = [
         ...(out.gl_packets || []).map(g => ({
           type: 'PLEDGE (GL)', ref_no: g.loan_no,
@@ -18478,77 +18516,61 @@
       workspaceCache._combinedPackets = allPkts;
 
       const pktTbody = document.getElementById('ba_packets_tbody');
-      pktTbody.innerHTML = allPkts.length === 0
-        ? `<tr><td colspan="6" class="p-3 text-center text-slate-400">கிளை கையில் பாக்கெட்டுகள் இல்லை</td></tr>`
-        : allPkts.map((pk, idx) => `
-            <tr>
-              <td class="p-2 font-bold">${pk.type}</td>
-              <td class="p-2 font-mono font-black text-brand-violet">${pk.ref_no}</td>
-              <td class="p-2">${pk.info}</td>
-              <td class="p-2">${pk.photo ? `<a href="${pk.photo}" target="_blank" class="text-indigo-700 underline font-bold">🖼️ படம்</a>` : '-'}</td>
-              <td class="p-2">
-                <select id="ba_pkt_st_${idx}" class="border p-1 rounded font-bold bg-white">
-                  <option value="VERIFIED">✅ Verified</option>
-                  <option value="QUERY">🚨 Query / Differ</option>
-                </select>
-              </td>
-              <td class="p-2"><input type="text" id="ba_pkt_rsn_${idx}" placeholder="If differ reason..." class="w-full border p-1 rounded"></td>
-            </tr>
-          `).join('');
+      if (pktTbody) {
+        pktTbody.innerHTML = allPkts.length === 0
+          ? `<tr><td colspan="6" class="p-3 text-center text-slate-400">கிளை கையில் பாக்கெட்டுகள் இல்லை</td></tr>`
+          : allPkts.map((pk, idx) => `
+              <tr>
+                <td class="p-2 font-bold">${pk.type}</td>
+                <td class="p-2 font-mono font-black text-brand-violet">${pk.ref_no}</td>
+                <td class="p-2">${pk.info}</td>
+                <td class="p-2">${pk.photo ? `<a href="${pk.photo}" target="_blank" class="text-indigo-700 underline font-bold">🖼️ படம்</a>` : '-'}</td>
+                <td class="p-2"><select id="ba_pkt_st_${idx}" class="border p-1 rounded font-bold bg-white"><option value="VERIFIED">✅ Verified</option><option value="QUERY">🚨 Query / Differ</option></select></td>
+                <td class="p-2"><input type="text" id="ba_pkt_rsn_${idx}" placeholder="If differ reason..." class="w-full border p-1 rounded"></td>
+              </tr>
+            `).join('');
+      }
 
-      // Period Transactions
       const txns = out.period_transactions || [];
       const txnTbody = document.getElementById('ba_txns_tbody');
-      txnTbody.innerHTML = txns.length === 0
-        ? `<tr><td colspan="5" class="p-3 text-center text-slate-400">இந்த நாட்களில் நடவடிக்கைகள் இல்லை</td></tr>`
-        : txns.map((t, idx) => `
-            <tr>
-              <td class="p-2 font-mono">${t.date}<br><b>${t.type}</b></td>
-              <td class="p-2"><b class="text-brand-violet">${t.ref_no}</b> (₹${t.amount || 0})<br><span class="text-[11px]">${t.details}</span></td>
-              <td class="p-2">${t.doc_url ? `<a href="${t.doc_url}" target="_blank" class="px-2 py-0.5 bg-indigo-100 text-indigo-900 rounded font-bold">📄 வவுச்சர்</a>` : 'No File'}</td>
-              <td class="p-2">
-                <select id="ba_txn_st_${idx}" class="border p-1 rounded font-bold bg-white">
-                  <option value="OK">✅ OK</option>
-                  <option value="REPORT">🚩 Report</option>
-                </select>
-              </td>
-              <td class="p-2 flex gap-1">
-                <select id="ba_txn_rsn_type_${idx}" class="border p-1 rounded text-[11px] bg-white">
-                  <option value="Sign Missing">Sign Missing</option>
-                  <option value="Voucher Missing">Voucher Missing</option>
-                  <option value="Document Missing">Document Missing</option>
-                  <option value="Fake Sign">Fake Sign</option>
-                  <option value="Other">Other</option>
-                </select>
-                <input type="text" id="ba_txn_rem_${idx}" placeholder="குறிப்பு..." class="border p-1 rounded w-full">
-              </td>
-            </tr>
-          `).join('');
+      if (txnTbody) {
+        txnTbody.innerHTML = txns.length === 0
+          ? `<tr><td colspan="5" class="p-3 text-center text-slate-400">இந்த நாட்களில் நடவடிக்கைகள் இல்லை</td></tr>`
+          : txns.map((t, idx) => `
+              <tr>
+                <td class="p-2 font-mono">${t.date}<br><b>${t.type}</b></td>
+                <td class="p-2"><b class="text-brand-violet">${t.ref_no}</b> (₹${t.amount || 0})<br><span class="text-[11px]">${t.details}</span></td>
+                <td class="p-2">${t.doc_url ? `<a href="${t.doc_url}" target="_blank" class="px-2 py-0.5 bg-indigo-100 text-indigo-900 rounded font-bold">📄 வவுச்சர்</a>` : 'No File'}</td>
+                <td class="p-2"><select id="ba_txn_st_${idx}" class="border p-1 rounded font-bold bg-white"><option value="OK">✅ OK</option><option value="REPORT">🚩 Report</option></select></td>
+                <td class="p-2 flex gap-1">
+                  <select id="ba_txn_rsn_type_${idx}" class="border p-1 rounded text-[11px] bg-white">
+                    <option value="Sign Missing">Sign Missing</option><option value="Voucher Missing">Voucher Missing</option><option value="Document Missing">Document Missing</option><option value="Fake Sign">Fake Sign</option><option value="Other">Other</option>
+                  </select>
+                  <input type="text" id="ba_txn_rem_${idx}" placeholder="குறிப்பு..." class="border p-1 rounded w-full">
+                </td>
+              </tr>
+            `).join('');
+      }
 
-      // Period KYCs
       const kycs = out.period_kycs || [];
       const kycTbody = document.getElementById('ba_kycs_tbody');
-      kycTbody.innerHTML = kycs.length === 0
-        ? `<tr><td colspan="5" class="p-3 text-center text-slate-400">இந்த நாட்களில் புதிய KYC இல்லை</td></tr>`
-        : kycs.map((k, idx) => `
-            <tr>
-              <td class="p-2 font-mono"><b>${k.customer_code || k.id}</b> — ${k.full_name}</td>
-              <td class="p-2 font-mono">${k.aadhaar_no || '-'} / ${k.pan_no || '-'}</td>
-              <td class="p-2">${k.kyc_doc_url || k.photo_url ? `<a href="${k.kyc_doc_url || k.photo_url}" target="_blank" class="text-indigo-700 underline font-bold">🪪 KYC பார்</a>` : '-'}</td>
-              <td class="p-2">
-                <select id="ba_kyc_st_${idx}" class="border p-1 rounded font-bold bg-white">
-                  <option value="OK">✅ OK</option>
-                  <option value="REPORT">🚩 Report</option>
-                </select>
-              </td>
-              <td class="p-2"><input type="text" id="ba_kyc_rem_${idx}" placeholder="KYC குறை காரணம்..." class="border p-1 rounded w-full"></td>
-            </tr>
-          `).join('');
+      if (kycTbody) {
+        kycTbody.innerHTML = kycs.length === 0
+          ? `<tr><td colspan="5" class="p-3 text-center text-slate-400">இந்த நாட்களில் புதிய KYC இல்லை</td></tr>`
+          : kycs.map((k, idx) => `
+              <tr>
+                <td class="p-2 font-mono"><b>${k.customer_code || k.id}</b> — ${k.full_name}</td>
+                <td class="p-2 font-mono">${k.aadhaar_no || '-'} / ${k.pan_no || '-'}</td>
+                <td class="p-2">${k.kyc_doc_url || k.photo_url ? `<a href="${k.kyc_doc_url || k.photo_url}" target="_blank" class="text-indigo-700 underline font-bold">🪪 KYC பார்</a>` : '-'}</td>
+                <td class="p-2"><select id="ba_kyc_st_${idx}" class="border p-1 rounded font-bold bg-white"><option value="OK">✅ OK</option><option value="REPORT">🚩 Report</option></select></td>
+                <td class="p-2"><input type="text" id="ba_kyc_rem_${idx}" placeholder="KYC குறை காரணம்..." class="border p-1 rounded w-full"></td>
+              </tr>
+            `).join('');
+      }
     };
 
     window.submitFullBranchAudit = async function() {
       if (!activeAuditSession) return alert("HQ அனுமதி பெற்ற தணிக்கை அமர்வு இல்லை.");
-
       const sysJson = {}, dbJson = {}, manJson = {};
       let tSys = 0, tDb = 0, tMan = 0;
       DENOMS.forEach(d => {
@@ -18591,55 +18613,99 @@
       };
 
       const regsObj = REGISTERS_LIST.map((r, i) => ({
-        register: r,
-        status: document.getElementById(`ba_reg_st_${i}`)?.value || 'VERIFIED',
-        remarks: document.getElementById(`ba_reg_rem_${i}`)?.value.trim() || ''
+        register: r, status: document.getElementById(`ba_reg_st_${i}`)?.value || 'VERIFIED', remarks: document.getElementById(`ba_reg_rem_${i}`)?.value.trim() || ''
       }));
 
       const filesObj = FILES_LIST.map((f, i) => ({
-        file: f,
-        status: document.getElementById(`ba_file_st_${i}`)?.value || 'VERIFIED',
-        remarks: document.getElementById(`ba_file_rem_${i}`)?.value.trim() || ''
+        file: f, status: document.getElementById(`ba_file_st_${i}`)?.value || 'VERIFIED', remarks: document.getElementById(`ba_file_rem_${i}`)?.value.trim() || ''
       }));
-
-      const payload = {
-        period_from: document.getElementById('ba_period_from')?.value,
-        period_to: document.getElementById('ba_period_to')?.value,
-        key_holder_movement: document.getElementById('ba_key_mov_holder')?.value.trim(),
-        key_holder_actual: document.getElementById('ba_key_act_holder')?.value.trim(),
-        key_movement_remarks: document.getElementById('ba_key_rem')?.value.trim(),
-        denom_system_json: sysJson, denom_daybook_json: dbJson, denom_manual_json: manJson,
-        total_system_cash: tSys, total_daybook_cash: tDb, total_manual_cash: tMan,
-        cash_diff_reason: document.getElementById('ba_cash_diff_reason')?.value.trim(),
-        packet_audit_json: pktResults,
-        tools_audit_json: toolsObj,
-        txn_reports_json: txnReports,
-        kyc_reports_json: kycReports,
-        assets_audit_json: {
-          difference: document.getElementById('ba_asset_diff')?.value.trim(),
-          file_note: document.getElementById('ba_asset_file_note')?.value.trim()
-        },
-        registers_audit_json: regsObj,
-        files_audit_json: filesObj,
-        overall_observations: document.getElementById('ba_overall_obs')?.value.trim(),
-        branch_staff_list_json: workspaceCache.branch_staffs || []
-      };
 
       const res = await fetch(`/api/audit/branch/${activeAuditSession.id}/submit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify({
+          period_from: document.getElementById('ba_period_from')?.value,
+          period_to: document.getElementById('ba_period_to')?.value,
+          key_holder_movement: document.getElementById('ba_key_mov_holder')?.value.trim(),
+          key_holder_actual: document.getElementById('ba_key_act_holder')?.value.trim(),
+          key_movement_remarks: document.getElementById('ba_key_rem')?.value.trim(),
+          denom_system_json: sysJson, denom_daybook_json: dbJson, denom_manual_json: manJson,
+          total_system_cash: tSys, total_daybook_cash: tDb, total_manual_cash: tMan,
+          cash_diff_reason: document.getElementById('ba_cash_diff_reason')?.value.trim(),
+          packet_audit_json: pktResults, tools_audit_json: toolsObj,
+          txn_reports_json: txnReports, kyc_reports_json: kycReports,
+          assets_audit_json: { difference: document.getElementById('ba_asset_diff')?.value.trim(), file_note: document.getElementById('ba_asset_file_note')?.value.trim() },
+          registers_audit_json: regsObj, files_audit_json: filesObj,
+          overall_observations: document.getElementById('ba_overall_obs')?.value.trim(),
+          branch_staff_list_json: workspaceCache.branch_staffs || []
+        })
       });
       const out = await res.json();
       alert(res.ok ? out.message : ("❌ " + (out.detail || "பிழை")));
-      if (res.ok) await window.onAuditBranchChanged();
+      if (res.ok) await window.onAuditBranchChanged(false);
+    };
+
+    // ==================== HQ Approve & கண்காணிப்பு மையம் (Internal Audit டேப் 3) ====================
+    window.loadAdminBranchAuditOverview = async function() {
+      try {
+        const res = await fetch('/api/audit/admin/overview?t=' + Date.now());
+        const out = await res.json();
+        const reqBox = document.getElementById('adminPendingAuditReqs');
+        if (reqBox) {
+          const pends = out.pending_hq_approvals || [];
+          reqBox.innerHTML = pends.length === 0
+            ? `<div class="text-[11px] text-slate-500 font-bold">நிலுவையில் உள்ள HQ தணிக்கை அனுமதிக் கோரிக்கைகள் இல்லை.</div>`
+            : pends.map(p => `
+                <div class="p-3 rounded-2xl bg-amber-50 border-2 border-amber-400 flex flex-wrap justify-between items-center gap-2">
+                  <div><b>🔐 ${p.audit_no}</b> — <b>${p.branch_name}</b> | Auditor: <b>${p.auditor_name}</b> | Period: ${p.period_from} to ${p.period_to}</div>
+                  <div class="flex gap-2">
+                    <button type="button" onclick="window.decideHqAuditPerm(${p.id}, 'APPROVE')" style="background-color:#059669;color:#fff;" class="px-4 py-1.5 rounded-xl font-black cursor-pointer">✅ Approve அளி</button>
+                    <button type="button" onclick="window.decideHqAuditPerm(${p.id}, 'REJECT')" style="background-color:#e11d48;color:#fff;" class="px-3.5 py-1.5 rounded-xl font-bold cursor-pointer">✕ நிராகரி</button>
+                  </div>
+                </div>
+              `).join('');
+        }
+
+        const tbody = document.getElementById('adminAllAuditsTbody');
+        if (tbody) {
+          const all = out.all_audits || [];
+          const flags = out.open_flags || [];
+          tbody.innerHTML = all.length === 0
+            ? `<tr><td colspan="5" class="p-3 text-center text-slate-400">தணிக்கை பதிவுகள் இல்லை</td></tr>`
+            : all.map(a => {
+                const aFlags = flags.filter(f => f.audit_id === a.id);
+                return `
+                  <tr>
+                    <td class="p-2.5 font-mono font-black text-brand-violet">${a.audit_no}</td>
+                    <td class="p-2.5"><b>${a.branch_name}</b><br><span class="text-[10px]">${a.period_from} to ${a.period_to}</span></td>
+                    <td class="p-2.5">${a.auditor_name}</td>
+                    <td class="p-2.5"><span class="px-2 py-0.5 rounded font-bold text-[10px] bg-purple-100 text-brand-violet">${a.hq_permission_status}</span></td>
+                    <td class="p-2.5 text-[11px] ${aFlags.length > 0 ? 'text-rose-700 font-bold' : 'text-emerald-700'}">
+                      ${aFlags.length > 0 ? aFlags.map(f => `🚩 [${f.flag_category}] ${f.ref_code}: ${f.remarks}`).join('<br>') : '✅ குறைகள் இல்லை'}
+                    </td>
+                  </tr>
+                `;
+              }).join('');
+        }
+      } catch (e) {}
+    };
+
+    window.decideHqAuditPerm = async function(auditId, decision) {
+      const u = getUserObj();
+      const res = await fetch(`/api/audit/branch/${auditId}/hq-decision`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision: decision, approver_id: u?.id || 1 })
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ("❌ " + out.detail));
+      if (res.ok) await window.loadAdminBranchAuditOverview();
     };
 
     // ==================== கிளை டெஸ்கில் துடிக்கும் சாரளம் & A4 Print ====================
     async function pollBranchPendingAuditSignoff() {
       const u = getUserObj();
       if (!u?.branch_id) return;
-
       try {
         const res = await fetch(`/api/audit/branch/${u.branch_id}/pending-signoff?t=` + Date.now());
         const out = await res.json();
@@ -18689,19 +18755,16 @@
             <p class="text-[11px] font-bold">Audit No: ${a.audit_no} | Date: ${a.audit_date} | Period: ${a.period_from} to ${a.period_to}</p>
             <p class="text-[11px]">Auditor: <b>${a.auditor_name} (${a.auditor_emp_code})</b> | Check-In: ${(a.check_in_time || '').replace('T', ' ').slice(0, 19)}</p>
           </div>
-
           <div class="grid grid-cols-3 gap-2 bg-slate-50 p-2.5 rounded-xl border">
             <div>System Cash: <b>₹${a.total_system_cash}</b></div>
             <div>Daybook Cash: <b>₹${a.total_daybook_cash}</b></div>
             <div>Physical Cash: <b>₹${a.total_manual_cash}</b></div>
             <div class="col-span-3 text-rose-700 font-bold">Cash Difference Reason: ${a.cash_diff_reason || 'None'}</div>
           </div>
-
           <div class="p-2.5 rounded-xl border bg-amber-50/50">
             <b>Overall Observations by Auditor:</b>
             <p class="mt-1">${a.overall_observations || '-'}</p>
           </div>
-
           <div>
             <b>தணிக்கை காலத்தில் கிளையில் பணியாற்றிய பணியாளர்கள் & கருத்துக்கள்:</b>
             <div class="space-y-2 mt-2">
@@ -18715,7 +18778,6 @@
               `).join('')}
             </div>
           </div>
-
           ${!isSigned ? `
             <div class="bg-purple-50 p-3 rounded-2xl border border-purple-300 space-y-2">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -18767,98 +18829,9 @@
       }
     };
 
-    // ==================== Admin கண்காணிப்பு & HQ அனுமதி அளித்தல் ====================
-    function injectAdminBranchAuditMonitor() {
-      const adminTab = document.getElementById('adminPanelTab');
-      if (!adminTab || document.getElementById('adminBranchAuditMonitorBox')) return;
-
-      const box = document.createElement('div');
-      box.id = 'adminBranchAuditMonitorBox';
-      box.className = 'bg-white p-5 rounded-3xl shadow-sm border-2 border-amber-400 space-y-3 text-xs mt-5';
-      box.innerHTML = `
-        <div class="flex flex-wrap justify-between items-center gap-2 border-b border-amber-100 pb-2">
-          <div>
-            <h3 class="text-base font-extrabold text-brand-violet">🛡️ கிளை அகத்தணிக்கை கண்காணிப்பு & HQ அனுமதி மையம் (Admin Audit Monitor)</h3>
-            <p class="text-[11px] text-slate-500">ஆடிட்டர்களின் HQ அனுமதிக் கோரிக்கைகளை ஒப்புதல் அளித்தல் & கண்டுபிடிக்கப்பட்ட குறைகளைக் கண்காணித்தல்</p>
-          </div>
-          <button type="button" onclick="window.loadAdminBranchAuditOverview()" class="px-3.5 py-1.5 bg-amber-100 text-amber-950 rounded-xl font-black cursor-pointer">🔄 தணிக்கை நிலை புதுப்பி</button>
-        </div>
-        <div id="adminPendingAuditReqs" class="space-y-2"></div>
-        <div class="overflow-x-auto border rounded-2xl max-h-64 overflow-y-auto">
-          <table class="w-full text-left text-xs">
-            <thead class="bg-purple-100 text-brand-violet sticky top-0">
-              <tr><th class="p-2">Audit No</th><th class="p-2">கிளை & காலம்</th><th class="p-2">ஆடிட்டர்</th><th class="p-2">நிலை</th><th class="p-2">பண வித்தியாசம் / குறைகள்</th></tr>
-            </thead>
-            <tbody id="adminAllAuditsTbody" class="divide-y"></tbody>
-          </table>
-        </div>
-      `;
-      adminTab.appendChild(box);
-      window.loadAdminBranchAuditOverview();
-    }
-
-    window.loadAdminBranchAuditOverview = async function() {
-      try {
-        const res = await fetch('/api/audit/admin/overview?t=' + Date.now());
-        const out = await res.json();
-        const reqBox = document.getElementById('adminPendingAuditReqs');
-        if (reqBox) {
-          const pends = out.pending_hq_approvals || [];
-          reqBox.innerHTML = pends.length === 0
-            ? `<div class="text-[11px] text-slate-500 font-bold">நிலுவையில் உள்ள HQ தணிக்கை அனுமதிக் கோரிக்கைகள் இல்லை.</div>`
-            : pends.map(p => `
-                <div class="p-3 rounded-2xl bg-amber-50 border-2 border-amber-400 flex flex-wrap justify-between items-center gap-2">
-                  <div><b>🔐 ${p.audit_no}</b> — <b>${p.branch_name}</b> | Auditor: <b>${p.auditor_name}</b> | Period: ${p.period_from} to ${p.period_to}</div>
-                  <div class="flex gap-2">
-                    <button type="button" onclick="window.decideHqAuditPerm(${p.id}, 'APPROVE')" style="background-color:#059669;color:#fff;" class="px-3.5 py-1.5 rounded-xl font-black cursor-pointer">✅ அனுமதி அளி (Approve)</button>
-                    <button type="button" onclick="window.decideHqAuditPerm(${p.id}, 'REJECT')" style="background-color:#e11d48;color:#fff;" class="px-3 py-1.5 rounded-xl font-bold cursor-pointer">✕ நிராகரி</button>
-                  </div>
-                </div>
-              `).join('');
-        }
-
-        const tbody = document.getElementById('adminAllAuditsTbody');
-        if (tbody) {
-          const all = out.all_audits || [];
-          const flags = out.open_flags || [];
-          tbody.innerHTML = all.length === 0
-            ? `<tr><td colspan="5" class="p-3 text-center text-slate-400">தணிக்கை பதிவுகள் இல்லை</td></tr>`
-            : all.map(a => {
-                const aFlags = flags.filter(f => f.audit_id === a.id);
-                return `
-                  <tr>
-                    <td class="p-2 font-mono font-black text-brand-violet">${a.audit_no}</td>
-                    <td class="p-2"><b>${a.branch_name}</b><br><span class="text-[10px]">${a.period_from} to ${a.period_to}</span></td>
-                    <td class="p-2">${a.auditor_name}</td>
-                    <td class="p-2"><span class="px-2 py-0.5 rounded font-bold text-[10px] bg-purple-100 text-brand-violet">${a.hq_permission_status}</span></td>
-                    <td class="p-2 text-[11px] ${aFlags.length > 0 ? 'text-rose-700 font-bold' : 'text-emerald-700'}">
-                      ${aFlags.length > 0 ? aFlags.map(f => `🚩 [${f.flag_category}] ${f.ref_code}: ${f.remarks}`).join('<br>') : '✅ குறைகள் இல்லை'}
-                    </td>
-                  </tr>
-                `;
-              }).join('');
-        }
-      } catch (e) {}
-    };
-
-    window.decideHqAuditPerm = async function(auditId, decision) {
-      const u = getUserObj();
-      const res = await fetch(`/api/audit/branch/${auditId}/hq-decision`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision: decision, approver_id: u?.id || 1 })
-      });
-      const out = await res.json();
-      alert(res.ok ? out.message : ("❌ " + out.detail));
-      if (res.ok) await window.loadAdminBranchAuditOverview();
-    };
-
-    setInterval(() => {
-      injectBranchAuditSubTabs();
-      injectAdminBranchAuditMonitor();
-    }, 1000);
+    setInterval(syncInternalAuditTabsAndPerms, 900);
     setInterval(pollBranchPendingAuditSignoff, 15000);
-    setTimeout(pollBranchPendingAuditSignoff, 1000);
+    setTimeout(syncInternalAuditTabsAndPerms, 300);
   })();
 </script>
 </body>

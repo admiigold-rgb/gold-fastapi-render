@@ -725,7 +725,7 @@ def staff_unified_login(data: LoginRequest):
                 ),
                 "can_audit_doc_hub": bool(user.get("can_audit_doc_hub", False) or user.get("can_audit_documents", False)),
                 "can_audit_branch_form": bool(user.get("can_audit_branch_form", False) or user.get("can_audit_documents", False)),
-                "can_audit_hq_monitor": bool(user.get("can_audit_hq_monitor", False) or user.get("can_audit_documents", False))
+                "can_audit_hq_monitor": bool(user.get("can_audit_hq_monitor", False) or user.get("can_audit_documents", False)),
                 "can_ams_hq_approve": bool(user.get("can_ams_hq_approve", False)),
                 "can_ams_branch_view_req": bool(user.get("can_ams_branch_view_req", False)),
                 "can_ams_create_asset": bool(user.get("can_ams_create_asset", False)),

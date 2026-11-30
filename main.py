@@ -297,6 +297,10 @@ class StaffPayload(BaseModel):
     can_audit_doc_hub: bool = False
     can_audit_branch_form: bool = False
     can_audit_hq_monitor: bool = False
+    can_ams_hq_approve: bool = False
+    can_ams_branch_view_req: bool = False
+    can_ams_create_asset: bool = False
+    can_ams_print: bool = False
 
 class CompanyBankPayload(BaseModel):
     bank_name: str
@@ -722,6 +726,10 @@ def staff_unified_login(data: LoginRequest):
                 "can_audit_doc_hub": bool(user.get("can_audit_doc_hub", False) or user.get("can_audit_documents", False)),
                 "can_audit_branch_form": bool(user.get("can_audit_branch_form", False) or user.get("can_audit_documents", False)),
                 "can_audit_hq_monitor": bool(user.get("can_audit_hq_monitor", False) or user.get("can_audit_documents", False))
+                "can_ams_hq_approve": bool(user.get("can_ams_hq_approve", False)),
+                "can_ams_branch_view_req": bool(user.get("can_ams_branch_view_req", False)),
+                "can_ams_create_asset": bool(user.get("can_ams_create_asset", False)),
+                "can_ams_print": bool(user.get("can_ams_print", False))
             }
         }
         return {"status": "success", "message": "உள்நுழைவு முடிந்தது!", "user": user_profile}
@@ -3292,6 +3300,10 @@ def update_staff(staff_id: int, data: dict):
             "can_audit_doc_hub": bool(data.get("can_audit_doc_hub", False)),
             "can_audit_branch_form": bool(data.get("can_audit_branch_form", False)),
             "can_audit_hq_monitor": bool(data.get("can_audit_hq_monitor", False)),
+            "can_ams_hq_approve": bool(data.get("can_ams_hq_approve", False)),
+            "can_ams_branch_view_req": bool(data.get("can_ams_branch_view_req", False)),
+            "can_ams_create_asset": bool(data.get("can_ams_create_asset", False)),
+            "can_ams_print": bool(data.get("can_ams_print", False)),
             
         }
         if data.get("password"):
@@ -7517,25 +7529,27 @@ def get_admin_branch_audit_overview():
         raise HTTPException(status_code=500, detail=str(e))
 
 # ==============================================================================
-# 🏢 ENTERPRISE FIXED ASSET MANAGEMENT & AUDIT SECTION 6 AUTO-SYNC
+# 🏢 ENTERPRISE AMS - ASSET MANAGEMENT SYSTEM V2 (PHOTO, BILL, BRAND/MODEL/SERIAL & 5-TYPE APPROVAL)
 # ==============================================================================
 
-# 1. புதிய சொத்து பதிவு & தானியங்கி Asset Tag ID உருவாக்கம் (எ.கா: MG-NGL-APP-001)
+# 1. புதிய சொத்து பதிவு (தனித்தனி Brand, Model, Serial No + Asset Photo & Bill Image)
 @app.post("/api/assets/create")
-def create_fixed_asset(data: dict):
+def create_fixed_asset_v2(data: dict):
     try:
         branch_id = int(data.get("branch_id") or 0)
         cat_code = str(data.get("category_code") or "ITE").strip().upper()
         asset_name = str(data.get("asset_name") or "").strip()
-        brand_model = str(data.get("brand_model") or "").strip() or None
+        brand = str(data.get("brand") or "").strip() or None
+        model = str(data.get("model") or "").strip() or None
         serial_no = str(data.get("serial_no") or "").strip() or None
         p_date = (data.get("purchase_date") or "").strip()[:10] or None
         p_cost = float(data.get("purchase_cost") or 0)
         ren_date = (data.get("warranty_or_renewal_date") or "").strip()[:10] or None
         cond = str(data.get("asset_condition") or "WORKING").strip().upper()
+        photo_url = str(data.get("photo_url") or "").strip() or None
+        bill_url = str(data.get("bill_url") or "").strip() or None
         remarks = str(data.get("remarks") or "").strip() or None
         staff_id = int(data.get("staff_id") or 1)
-        is_hq = bool(data.get("is_hq_admin", False))
 
         if not branch_id or not asset_name:
             raise HTTPException(status_code=400, detail="கிளை மற்றும் சொத்தின் பெயர் அவசியம்.")
@@ -7553,26 +7567,31 @@ def create_fixed_asset(data: dict):
         )
         seq = len(existing) + 1
         asset_tag = f"MG-{br_code}-{cat_code}-{seq:03d}"
+        combined_bm = " | ".join([x for x in [brand, model, serial_no] if x]) or None
 
         ins = supabase.table("mg_fixed_assets").insert({
             "asset_tag": asset_tag,
             "branch_id": branch_id,
             "category_code": cat_code,
             "asset_name": asset_name,
-            "brand_model": brand_model,
+            "brand": brand,
+            "model": model,
+            "brand_model": combined_bm,
             "serial_no": serial_no,
             "purchase_date": p_date,
             "purchase_cost": p_cost,
             "warranty_or_renewal_date": ren_date,
             "asset_condition": cond,
-            "approval_status": "APPROVED" if is_hq else "PENDING_HQ",
+            "approval_status": "APPROVED",
+            "photo_url": photo_url,
+            "bill_url": bill_url,
             "remarks": remarks,
             "created_by": staff_id
         }).execute()
 
         return {
             "status": "success",
-            "message": f"✅ சொத்து பதிவு செய்யப்பட்டது! Asset Tag ID: {asset_tag}",
+            "message": f"✅ சொத்து வெற்றிகரமாகப் பதிவு செய்யப்பட்டது! Asset Tag ID: {asset_tag}",
             "asset": ins.data[0] if ins.data else {}
         }
     except HTTPException:
@@ -7581,9 +7600,9 @@ def create_fixed_asset(data: dict):
         raise HTTPException(status_code=500, detail=f"சொத்து பதிவுப் பிழை: {str(e)}")
 
 
-# 2. கிளை வாரியான / நிறுவனத்தின் அனைத்து சொத்துக்கள் பட்டியல் & KPI சுருக்கம்
+# 2. சொத்துக்கள் பட்டியல், 30-நாள் Renewal எச்சரிக்கைகள் & நிலுவைக் கோரிக்கைகள்
 @app.get("/api/assets/list")
-def list_fixed_assets(branch_id: int = 0):
+def list_fixed_assets_v2(branch_id: int = 0):
     try:
         q = supabase.table("mg_fixed_assets").select("*").order("id", desc=True)
         if branch_id:
@@ -7593,17 +7612,27 @@ def list_fixed_assets(branch_id: int = 0):
         branches = supabase.table("mg_branches").select("id, branch_name, branch_code").execute().data or []
         br_map = {b["id"]: b["branch_name"] for b in branches}
 
+        today_dt = datetime.now(IST).date()
+        due_30_dt = today_dt + timedelta(days=30)
+        renewal_alerts = 0
+
         for a in assets:
             a["branch_name"] = br_map.get(a.get("branch_id"), f"Branch #{a.get('branch_id')}")
+            r_str = str(a.get("warranty_or_renewal_date") or "")[:10]
+            if r_str:
+                try:
+                    rd = datetime.strptime(r_str, "%Y-%m-%d").date()
+                    if rd <= due_30_dt:
+                        renewal_alerts += 1
+                        a["renewal_due_soon"] = True
+                except Exception:
+                    pass
 
-        movs = (
-            supabase.table("mg_asset_movements")
-            .select("*")
-            .eq("status", "PENDING_APPROVAL")
-            .order("id", desc=True)
-            .execute()
-            .data or []
-        )
+        mov_q = supabase.table("mg_asset_movements").select("*").eq("status", "PENDING_APPROVAL").order("id", desc=True)
+        if branch_id:
+            mov_q = mov_q.eq("from_branch_id", branch_id)
+        movs = mov_q.execute().data or []
+
         for m in movs:
             m["from_branch_name"] = br_map.get(m.get("from_branch_id"), "-")
             m["to_branch_name"] = br_map.get(m.get("to_branch_id"), "-")
@@ -7613,7 +7642,8 @@ def list_fixed_assets(branch_id: int = 0):
             "summary": {
                 "total_count": len(assets),
                 "working_count": sum(1 for x in assets if x.get("asset_condition") == "WORKING"),
-                "repair_count": sum(1 for x in assets if x.get("asset_condition") == "UNDER_REPAIR"),
+                "issue_count": sum(1 for x in assets if x.get("asset_condition") in ["UNDER_REPAIR", "NON_WORKING", "DAMAGED"]),
+                "renewal_alerts": renewal_alerts,
                 "total_value": round(sum(float(x.get("purchase_cost") or 0) for x in assets), 2)
             },
             "assets": assets,
@@ -7623,12 +7653,12 @@ def list_fixed_assets(branch_id: int = 0):
         raise HTTPException(status_code=500, detail=f"சொத்துக்கள் பட்டியல் பிழை: {str(e)}")
 
 
-# 3. கிளை மாற்றம் (Transfer) அல்லது கழிவு (Scrap) கோரிக்கை & HQ ஒப்புதல்
+# 3. 5 வகை கோரிக்கைகள் (REPAIR | NON_WORKING | DAMAGED | TRANSFER | SCRAP) & HQ ஒப்புதல்
 @app.post("/api/assets/movement/request")
-def request_asset_movement(data: dict):
+def request_asset_movement_v2(data: dict):
     try:
         asset_id = int(data.get("asset_id") or 0)
-        m_type = str(data.get("movement_type") or "TRANSFER").upper()
+        m_type = str(data.get("movement_type") or "REPAIR").strip().upper()
         to_br = int(data.get("to_branch_id") or 0)
         reason = str(data.get("reason") or "").strip()
         staff_id = int(data.get("staff_id") or 1)
@@ -7640,6 +7670,8 @@ def request_asset_movement(data: dict):
 
         if m_type == "TRANSFER" and not to_br:
             raise HTTPException(status_code=400, detail="மாற்ற வேண்டிய கிளையைத் தேர்வு செய்யவும்.")
+        if not reason:
+            raise HTTPException(status_code=400, detail="கோரிக்கைக்கான காரணத்தைக் கட்டாயம் உள்ளிடவும்.")
 
         supabase.table("mg_asset_movements").insert({
             "asset_id": asset_id,
@@ -7652,7 +7684,7 @@ def request_asset_movement(data: dict):
             "requested_by": staff_id
         }).execute()
 
-        return {"status": "success", "message": f"✅ {asset['asset_tag']} ({m_type}) கோரிக்கை தலைமையக ஒப்புதலுக்கு அனுப்பப்பட்டது!"}
+        return {"status": "success", "message": f"✅ {asset['asset_tag']} ({m_type}) கோரிக்கை HQ ஒப்புதலுக்கு அனுப்பப்பட்டது!"}
     except HTTPException:
         raise
     except Exception as e:
@@ -7660,7 +7692,7 @@ def request_asset_movement(data: dict):
 
 
 @app.post("/api/assets/movement/{mov_id}/decide")
-def decide_asset_movement(mov_id: int, data: dict):
+def decide_asset_movement_v2(mov_id: int, data: dict):
     try:
         decision = str(data.get("decision") or "APPROVE").upper()
         approver_id = int(data.get("approver_id") or 1)
@@ -7671,17 +7703,22 @@ def decide_asset_movement(mov_id: int, data: dict):
         mov = m_res[0]
 
         if decision == "APPROVE":
-            if mov["movement_type"] == "TRANSFER" and mov.get("to_branch_id"):
+            mt = mov["movement_type"]
+            if mt == "TRANSFER" and mov.get("to_branch_id"):
                 supabase.table("mg_fixed_assets").update({"branch_id": mov["to_branch_id"]}).eq("id", mov["asset_id"]).execute()
-            elif mov["movement_type"] == "SCRAP":
+            elif mt == "SCRAP":
                 supabase.table("mg_fixed_assets").update({"asset_condition": "SCRAPPED"}).eq("id", mov["asset_id"]).execute()
-            elif mov["movement_type"] == "REPAIR":
+            elif mt == "REPAIR":
                 supabase.table("mg_fixed_assets").update({"asset_condition": "UNDER_REPAIR"}).eq("id", mov["asset_id"]).execute()
+            elif mt == "NON_WORKING":
+                supabase.table("mg_fixed_assets").update({"asset_condition": "NON_WORKING"}).eq("id", mov["asset_id"]).execute()
+            elif mt == "DAMAGED":
+                supabase.table("mg_fixed_assets").update({"asset_condition": "DAMAGED"}).eq("id", mov["asset_id"]).execute()
 
             supabase.table("mg_asset_movements").update({
                 "status": "APPROVED", "approved_by": approver_id, "approved_at": datetime.now(IST).isoformat()
             }).eq("id", mov_id).execute()
-            return {"status": "success", "message": "✅ சொத்து மாற்றம் / நிலை ஒப்புதல் அளிக்கப்பட்டது!"}
+            return {"status": "success", "message": f"✅ {mov['asset_tag']} ({mt}) கோரிக்கைக்கு HQ அனுமதி அளிக்கப்பட்டது!"}
         else:
             supabase.table("mg_asset_movements").update({
                 "status": "REJECTED", "approved_by": approver_id, "approved_at": datetime.now(IST).isoformat()

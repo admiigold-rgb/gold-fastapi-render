@@ -293,6 +293,10 @@ class StaffPayload(BaseModel):
     can_crm_upload: bool = False
     can_crm_telecaller: bool = False
     can_crm_branch: bool = False
+    can_view_internal_audit_tab: bool = False
+    can_audit_doc_hub: bool = False
+    can_audit_branch_form: bool = False
+    can_audit_hq_monitor: bool = False
 
 class CompanyBankPayload(BaseModel):
     bank_name: str
@@ -707,7 +711,17 @@ def staff_unified_login(data: LoginRequest):
                 "can_bullion_stock": bool(user.get("can_bullion_stock", False) or user.get("can_manage_bullion", False)),
                 "can_crm_upload": bool(user.get("can_crm_upload", False)),
                 "can_crm_telecaller": bool(user.get("can_crm_telecaller", False)),
-                "can_crm_branch": bool(user.get("can_crm_branch", False))
+                "can_crm_branch": bool(user.get("can_crm_branch", False)),
+                "can_view_internal_audit_tab": bool(
+                    user.get("can_view_internal_audit_tab", False)
+                    or user.get("can_audit_documents", False)
+                    or user.get("can_audit_doc_hub", False)
+                    or user.get("can_audit_branch_form", False)
+                    or user.get("can_audit_hq_monitor", False)
+                ),
+                "can_audit_doc_hub": bool(user.get("can_audit_doc_hub", False) or user.get("can_audit_documents", False)),
+                "can_audit_branch_form": bool(user.get("can_audit_branch_form", False) or user.get("can_audit_documents", False)),
+                "can_audit_hq_monitor": bool(user.get("can_audit_hq_monitor", False) or user.get("can_audit_documents", False))
             }
         }
         return {"status": "success", "message": "உள்நுழைவு முடிந்தது!", "user": user_profile}
@@ -3274,6 +3288,11 @@ def update_staff(staff_id: int, data: dict):
             "can_crm_upload": bool(data.get("can_crm_upload", False)),
             "can_crm_telecaller": bool(data.get("can_crm_telecaller", False)),
             "can_crm_branch": bool(data.get("can_crm_branch", False)),
+            "can_view_internal_audit_tab": bool(data.get("can_view_internal_audit_tab", False)),
+            "can_audit_doc_hub": bool(data.get("can_audit_doc_hub", False)),
+            "can_audit_branch_form": bool(data.get("can_audit_branch_form", False)),
+            "can_audit_hq_monitor": bool(data.get("can_audit_hq_monitor", False)),
+            
         }
         if data.get("password"):
             update_dict["password"] = data.get("password")
@@ -7074,7 +7093,6 @@ def get_crm_admin_overview():
 # ==============================================================================
 # 📋 ENTERPRISE BRANCH AUDIT MODULE (HQ GATE + 9-SECTION AUDIT + BRANCH SIGN-OFF)
 # ==============================================================================
-
 # 1. கிளைக்கான அடுத்த தணிக்கை தொடக்கத் தேதி (Previous To Date + 1) & அனுமதி கோருதல்
 @app.get("/api/audit/branch/{branch_id}/init-info")
 def get_branch_audit_init_info(branch_id: int, auditor_id: int = 0):
@@ -7101,18 +7119,17 @@ def get_branch_audit_init_info(branch_id: int, auditor_id: int = 0):
             except Exception:
                 suggested_from = None
 
-        # தற்போது இந்த ஆடிட்டருக்கு இந்தக் கிளையில் நிலுவையில்/அனுமதியில் உள்ள தணிக்கை உள்ளதா?
-        active_q = (
+        # தற்போது இந்தக் கிளையில் நிலுவையில் அல்லது அனுமதியில் உள்ள தணிக்கை உள்ளதா?
+        active_res = (
             supabase.table("mg_branch_audits")
             .select("*")
             .eq("branch_id", branch_id)
             .in_("hq_permission_status", ["PENDING_HQ_APPROVAL", "APPROVED_IN_PROGRESS"])
             .order("id", desc=True)
             .limit(1)
+            .execute()
+            .data or []
         )
-        if auditor_id:
-            active_q = active_q.eq("auditor_id", auditor_id)
-        active_res = active_q.execute().data or []
 
         # கடைசி Day Close Denomination தானாக எடுத்தல்
         last_dc = (

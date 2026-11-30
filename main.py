@@ -7131,28 +7131,33 @@ def get_branch_audit_init_info(branch_id: int, auditor_id: int = 0):
             .data or []
         )
 
-        # கடைசி Day Close Denomination தானாக எடுத்தல்
-        last_dc = (
-            supabase.table("mg_daily_closings")
-            .select("*")
-            .eq("branch_id", branch_id)
-            .order("closing_date", desc=True)
-            .limit(1)
-            .execute()
-            .data or []
-        )
+        # கடைசி Day Close Denomination தானாக எடுத்தல் (mg_branch_cash_days)
         sys_denom = {}
         last_dc_date = None
-        if last_dc:
-            dc = last_dc[0]
-            last_dc_date = dc.get("closing_date")
-            raw_d = dc.get("denomination_details") or dc.get("denominations") or {}
-            if isinstance(raw_d, str):
-                try:
-                    raw_d = json.loads(raw_d)
-                except Exception:
-                    raw_d = {}
-            sys_denom = raw_d if isinstance(raw_d, dict) else {}
+        try:
+            last_dc = (
+                supabase.table("mg_branch_cash_days")
+                .select("business_date, closing_denominations, closing_balance, status")
+                .eq("branch_id", branch_id)
+                .eq("status", "CLOSED")
+                .order("business_date", desc=True)
+                .limit(1)
+                .execute()
+                .data or []
+            )
+            if last_dc:
+                dc = last_dc[0]
+                last_dc_date = dc.get("business_date")
+                raw_d = dc.get("closing_denominations") or {}
+                if isinstance(raw_d, str):
+                    try:
+                        raw_d = json.loads(raw_d)
+                    except Exception:
+                        raw_d = {}
+                if isinstance(raw_d, dict):
+                    sys_denom = raw_d
+        except Exception as dc_err:
+            print("Day close denom fetch note:", dc_err)
 
         return {
             "status": "success",
@@ -7164,7 +7169,6 @@ def get_branch_audit_init_info(branch_id: int, auditor_id: int = 0):
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"தணிக்கை ஆரம்பத் தகவல் பிழை: {str(e)}")
-
 
 # 2. தலைமையக தணிக்கை அனுமதி கோருதல் (Request HQ Audit Permission)
 @app.post("/api/audit/branch/request-permission")

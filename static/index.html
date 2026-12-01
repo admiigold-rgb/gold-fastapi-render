@@ -20193,65 +20193,148 @@
     setTimeout(ensureRmsTopTabAndPage, 350);
   })();
 </script>
-<!-- 📜 CLEAN ALIGNED LOAN TOGGLE: TOTAL LOANS | ACTIVE LOANS | CLOSED LOANS -->
+<!-- 🎯 COMPLETE V3: CLEAN LOANS TOGGLE + COUNTER ORNAMENTS + RMS ITEM-WISE PURITY WEIGHT & APPRAISER EDIT -->
 <script>
-  (function initCleanAlignedLoansSwitch() {
-    if (window._cleanAlignedLoansReady) return;
-    window._cleanAlignedLoansReady = true;
+  (function initCompleteLoansAndRmsV3() {
+    if (window._completeLoansRmsV3Ready) return;
+    window._completeLoansRmsV3Ready = true;
 
     let detectedCustId = null;
-    let closedLoansData = [];
-    let currentViewMode = 'ACTIVE'; // 'ACTIVE' or 'CLOSED'
+    let activeLoansFullList = [];
+    let closedLoansFullList = [];
+    let currentLoanTabMode = 'ACTIVE'; // 'ACTIVE' or 'CLOSED'
 
-    const rawFetch = window.fetch;
-    window.fetch = function(resource, config) {
+    // 1. Fetch & XHR மூலம் வாடிக்கையாளர் ID மற்றும் Active Loans விவரங்களைப் பிடித்தல்
+    const nativeFetch = window.fetch;
+    window.fetch = async function(resource, config) {
+      const urlStr = typeof resource === 'string' ? resource : (resource && resource.url ? resource.url : '');
+      const resp = await nativeFetch.apply(this, arguments);
       try {
-        const u = typeof resource === 'string' ? resource : (resource && resource.url ? resource.url : '');
-        const m = u.match(/\/api\/customer\/(\d+)\//);
-        if (m && m[1]) setCustomerForLoans(parseInt(m[1], 10));
-        if (u.includes('/api/customer/visit') && config && config.body) {
+        const m = urlStr.match(/\/api\/customer\/(\d+)\//);
+        if (m && m[1]) {
+          const cid = parseInt(m[1], 10);
+          if (cid > 0) {
+            if (cid !== detectedCustId) {
+              detectedCustId = cid;
+              currentLoanTabMode = 'ACTIVE';
+              loadClosedLoansForCust(cid);
+            }
+            if (urlStr.includes('/active-loans')) {
+              const clone = resp.clone();
+              clone.json().then(d => {
+                if (d && Array.isArray(d.data)) {
+                  activeLoansFullList = d.data;
+                  enhanceCounterActiveLoanCards();
+                  syncLoansHeaderBar();
+                }
+              }).catch(() => {});
+            }
+          }
+        }
+        if (urlStr.includes('/api/customer/visit') && config && config.body) {
           const b = JSON.parse(config.body);
-          if (b && b.customer_id) setCustomerForLoans(parseInt(b.customer_id, 10));
+          if (b && b.customer_id) {
+            const cid = parseInt(b.customer_id, 10);
+            if (cid > 0 && cid !== detectedCustId) {
+              detectedCustId = cid;
+              currentLoanTabMode = 'ACTIVE';
+              loadClosedLoansForCust(cid);
+            }
+          }
         }
       } catch (e) {}
-      return rawFetch.apply(this, arguments);
+      return resp;
     };
 
-    const rawOpen = XMLHttpRequest.prototype.open;
+    const nativeXhrOpen = XMLHttpRequest.prototype.open;
     XMLHttpRequest.prototype.open = function(method, url) {
       try {
         const m = String(url || '').match(/\/api\/customer\/(\d+)\//);
-        if (m && m[1]) setCustomerForLoans(parseInt(m[1], 10));
+        if (m && m[1]) {
+          const cid = parseInt(m[1], 10);
+          if (cid > 0 && cid !== detectedCustId) {
+            detectedCustId = cid;
+            currentLoanTabMode = 'ACTIVE';
+            loadClosedLoansForCust(cid);
+          }
+        }
       } catch (e) {}
-      return rawOpen.apply(this, arguments);
+      return nativeXhrOpen.apply(this, arguments);
     };
 
-    function setCustomerForLoans(cid) {
-      if (!cid || cid <= 0 || cid === detectedCustId) return;
-      detectedCustId = cid;
-      closedLoansData = [];
-      currentViewMode = 'ACTIVE';
-      rawFetch(`/api/customer/${cid}/closed-loans?t=` + Date.now())
-        .then(r => r.ok ? r.json() : null)
-        .then(out => {
-          if (out && Array.isArray(out.data)) closedLoansData = out.data;
-          syncLoansHeaderAndView();
-        })
-        .catch(() => {});
-      syncLoansHeaderAndView();
+    async function loadClosedLoansForCust(cid) {
+      closedLoansFullList = [];
+      try {
+        const res = await nativeFetch(`/api/customer/${cid}/closed-loans?t=` + Date.now());
+        if (res.ok) {
+          const out = await res.json();
+          closedLoansFullList = out.data || [];
+        }
+      } catch (e) {}
+      syncLoansHeaderBar();
     }
 
+    // 2. கவுண்டர் Active Loan அட்டைகளில் 'Ornaments: -' இடத்தில் நகை விவரம் & தரம் வாரியான எடையைக் காட்டுதல்
+    function enhanceCounterActiveLoanCards() {
+      if (!activeLoansFullList.length) return;
+      const loanMap = {};
+      activeLoansFullList.forEach(ln => {
+        if (ln.loan_no) loanMap[String(ln.loan_no).trim()] = ln;
+      });
+
+      const allBoldOrMono = document.querySelectorAll('b, strong, span, div');
+      for (const el of allBoldOrMono) {
+        if (el.children.length > 0) continue;
+        const txt = (el.textContent || '').trim();
+        const ln = loanMap[txt];
+        if (!ln) continue;
+
+        const card = el.closest('.rounded-2xl, .border, .bg-white');
+        if (!card) continue;
+
+        const items = Array.isArray(ln.mg_gold_loan_items) ? ln.mg_gold_loan_items : [];
+        let ornSummary = '-';
+        if (items.length > 0) {
+          ornSummary = items.map(it => {
+            const p = it.audited_purity || it.purity || '22CT';
+            const w = Number(it.audited_net_weight || it.net_weight || 0).toFixed(3);
+            const c = it.item_count || 1;
+            return `${it.item_type || 'Gold'} (${c}) - ${w}g [${p}]`;
+          }).join(', ');
+        } else if (ln.total_net_weight) {
+          ornSummary = `Net Wt: ${Number(ln.total_net_weight).toFixed(3)}g`;
+        }
+
+        // அட்டைக்குள் 'Ornaments:' என்ற வார்த்தை உள்ள இடத்தைக் கண்டறிந்து புதுப்பித்தல்
+        const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT, null, false);
+        let node;
+        while ((node = walk.nextNode())) {
+          const val = node.nodeValue || '';
+          if (val.trim() === '-' && node.parentElement) {
+            const prevText = (node.parentElement.previousElementSibling?.textContent || '');
+            if (prevText.includes('Ornaments')) {
+              node.nodeValue = ornSummary;
+              break;
+            }
+          }
+          if (val.includes('Ornaments:') && val.trim().endsWith('-')) {
+            node.nodeValue = val.replace(/-\s*$/, ornSummary);
+            break;
+          }
+        }
+      }
+    }
+
+    // 3. 'Active Gold Loans' தலைப்புப் பட்டையில் மொத்த கடன்கள் | நடப்பு கடன்கள் | முடித்த கடன்கள்
     window.switchVisitLoanTabMode = function(mode) {
-      currentViewMode = mode;
-      syncLoansHeaderAndView();
+      currentLoanTabMode = mode;
+      syncLoansHeaderBar();
     };
 
     function findActiveGoldLoansSection() {
       const allEls = document.querySelectorAll('h2, h3, h4, div, span');
       for (const el of allEls) {
-        if (el.offsetParent === null) continue;
-        // SELECT ACTION கிரிட் அட்டைகளைத் தவிர்த்து, கீழே உள்ள பிரதான Active Gold Loans தலைப்பை மட்டும் எடுத்தல்
-        if (el.closest('button')) continue;
+        if (el.offsetParent === null || el.closest('button')) continue;
         const txt = (el.textContent || '').trim();
         if (txt === 'Active Gold Loans' || txt === '📋 Active Gold Loans' || txt.startsWith('Active Gold Loans')) {
           const card = el.closest('.bg-white, .rounded-3xl, .rounded-2xl');
@@ -20263,26 +20346,20 @@
       return null;
     }
 
-    function countActiveLoansInCard(cardEl) {
-      if (!cardEl) return 0;
-      const btns = cardEl.querySelectorAll('button');
-      let cnt = 0;
-      btns.forEach(b => {
-        if ((b.textContent || '').includes('+ Interest')) cnt++;
-      });
-      return cnt;
-    }
-
-    function syncLoansHeaderAndView() {
+    function syncLoansHeaderBar() {
       const found = findActiveGoldLoansSection();
       if (!found) return;
 
       const { headerEl, cardEl } = found;
-      const activeCnt = countActiveLoansInCard(cardEl);
-      const closedCnt = closedLoansData.length;
+      let activeCnt = activeLoansFullList.length;
+      if (!activeCnt) {
+        cardEl.querySelectorAll('button').forEach(b => {
+          if ((b.textContent || '').includes('+ Interest')) activeCnt++;
+        });
+      }
+      const closedCnt = closedLoansFullList.length;
       const totalCnt = activeCnt + closedCnt;
 
-      // 1. தலைப்புப் பட்டையில் நேர்த்தியான Toggle பொத்தான்கள் அமைத்தல்
       let bar = document.getElementById('cleanLoansSwitchBar');
       if (!bar) {
         const headerRow = headerEl.parentElement;
@@ -20302,11 +20379,11 @@
         headerEl.insertAdjacentElement('afterend', bar);
       }
 
-      const activeBtnStyle = currentViewMode === 'ACTIVE'
+      const activeBtnStyle = currentLoanTabMode === 'ACTIVE'
         ? 'background-color:#723a91; color:#ffffff; border:1.5px solid #723a91;'
         : 'background-color:#f8fafc; color:#334155; border:1.5px solid #cbd5e1;';
 
-      const closedBtnStyle = currentViewMode === 'CLOSED'
+      const closedBtnStyle = currentLoanTabMode === 'CLOSED'
         ? 'background-color:#723a91; color:#fef08a; border:1.5px solid #d4af37;'
         : 'background-color:#f8fafc; color:#334155; border:1.5px solid #cbd5e1;';
 
@@ -20314,15 +20391,14 @@
         <span style="background-color:#f3e8ff; color:#581c87; border:1px solid #d8b4fe;" class="px-3 py-1 rounded-xl text-xs font-black">
           📊 மொத்த கடன்கள் (Total Loans): ${totalCnt}
         </span>
-        <button type="button" onclick="window.switchVisitLoanTabMode('ACTIVE')" style="${activeBtnStyle}" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer transition">
+        <button type="button" onclick="window.switchVisitLoanTabMode('ACTIVE')" style="${activeBtnStyle}" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer">
           🟢 நடப்பு கடன்கள் / Active (${activeCnt})
         </button>
-        <button type="button" onclick="window.switchVisitLoanTabMode('CLOSED')" style="${closedBtnStyle}" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer transition">
+        <button type="button" onclick="window.switchVisitLoanTabMode('CLOSED')" style="${closedBtnStyle}" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer">
           📜 முடித்த கடன்கள் / Closed Loans (${closedCnt})
         </button>
       `;
 
-      // 2. நடப்பு கடன்கள் கிரிட் vs Closed Loans அட்டவணையை மாற்றுதல்
       const headerRow = headerEl.parentElement;
       const siblingPanels = Array.from(cardEl.children).filter(ch => ch !== headerRow && ch.id !== 'cleanClosedLoansTableWrap');
 
@@ -20334,14 +20410,14 @@
         cardEl.appendChild(closedWrap);
       }
 
-      if (currentViewMode === 'ACTIVE') {
+      if (currentLoanTabMode === 'ACTIVE') {
         siblingPanels.forEach(el => { el.style.display = ''; });
         closedWrap.style.display = 'none';
       } else {
         siblingPanels.forEach(el => { el.style.display = 'none'; });
         closedWrap.style.display = 'block';
 
-        if (!closedLoansData.length) {
+        if (!closedLoansFullList.length) {
           closedWrap.innerHTML = `
             <div style="background-color:#f8fafc; border:1.5px dashed #cbd5e1;" class="p-6 rounded-2xl text-center text-slate-600 font-bold text-xs">
               இந்த வாடிக்கையாளருக்கு முடித்த கடன்கள் (Closed Loans) எதுவும் இல்லை.
@@ -20364,7 +20440,7 @@
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-purple-100 bg-white">
-                  ${closedLoansData.map(c => `
+                  ${closedLoansFullList.map(c => `
                     <tr class="hover:bg-purple-50/50">
                       <td class="p-3 font-mono font-black text-slate-900">${c.loan_no || '-'}</td>
                       <td class="p-3 font-bold text-slate-800">${c.scheme_name || '-'}</td>
@@ -20386,14 +20462,123 @@
       }
     }
 
+    // 4. RMS அட்டவணையில் நகை விவரம் + தரம் வாரியான எடை & Appraiser உருப்படி வாரியான திருத்தம்
+    const origOpenRmsModal = window.openRmsLoanActionModal;
+    window.openRmsLoanActionModal = function(loanId) {
+      if (typeof origOpenRmsModal === 'function') origOpenRmsModal(loanId);
+      const list = window._rmsLatestLoans || [];
+      const ln = list.find(x => x.loan_id === loanId);
+      if (!ln || !Array.isArray(ln.items) || ln.items.length === 0) return;
+
+      const body = document.getElementById('rmsActionModalBody');
+      if (!body || document.getElementById('rmsItemWiseQualityBox')) return;
+
+      const itemBox = document.createElement('div');
+      itemBox.id = 'rmsItemWiseQualityBox';
+      itemBox.style.cssText = 'background-color:#faf5ff; border:2px solid #9333ea;';
+      itemBox.className = 'p-3 rounded-2xl space-y-2 mt-2';
+      itemBox.innerHTML = `
+        <div style="color:#581c87;" class="font-black text-xs">💎 நகை உருப்படி வாரியான தரம் (Purity) & நிகர எடை (Net Wt) திருத்தம்:</div>
+        <div class="space-y-1.5">
+          ${ln.items.map((it, idx) => `
+            <div class="p-2 bg-white rounded-xl border border-purple-200 grid grid-cols-1 sm:grid-cols-4 gap-1.5 items-center text-[11px]">
+              <div>
+                <b class="text-slate-900">${it.item_type} (${it.item_count})</b>
+                <span class="block text-[10px] text-slate-500">அசல்: ${it.orig_net_weight}g [${it.orig_purity}]</span>
+              </div>
+              <div>
+                <label class="text-[9px] font-bold text-slate-600 block">தரம் (Purity)</label>
+                <input type="text" id="rms_it_pur_${idx}" value="${it.purity}" class="w-full border p-1 rounded font-bold text-slate-900">
+              </div>
+              <div>
+                <label class="text-[9px] font-bold text-slate-600 block">நிகர எடை (g)</label>
+                <input type="number" step="0.001" id="rms_it_wt_${idx}" value="${it.net_weight}" class="w-full border p-1 rounded font-mono text-slate-900">
+              </div>
+              <div>
+                <label class="text-[9px] font-bold text-slate-600 block">குறிப்பு</label>
+                <input type="text" id="rms_it_rem_${idx}" value="${it.item_remarks || ''}" placeholder="குறைபாடு/குறிப்பு" class="w-full border p-1 rounded text-slate-900">
+              </div>
+            </div>
+          `).join('')}
+        </div>
+        <div class="flex flex-wrap gap-2 pt-1">
+          <button type="button" onclick="window.saveRmsItemWiseQuality(${ln.loan_id}, false)" style="background-color:#059669; color:#ffffff;" class="px-3 py-1.5 rounded-xl font-extrabold text-xs cursor-pointer">✅ உருப்படி தரம்/எடை சேமி</button>
+          <button type="button" onclick="window.saveRmsItemWiseQuality(${ln.loan_id}, true)" style="background-color:#dc2626; color:#ffffff;" class="px-3 py-1.5 rounded-xl font-black text-xs cursor-pointer">🚨 தரம் குறைவு (Risk Packet)</button>
+        </div>
+      `;
+      body.prepend(itemBox);
+    };
+
+    window.saveRmsItemWiseQuality = async function(loanId, isLow) {
+      const list = window._rmsLatestLoans || [];
+      const ln = list.find(x => x.loan_id === loanId);
+      if (!ln) return;
+      const u = window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || 'null');
+      const itemsPayload = (ln.items || []).map((it, idx) => ({
+        id: it.id,
+        audited_purity: document.getElementById(`rms_it_pur_${idx}`)?.value.trim() || it.purity,
+        audited_net_weight: parseFloat(document.getElementById(`rms_it_wt_${idx}`)?.value) || it.net_weight,
+        item_remarks: document.getElementById(`rms_it_rem_${idx}`)?.value.trim() || ''
+      }));
+      const rem = document.getElementById('rms_q_rem')?.value.trim() || itemsPayload.map(x => x.item_remarks).filter(Boolean).join('; ') || (isLow ? 'தரம் குறைந்த நகை' : '');
+
+      const res = await nativeFetch(`/api/rms/loan/${loanId}/items-quality-update`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_low_purity: isLow, quality_remarks: rem, staff_id: u?.id || 1, items: itemsPayload })
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ("❌ " + (out.detail || "பிழை")));
+      if (res.ok) {
+        if (typeof window.closeRmsActionModal === 'function') window.closeRmsActionModal();
+        if (typeof window.loadRmsLiveData === 'function') await window.loadRmsLiveData();
+      }
+    };
+
+    // RMS அட்டவணையில் தரம் வாரியான எடைச் சுருக்கத்தை இணைத்தல்
+    const origLoadRms = window.loadRmsLiveData;
+    if (typeof origLoadRms === 'function') {
+      window.loadRmsLiveData = async function() {
+        await origLoadRms.apply(this, arguments);
+        try {
+          const brId = parseInt(document.getElementById('rms_filter_branch')?.value) || 0;
+          const dropVal = parseFloat(document.getElementById('rms_rate_drop_input')?.value) || 0;
+          const r = await nativeFetch(`/api/rms/portfolio?branch_id=${brId}&rate_drop_per_gram=${dropVal}&t=` + Date.now());
+          if (r.ok) {
+            const j = await r.json();
+            window._rmsLatestLoans = j.loans || [];
+            const tbody = document.getElementById('rmsLoansMainTbody');
+            if (tbody && Array.isArray(window._rmsLatestLoans)) {
+              const rows = tbody.querySelectorAll('tr');
+              rows.forEach((tr, idx) => {
+                const lnObj = window._rmsLatestLoans[idx];
+                if (lnObj && lnObj.purity && tr.cells[3]) {
+                  if (!tr.cells[3].querySelector('.rms-purity-breakdown-tag')) {
+                    const tag = document.createElement('div');
+                    tag.className = 'rms-purity-breakdown-tag text-[10px] font-bold text-purple-900 mt-0.5';
+                    tag.innerText = `தரம்: ${lnObj.purity}`;
+                    tr.cells[3].appendChild(tag);
+                  }
+                }
+              });
+            }
+          }
+        } catch (e) {}
+      };
+    }
+
     setInterval(() => {
       const gCust = window.selectedCustomer || window.currentCustomer || window.activeCustomer;
-      if (gCust && gCust.id) setCustomerForLoans(parseInt(gCust.id, 10));
-      syncLoansHeaderAndView();
-    }, 650);
+      if (gCust && gCust.id && parseInt(gCust.id, 10) !== detectedCustId) {
+        detectedCustId = parseInt(gCust.id, 10);
+        currentLoanTabMode = 'ACTIVE';
+        loadClosedLoansForCust(detectedCustId);
+      }
+      enhanceCounterActiveLoanCards();
+      syncLoansHeaderBar();
+    }, 800);
   })();
 </script>
-  <!-- ⚡ ONE-CLICK APPROVED LTV DEVIATION -> DIRECT TO TRANSACTION CART -->
 <script>
   (function initDirectDeviationToCartBridge() {
     if (window._directDevCartBridgeReady) return;

@@ -20952,11 +20952,11 @@
     }, true);
   })();
 </script>
-<!-- 🔒 RMS AUCTION LOCK + GUARANTEED PENAL & NOTICE CHARGE (EVEN AFTER UNDO LAST / RE-OPEN) -->
+<!-- 🔒 RMS AUCTION LOCK + GUARANTEED PENAL & NOTICE CHARGE (CLEAN HQ APPROVED BADGE) -->
 <script>
-  (function initRmsGuaranteedChargesEvenAfterUndoV5() {
-    if (window._rmsGuaranteedChargesV5Ready) return;
-    window._rmsGuaranteedChargesV5Ready = true;
+  (function initRmsGuaranteedChargesCleanBadgeV6() {
+    if (window._rmsGuaranteedChargesV6Ready) return;
+    window._rmsGuaranteedChargesV6Ready = true;
 
     let loanRmsDataMap = {};
 
@@ -20996,7 +20996,7 @@
       return Boolean(info.release_12h_valid);
     }
 
-    // 1. நடப்பு கடன்கள் அட்டையில் பொத்தான்களைப் பூட்டுதல் / திறத்தல்
+    // 1. நடப்பு கடன்கள் அட்டையில் பொத்தான்களைப் பூட்டுதல் / திறத்தல் & சுத்தமான பேட்ஜ் காட்டுதல்
     function syncActiveCardsLockAndBadges() {
       const keys = Object.keys(loanRmsDataMap);
       if (!keys.length) return;
@@ -21047,7 +21047,6 @@
             box.style.cssText = 'background-color:#ecfdf5; border:1.5px solid #10b981; color:#065f46;';
             box.innerHTML = `
               <div>🔓 HQ Release Approved (வேலிடிட்டி: <b>${hoursLeft}</b> / 12 மணி நேரம்)</div>
-              <div>💰 பீனல் வட்டி: <b>₹${penal.toLocaleString('en-IN')}</b> | நோட்டீஸ்/இதர கட்டணம்: <b>₹${otherChg.toLocaleString('en-IN')}</b></div>
             `;
           } else {
             const expText = String(info.release_req_status || '').toUpperCase() === 'EXPIRED'
@@ -21089,7 +21088,7 @@
       return { intInp, rebInp, othInp, aucInp, priInp };
     }
 
-    // 3. Undo Last செய்த பிறகும் அல்லது மீண்டும் திறந்தாலும் அடிப்படை மதிப்புடன் HQ பீனல் & நோட்டீஸ் கட்டணத்தைச் சேர்த்தல்
+    // 3. சாரளத்திற்குள் HQ பீனல் & நோட்டீஸ் கட்டணத்தைச் சேர்த்துப் பூட்டுதல்
     function applyHqChargesInsideModal() {
       const modalText = document.body.innerText || '';
       const m = modalText.match(/கடன் எண்:\s*([A-Z0-9\/_-]+)/i);
@@ -21106,7 +21105,6 @@
       const { intInp, rebInp, othInp, aucInp, priInp } = findModal5Inputs();
       if (!othInp || !aucInp) return;
 
-      // முதல் முறை திறக்கும்போது அசல் அடிப்படை மதிப்பை (எ.கா: 100, 350) சேமித்து வைத்துக்கொள்ளுதல்
       if (othInp.dataset.baseOrigVal === undefined) {
         othInp.dataset.baseOrigVal = String(Number(othInp.value || 0));
       }
@@ -21117,7 +21115,6 @@
       const expectedOth = Number(othInp.dataset.baseOrigVal) + penal;
       const expectedAuc = Number(aucInp.dataset.baseOrigVal) + noticeChg;
 
-      // Undo Last அல்லது Reset காரணமாக மதிப்பு மீண்டும் 100 / 350 ஆகக் குறைந்திருந்தால் உடனே 600 / expectedAuc ஆக மாற்றுதல்
       if (Number(othInp.value || 0) !== expectedOth) {
         othInp.value = expectedOth;
         othInp.readOnly = true;
@@ -21160,13 +21157,12 @@
       }
     }
 
-    // 4. Undo Last / Close / Interest / Add to Cart பொத்தான்களைக் கண்காணித்தல்
+    // 4. பொத்தான்களைக் கண்காணித்தல்
     document.addEventListener('click', function(ev) {
       const btn = ev.target.closest('button');
       if (!btn) return;
       const bText = (btn.textContent || '').trim();
 
-      // Undo Last அல்லது + Interest / + Part Principal / + Close Loan அழுத்தப்படும்போது மீண்டும் உடனடியாகப் புதுப்பித்தல்
       if (bText.includes('Undo') || bText.includes('Interest') || bText.includes('Part Principal') || bText.includes('Close Loan')) {
         setTimeout(applyHqChargesInsideModal, 80);
         setTimeout(applyHqChargesInsideModal, 250);

@@ -7964,7 +7964,7 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             for idx, sl in enumerate(slabs, start=1):
                 d_from = int(sl.get("from_days") or sl.get("min_days") or 0)
                 d_to = int(sl.get("to_days") or sl.get("max_days") or 9999)
-                r_val = float(sl.get("interest_rate") or sl.get("rate") or 18.0)
+                r_val = float(sl.get("rate_percent") or sl.get("interest_rate") or sl.get("rate") or 18.0)
                 if d_from <= due_days <= d_to:
                     applied_rate = r_val
                     active_slab_idx = idx
@@ -7973,7 +7973,9 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                     applied_rate = r_val
                     active_slab_idx = idx
 
-            accrued_int = round((principal * (applied_rate / 100.0) * due_days) / 365.0, 2)
+            min_int_days = int(sch.get("min_interest_days") or 7)
+            calc_days = max(due_days, min_int_days)
+            accrued_int = round((principal * (applied_rate / 100.0) * calc_days) / 365.0)
             notice_chg = float(ctrl.get("hq_notice_charge") or 0.0)
             penal_int = float(ctrl.get("hq_penal_interest") or 0.0)
             total_dues = round(principal + accrued_int + notice_chg + penal_int, 2)
@@ -8094,6 +8096,8 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                 "customer_name": cust.get("name") or cust.get("full_name") or "-",
                 "customer_mobile": cust.get("mobile") or cust.get("phone") or "-",
                 "customer_address": cust.get("address") or "-",
+                "ornament_photo": ln.get("ornament_photo") or ln.get("photo_url") or "",
+                "applied_interest_rate": applied_rate,
                 "scheme_name": ln.get("scheme_name"),
                 "due_days": due_days,
                 "principal": principal,

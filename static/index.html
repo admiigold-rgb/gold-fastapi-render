@@ -20952,11 +20952,11 @@
     }, true);
   })();
 </script>
-  <!-- 💰 RMS 12-HOUR HQ RELEASE APPROVAL: AUTO-FILL & LOCK PENAL + NOTICE CHARGES IN CLOSURE MODAL -->
+<!-- 🔒 RMS AUCTION / READY_FOR_AUCTION: LOCK ALL 3 BUTTONS UNTIL HQ APPROVAL + AUTO-ADD PENAL & NOTICE CHARGES -->
 <script>
-  (function initRmsHqChargesAutoFillAndLock() {
-    if (window._rmsHqChargesLockReady) return;
-    window._rmsHqChargesLockReady = true;
+  (function initRmsAuctionButtonsLockAndAutoCharges() {
+    if (window._rmsAuctionLockAndChargesV2Ready) return;
+    window._rmsAuctionLockAndChargesV2Ready = true;
 
     let loanRmsDataMap = {};
 
@@ -20974,7 +20974,7 @@
                   if (ln.loan_no) loanRmsDataMap[String(ln.loan_no).trim()] = ln.rms_info;
                 }
               });
-              setTimeout(paintRms12HrInfoOnActiveCards, 150);
+              setTimeout(syncActiveCardsLockAndBadges, 120);
             }
           }).catch(() => {});
         }
@@ -20996,7 +20996,8 @@
       return Boolean(info.release_12h_valid);
     }
 
-    function paintRms12HrInfoOnActiveCards() {
+    // 1. நடப்பு கடன்கள் (Active Gold Loans) அட்டையில் + Interest, + Part Principal, + Close Loan பொத்தான்களைப் பூட்டுதல் / திறத்தல்
+    function syncActiveCardsLockAndBadges() {
       const keys = Object.keys(loanRmsDataMap);
       if (!keys.length) return;
 
@@ -21010,7 +21011,6 @@
         const card = el.closest('.rounded-2xl, .border, .bg-white');
         if (!card) continue;
 
-        // பழைய சிவப்பு பேட்ஜ் இருந்தால் அகற்றுதல்
         const oldSyncBadge = card.querySelector('.visit-rms-sync-badge');
         if (oldSyncBadge) oldSyncBadge.remove();
 
@@ -21022,8 +21022,28 @@
         const otherChg = Number(info.hq_notice_charge || 0);
         const valid12h = isValid12HrApproval(info);
         const hoursLeft = info.release_hours_left ? `${info.release_hours_left}h` : '12h';
+        const isAuctionLockedStage = (st === 'AUCTION' || st === 'READY_FOR_AUCTION');
 
-        if (st === 'AUCTION' || st === 'READY_FOR_AUCTION' || penal > 0 || otherChg > 0 || String(info.release_req_status || '').toUpperCase() === 'EXPIRED') {
+        // அட்டைக்குள் உள்ள + Interest, + Part Principal, + Close Loan பொத்தான்களைக் கட்டுப்படுத்துதல்
+        const cardButtons = card.querySelectorAll('button');
+        cardButtons.forEach(btn => {
+          const bt = (btn.textContent || '').trim();
+          if (bt.includes('Interest') || bt.includes('Part Principal') || bt.includes('Close Loan')) {
+            if (isAuctionLockedStage && !valid12h) {
+              btn.disabled = true;
+              btn.style.opacity = '0.45';
+              btn.style.cursor = 'not-allowed';
+              btn.title = `🔒 ${st} நிலையில் உள்ளதால் RMS-ல் HQ அனுமதி பெற்ற பின்னரே திறக்கும்`;
+            } else {
+              btn.disabled = false;
+              btn.style.opacity = '1';
+              btn.style.cursor = 'pointer';
+              btn.title = '';
+            }
+          }
+        });
+
+        if (isAuctionLockedStage || penal > 0 || otherChg > 0 || String(info.release_req_status || '').toUpperCase() === 'EXPIRED') {
           const box = document.createElement('div');
           box.className = 'rms-12hr-charge-banner my-1.5 p-2 rounded-xl text-[10.5px] font-bold space-y-0.5';
 
@@ -21031,17 +21051,16 @@
             box.style.cssText = 'background-color:#ecfdf5; border:1.5px solid #10b981; color:#065f46;';
             box.innerHTML = `
               <div>🔓 HQ Release Approved (வேலிடிட்டி: <b>${hoursLeft}</b> / 12 மணி நேரம்)</div>
-              <div>💰 பீனல் வட்டி: <b>₹${penal.toLocaleString('en-IN')}</b> | இதர/நோட்டீஸ் கட்டணம்: <b>₹${otherChg.toLocaleString('en-IN')}</b></div>
+              <div>💰 பீனல் வட்டி: <b>₹${penal.toLocaleString('en-IN')}</b> | நோட்டீஸ்/இதர கட்டணம்: <b>₹${otherChg.toLocaleString('en-IN')}</b></div>
             `;
           } else {
             const expText = String(info.release_req_status || '').toUpperCase() === 'EXPIRED'
-              ? '⏰ 12 மணி நேர HQ அனுமதி காலாவதியாகிவிட்டது! மீண்டும் HQ அனுமதி பெறவும்.'
-              : '🔒 ஏல பாக்கெட் திருப்ப HQ அனுமதி தேவை (12 மணி நேரம் வேலிடிட்டி)';
+              ? '⏰ 12 மணி நேர HQ அனுமதி காலாவதியாகிவிட்டது! மீண்டும் RMS-ல் HQ அனுமதி பெறவும்.'
+              : '🔒 ஏல பாக்கெட் — வட்டி / பகுதி அசல் / கடன் முடிப்பு பூட்டப்பட்டுள்ளது! RMS-ல் HQ அனுமதி பெற்ற பின்னரே திறக்கும்.';
             box.style.cssText = 'background-color:#fef2f2; border:1.5px solid #f87171; color:#991b1b;';
             box.innerHTML = `
               <div>🔥 RMS நிலை: <b>${st}</b> ${info.scheduled_auction_date ? `| ஏலத் தேதி: <b>${info.scheduled_auction_date}</b>` : ''}</div>
               <div>${expText}</div>
-              ${(penal > 0 || otherChg > 0) ? `<div>பீனல்: ₹${penal.toLocaleString('en-IN')} | இதர கட்டணம்: ₹${otherChg.toLocaleString('en-IN')}</div>` : ''}
             `;
           }
           el.parentElement.insertAdjacentElement('afterend', box);
@@ -21049,8 +21068,8 @@
       }
     }
 
-    // சாரளத்தில் உள்ள '3. இதர கட்டணம்' & '4. தகவல் & ஏல கட்டணம்' பெட்டிகளில் HQ தொகையை Auto-Fill செய்து பூட்டுதல்
-    function enforceHqChargesInOpenModal() {
+    // 2. சாரளத்தில் உள்ள '3. இதர கட்டணம்' & '4. தகவல் & ஏல கட்டணம்' பெட்டிகளில் HQ தொகையை 100% துல்லியமாகச் சேர்த்தல்
+    function applyHqChargesInsideModal() {
       const modalText = document.body.innerText || '';
       const m = modalText.match(/கடன் எண்:\s*([A-Z0-9\/_-]+)/i);
       if (!m || !m[1]) return;
@@ -21063,84 +21082,112 @@
       const noticeChg = Number(info.hq_notice_charge || 0);
       if (penal <= 0 && noticeChg <= 0) return;
 
-      const allInputs = Array.from(document.querySelectorAll('input[type="number"], input[type="text"]')).filter(inp => inp.offsetParent !== null);
-      let otherInput = null;
-      let auctionInput = null;
+      // சாரளத்திற்குள் உள்ள 5 உள்ளீட்டுப் பெட்டிகளை வரிசையாக எடுத்தல்:
+      // [0] 1. செலுத்தும் வட்டி, [1] 2. வட்டி தள்ளுபடி, [2] 3. இதர கட்டணம், [3] 4. தகவல் & ஏல கட்டணம், [4] 5. குறைக்கும் அசல்
+      const modalContainer = Array.from(document.querySelectorAll('div')).find(d =>
+        d.offsetParent !== null &&
+        (d.textContent || '').includes(`கடன் எண்: ${lno}`) &&
+        (d.textContent || '').includes('3. இதர கட்டணம்') &&
+        d.querySelectorAll('input').length >= 4
+      );
+      if (!modalContainer) return;
 
-      for (const inp of allInputs) {
-        const rowTxt = (inp.closest('div')?.parentElement?.textContent || inp.parentElement?.textContent || '');
-        if (rowTxt.includes('3.') && rowTxt.includes('இதர கட்டணம்')) otherInput = inp;
-        if (rowTxt.includes('4.') && (rowTxt.includes('தகவல்') || rowTxt.includes('ஏல கட்டணம்'))) auctionInput = inp;
+      const visibleInputs = Array.from(modalContainer.querySelectorAll('input')).filter(inp => inp.offsetParent !== null && inp.type !== 'hidden');
+      let otherInput = visibleInputs[2] || null;
+      let auctionInput = visibleInputs[3] || null;
+
+      // லேபிள் மூலம் இரட்டைச் சரிபார்ப்பு
+      for (const inp of visibleInputs) {
+        const rowEl = inp.parentElement?.parentElement || inp.parentElement;
+        const rTxt = (rowEl?.textContent || '');
+        if (rTxt.includes('3.') && rTxt.includes('இதர கட்டணம்')) otherInput = inp;
+        if (rTxt.includes('4.') && (rTxt.includes('தகவல்') || rTxt.includes('ஏல கட்டணம்'))) auctionInput = inp;
       }
 
       if (otherInput && !otherInput.dataset.hqApplied) {
         const baseOther = Number(otherInput.value || 0);
-        otherInput.value = baseOther + penal;
+        const newOtherVal = baseOther + penal;
+        otherInput.value = newOtherVal;
+        otherInput.setAttribute('value', newOtherVal);
         otherInput.readOnly = true;
         otherInput.style.backgroundColor = '#ecfdf5';
         otherInput.style.borderColor = '#10b981';
+        otherInput.style.color = '#065f46';
         otherInput.style.fontWeight = '900';
         otherInput.dataset.hqApplied = '1';
         otherInput.dispatchEvent(new Event('input', { bubbles: true }));
         otherInput.dispatchEvent(new Event('change', { bubbles: true }));
+        otherInput.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
       }
 
       if (auctionInput && !auctionInput.dataset.hqApplied) {
         const baseAuct = Number(auctionInput.value || 0);
-        auctionInput.value = baseAuct + noticeChg;
+        const newAuctVal = baseAuct + noticeChg;
+        auctionInput.value = newAuctVal;
+        auctionInput.setAttribute('value', newAuctVal);
         auctionInput.readOnly = true;
         auctionInput.style.backgroundColor = '#ecfdf5';
         auctionInput.style.borderColor = '#10b981';
+        auctionInput.style.color = '#065f46';
         auctionInput.style.fontWeight = '900';
         auctionInput.dataset.hqApplied = '1';
         auctionInput.dispatchEvent(new Event('input', { bubbles: true }));
         auctionInput.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-
-      // சாரளத்தில் HQ கட்டண அறிவிப்புப் பட்டை காட்டுதல்
-      const targetAnchor = otherInput?.closest('div')?.parentElement;
-      if (targetAnchor && !document.getElementById('modalHqChargesAppliedBanner')) {
-        const banner = document.createElement('div');
-        banner.id = 'modalHqChargesAppliedBanner';
-        banner.style.cssText = 'background-color:#ecfdf5; border:1.5px solid #10b981; color:#065f46;';
-        banner.className = 'p-2 rounded-xl text-[11px] font-black my-1.5';
-        banner.innerHTML = `✅ HQ அனுமதித்த பீனல் வட்டி (₹${penal}) & நோட்டீஸ்/இதர கட்டணம் (₹${noticeChg}) தானாகவே கீழே சேர்க்கப்பட்டுப் பூட்டப்பட்டுள்ளது.`;
-        targetAnchor.parentNode.insertBefore(banner, targetAnchor);
+        auctionInput.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
       }
     }
 
-    // Add to Cart அழுத்தும் முன் கட்டணங்கள் கட்டாயம் சேர்ந்துள்ளதா எனச் சரிபார்த்தல்
+    // 3. பூட்டப்பட்ட பொத்தான்களை கிளிக் செய்தாலோ அல்லது HQ அனுமதி இன்றி Add to Cart அழுத்தினாலோ தடுத்தல்
     document.addEventListener('click', function(ev) {
       const btn = ev.target.closest('button');
       if (!btn) return;
       const bText = (btn.textContent || '').trim();
-      if (!bText.includes('Add to Cart') && !bText.includes('கூடையில் சேர்')) return;
 
-      const modalText = document.body.innerText || '';
-      const m = modalText.match(/கடன் எண்:\s*([A-Z0-9\/_-]+)/i);
-      if (!m || !m[1]) return;
-
-      const lno = m[1].trim();
-      const info = loanRmsDataMap[lno];
-      if (!info) return;
-
-      const st = String(info.stage || '').toUpperCase();
-      if (st === 'AUCTION' || st === 'READY_FOR_AUCTION') {
-        if (!isValid12HrApproval(info)) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          ev.stopImmediatePropagation();
-          alert(`🔒 கடன் (${lno}) '${st}' நிலையில் உள்ளது! 12 மணி நேரத்திற்குள் HQ Release Approval பெறாமல் கூடையில் சேர்க்க முடியாது.`);
-          return false;
+      if (bText.includes('Interest') || bText.includes('Part Principal') || bText.includes('Close Loan')) {
+        const card = btn.closest('.rounded-2xl, .border, .bg-white');
+        if (card) {
+          const bolds = card.querySelectorAll('b, strong, span, div');
+          for (const el of bolds) {
+            const info = loanRmsDataMap[(el.textContent || '').trim()];
+            if (info) {
+              const st = String(info.stage || '').toUpperCase();
+              if ((st === 'AUCTION' || st === 'READY_FOR_AUCTION') && !isValid12HrApproval(info)) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                ev.stopImmediatePropagation();
+                alert(`🔒 இந்தக் கடன் '${st}' நிலையில் உள்ளது!\n\nRMS-ல் தலைமையக (HQ) அனுமதி பெற்ற பின்னரே வட்டி, பகுதி அசல் அல்லது கடன் முடிப்பு செய்ய முடியும்.`);
+                return false;
+              }
+            }
+          }
         }
-        enforceHqChargesInOpenModal();
+      }
+
+      if (bText.includes('Add to Cart') || bText.includes('கூடையில் சேர்')) {
+        const modalText = document.body.innerText || '';
+        const m = modalText.match(/கடன் எண்:\s*([A-Z0-9\/_-]+)/i);
+        if (m && m[1]) {
+          const lno = m[1].trim();
+          const info = loanRmsDataMap[lno];
+          if (info) {
+            const st = String(info.stage || '').toUpperCase();
+            if ((st === 'AUCTION' || st === 'READY_FOR_AUCTION') && !isValid12HrApproval(info)) {
+              ev.preventDefault();
+              ev.stopPropagation();
+              ev.stopImmediatePropagation();
+              alert(`🔒 கடன் (${lno}) '${st}' நிலையில் உள்ளது! RMS-ல் HQ Release Approval பெற்ற பின்னரே கூடையில் சேர்க்க முடியும்.`);
+              return false;
+            }
+            applyHqChargesInsideModal();
+          }
+        }
       }
     }, true);
 
     setInterval(() => {
-      paintRms12HrInfoOnActiveCards();
-      enforceHqChargesInOpenModal();
-    }, 500);
+      syncActiveCardsLockAndBadges();
+      applyHqChargesInsideModal();
+    }, 450);
   })();
 </script>
 </body>

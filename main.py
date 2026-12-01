@@ -8167,3 +8167,35 @@ def rms_settle_auctioned(loan_id: int, data: dict):
         return {"status": "success", "message": "✅ நகைக்கடன் ஏலம் (AUCTIONED) கணக்கு முடிக்கப்பட்டது!"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+# ==============================================================================
+# 📜 வாடிக்கையாளரின் மூடிய நகைக்கடன்கள் பட்டியல் (Customer Closed Gold Loans API)
+# ==============================================================================
+@app.get("/api/customer/{customer_id}/closed-loans")
+def get_customer_closed_loans_history(customer_id: int):
+    try:
+        res = (
+            supabase.table("mg_gold_loans")
+            .select("*, mg_gold_loan_items(*)")
+            .eq("customer_id", customer_id)
+            .in_("status", ["CLOSED", "AUCTIONED"])
+            .order("id", desc=True)
+            .limit(100)
+            .execute()
+        )
+        loans = res.data or []
+        for ln in loans:
+            try:
+                h_res = (
+                    supabase.table("mg_loan_repayments")
+                    .select("*")
+                    .eq("loan_id", ln["id"])
+                    .order("id", desc=False)
+                    .execute()
+                )
+                ln["repayment_history"] = h_res.data or []
+            except Exception:
+                ln["repayment_history"] = []
+        return {"status": "success", "data": loans}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"மூடிய கடன்கள் பட்டியல் பிழை: {str(e)}")

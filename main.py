@@ -1448,6 +1448,22 @@ def log_customer_visit(data: CustomerVisitEntry):
                 detail=f"தேதி {selected_date}-க்கான மாலை கணக்கு முடிக்கப்பட்டுவிட்டது (Day Closed)."
             )
 
+        # ✅ ஏற்கனவே இந்த வாடிக்கையாளருக்கு அன்றைய தேதியில் காலி IN_PROGRESS வருகை இருந்தால் அதையே மீண்டும் பயன்படுத்துதல்
+        existing_open = (
+            supabase.table("mg_customer_visits")
+            .select("*")
+            .eq("customer_id", data.customer_id)
+            .eq("branch_id", data.branch_id)
+            .eq("transaction_date", selected_date)
+            .eq("status", "IN_PROGRESS")
+            .order("id", desc=True)
+            .limit(1)
+            .execute()
+            .data or []
+        )
+        if existing_open:
+            return {"status": "success", "message": "நடப்பு வருகை தொடர்கிறது.", "data": existing_open[0]}
+
         record = {
             "customer_id": data.customer_id,
             "branch_id": data.branch_id,
@@ -1467,7 +1483,7 @@ def log_customer_visit(data: CustomerVisitEntry):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"வருகைப் பதிவு பிழை: {str(e)}")
-
+        
 # 9. OTP Exemption System
 @app.post("/api/otp/request-exemption")
 def request_otp_exemption(data: OtpExemptRequestPayload):
@@ -8199,3 +8215,36 @@ def get_customer_closed_loans_history(customer_id: int):
         return {"status": "success", "data": loans}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"மூடிய கடன்கள் பட்டியல் பிழை: {str(e)}")
+
+# ==============================================================================
+# ⚡ வாடிக்கையாளரின் ஒப்புதல் பெற்ற LTV Deviation கடன்களை உடனே கார்ட்டில் சேர்க்கும் API
+# ==============================================================================
+@app.get("/api/customer/{customer_id}/approved-deviations")
+def get_customer_approved_deviations(customer_id: int, branch_id: int = 0):
+    try:
+        q = (
+            supabase.table("mg_loan_deviation_approvals")
+            .select("*")
+            .eq("customer_id", customer_id)
+            .in_("status", ["PENDING", "APPROVED"])
+            .order("id", desc=True)
+            .limit(10)
+        )
+        if branch_id:
+            q = q.eq("branch_id", branch_id)
+        rows = q.execute().data or []
+
+        # ஏற்கனவே mg_gold_loans அட்டவணையில் உருவாகிவிட்ட loan_no-க்களை விலக்குதல்
+        existing_loans = (
+            supabase.table("mg_gold_loans")
+            .select("loan_no")
+            .eq("customer_id", customer_id)
+            .execute()
+            .data or []
+        )
+        used_nos = {str(x.get("loan_no") or "").strip().upper() for x in existing_loans if x.get("loan_no")}
+
+        unused = [r for r in rows if str(r.get("loan_no") or "").strip().upper() not in used_nos]
+        return {"status": "success", "data": unused}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

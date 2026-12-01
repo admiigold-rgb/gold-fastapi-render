@@ -20193,91 +20193,87 @@
     setTimeout(ensureRmsTopTabAndPage, 350);
   })();
 </script>
-  <!-- 📜 CUSTOMER VISIT: CLOSED LOANS BUTTON NEAR ACTIVE LOANS (100% RELIABLE) -->
+<!-- 📜 CUSTOMER VISIT: CLOSED LOANS BUTTON (DIRECT DOM + XHR/FETCH + GLOBAL STATE HOOK) -->
 <script>
-  (function initCustomerClosedLoansExactButton() {
-    if (window._custClosedLoansExactReady) return;
-    window._custClosedLoansExactReady = true;
+  (function initUniversalClosedLoansButton() {
+    if (window._univClosedLoansDone) return;
+    window._univClosedLoansDone = true;
 
-    let activeCustId = null;
-    let closedLoansList = [];
-    let drawerVisible = false;
+    let detectedCustId = null;
+    let closedLoansData = [];
+    let isOpen = false;
 
-    // 1. கவுண்டரில் நடப்புக் கடன்கள் (/api/customer/{id}/active-loans) அல்லது வருகை (/api/customer/visit) அழைக்கப்படும்போது வாடிக்கையாளர் ID-ஐ எடுத்தல்
-    const nativeFetch = window.fetch.bind(window);
-    window.fetch = async function(input, init) {
-      const urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+    // 1. Fetch மற்றும் XMLHttpRequest இரண்டிலிருந்தும் வாடிக்கையாளர் ID-ஐப் பிடித்தல்
+    const rawFetch = window.fetch;
+    window.fetch = function(resource, config) {
       try {
-        const m1 = urlStr.match(/\/api\/customer\/(\d+)\/(?:active-loans|gss-accounts|rd-accounts|si-accounts)/);
-        if (m1 && m1[1]) {
-          const cid = parseInt(m1[1], 10);
-          if (cid > 0 && cid !== activeCustId) {
-            activeCustId = cid;
-            fetchClosedLoansData(cid);
-          }
-        } else if (urlStr.includes('/api/customer/visit') && init && init.body) {
-          const parsed = JSON.parse(init.body);
-          if (parsed && parsed.customer_id) {
-            const cid = parseInt(parsed.customer_id, 10);
-            if (cid > 0 && cid !== activeCustId) {
-              activeCustId = cid;
-              fetchClosedLoansData(cid);
-            }
-          }
+        const u = typeof resource === 'string' ? resource : (resource && resource.url ? resource.url : '');
+        const m = u.match(/\/api\/customer\/(\d+)\//);
+        if (m && m[1]) setDetectedCustomer(parseInt(m[1], 10));
+        if (u.includes('/api/customer/visit') && config && config.body) {
+          const b = JSON.parse(config.body);
+          if (b && b.customer_id) setDetectedCustomer(parseInt(b.customer_id, 10));
         }
       } catch (e) {}
-      return nativeFetch(input, init);
+      return rawFetch.apply(this, arguments);
     };
 
-    async function fetchClosedLoansData(cid) {
-      closedLoansList = [];
-      drawerVisible = false;
+    const rawOpen = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function(method, url) {
       try {
-        const res = await nativeFetch(`/api/customer/${cid}/closed-loans?t=` + Date.now());
-        if (res.ok) {
-          const out = await res.json();
-          closedLoansList = out.data || [];
-        }
+        const m = String(url || '').match(/\/api\/customer\/(\d+)\//);
+        if (m && m[1]) setDetectedCustomer(parseInt(m[1], 10));
       } catch (e) {}
-      updateClosedLoansUI();
+      return rawOpen.apply(this, arguments);
+    };
+
+    function setDetectedCustomer(cid) {
+      if (!cid || cid <= 0 || cid === detectedCustId) return;
+      detectedCustId = cid;
+      closedLoansData = [];
+      isOpen = false;
+      rawFetch(`/api/customer/${cid}/closed-loans?t=` + Date.now())
+        .then(r => r.ok ? r.json() : null)
+        .then(out => {
+          if (out && Array.isArray(out.data)) closedLoansData = out.data;
+          paintClosedLoansUI();
+        })
+        .catch(() => {});
+      paintClosedLoansUI();
     }
 
-    window.toggleClosedLoansDrawerBox = function() {
-      drawerVisible = !drawerVisible;
-      updateClosedLoansUI();
+    window.toggleUnivClosedLoans = function() {
+      isOpen = !isOpen;
+      paintClosedLoansUI();
     };
 
-    function updateClosedLoansUI() {
-      const countSpan = document.getElementById('exactClosedLoansCount');
-      if (countSpan) countSpan.innerText = closedLoansList.length;
+    function paintClosedLoansUI() {
+      const badge = document.getElementById('univClosedCount');
+      if (badge) badge.innerText = closedLoansData.length;
 
-      const panel = document.getElementById('exactClosedLoansListPanel');
-      if (!panel) return;
+      const drawer = document.getElementById('univClosedDrawer');
+      if (!drawer) return;
 
-      if (!drawerVisible) {
-        panel.style.display = 'none';
+      if (!isOpen) {
+        drawer.style.display = 'none';
         return;
       }
-      panel.style.display = 'block';
+      drawer.style.display = 'block';
 
-      if (!closedLoansList.length) {
-        panel.innerHTML = `
-          <div style="background-color:#f8fafc; border:1px solid #cbd5e1;" class="p-3 rounded-xl text-center text-slate-700 font-bold text-xs">
-            இந்த வாடிக்கையாளருக்கு மூடிய நகைக்கடன்கள் எதுவும் இல்லை.
-          </div>
-        `;
+      if (!closedLoansData.length) {
+        drawer.innerHTML = `<div style="background:#f8fafc;border:1px solid #cbd5e1;" class="p-3 rounded-xl text-center text-slate-700 font-bold text-xs">இந்த வாடிக்கையாளருக்கு மூடிய நகைக்கடன்கள் எதுவும் இல்லை.</div>`;
         return;
       }
 
-      panel.innerHTML = `
-        <div style="background-color:#ffffff; border:2px solid #723a91;" class="p-3.5 rounded-2xl space-y-2 text-xs shadow-md">
+      drawer.innerHTML = `
+        <div style="background:#ffffff;border:2px solid #723a91;" class="p-3.5 rounded-2xl space-y-2 text-xs shadow-lg">
           <div class="flex justify-between items-center border-b border-purple-200 pb-1.5">
-            <span style="color:#581c87;" class="font-black">📜 மூடிய நகைக்கடன்கள் விவரம் (Closed Gold Loans — ${closedLoansList.length})</span>
-            <button type="button" onclick="window.toggleClosedLoansDrawerBox()" style="background-color:#e2e8f0; color:#0f172a;" class="px-2.5 py-0.5 rounded-lg font-extrabold cursor-pointer">✕ மூடு</button>
+            <span style="color:#581c87;" class="font-black">📜 மூடிய நகைக்கடன்கள் விவரம் (Closed Gold Loans — ${closedLoansData.length})</span>
+            <button type="button" onclick="window.toggleUnivClosedLoans()" style="background:#e2e8f0;color:#0f172a;" class="px-2.5 py-0.5 rounded-lg font-extrabold cursor-pointer">✕ மூடு</button>
           </div>
           <div class="overflow-x-auto border border-slate-200 rounded-xl max-h-64 overflow-y-auto">
             <table class="w-full text-left text-xs">
-              <thead style="background-color:#f3e8ff; color:#581c87;" class="sticky top-0">
+              <thead style="background:#f3e8ff;color:#581c87;" class="sticky top-0">
                 <tr>
                   <th class="p-2">கடன் எண்</th>
                   <th class="p-2">திட்டம்</th>
@@ -20289,7 +20285,7 @@
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-200">
-                ${closedLoansList.map(c => `
+                ${closedLoansData.map(c => `
                   <tr class="hover:bg-purple-50/40">
                     <td class="p-2 font-mono font-black text-slate-900">${c.loan_no || '-'}</td>
                     <td class="p-2 font-bold text-slate-700">${c.scheme_name || '-'}</td>
@@ -20297,9 +20293,7 @@
                     <td class="p-2 font-mono font-bold text-emerald-700">${c.closed_date || '-'}</td>
                     <td class="p-2 text-right font-mono">${Number(c.total_net_weight || 0).toFixed(3)}</td>
                     <td class="p-2 text-right font-mono font-bold text-slate-900">₹${Math.round(c.loan_amount || 0).toLocaleString('en-IN')}</td>
-                    <td class="p-2 text-center">
-                      <span style="background-color:#dcfce7; color:#14532d;" class="px-2 py-0.5 rounded font-black text-[10px]">${c.status}</span>
-                    </td>
+                    <td class="p-2 text-center"><span style="background:#dcfce7;color:#14532d;" class="px-2 py-0.5 rounded font-black text-[10px]">${c.status}</span></td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -20309,44 +20303,45 @@
       `;
     }
 
-    function placeClosedLoansButtonInVisit() {
-      if (!activeCustId) return;
+    // 2. வாடிக்கையாளர் தேர்வு செய்யப்பட்டதும் திரையில் எப்படியும் தெரியும்படி பொருத்துதல்
+    setInterval(() => {
+      // Global மாறிகளில் வாடிக்கையாளர் இருந்தால் உடனே எடுத்தல்
+      const gCust = window.selectedCustomer || window.currentCustomer || window.activeCustomer;
+      if (gCust && gCust.id) setDetectedCustomer(parseInt(gCust.id, 10));
 
-      // வருகையில் நடப்புக் கடன்கள் / கடன் நடவடிக்கை பொத்தான்கள் தெரியும் இடத்தைக் கண்டறிதல்
-      let targetBox = null;
-      const allBtns = document.querySelectorAll('button');
-      for (const btn of allBtns) {
-        if (btn.offsetParent === null) continue;
-        const t = (btn.textContent || '').trim();
-        if (t.includes('புதிய அடகு') || t.includes('வட்டி வரவு') || t.includes('கடன் முடிப்பு') || t.includes('நகை வாங்குதல்')) {
-          targetBox = btn.closest('.rounded-3xl, .rounded-2xl, .bg-white') || btn.parentElement;
-          break;
+      if (!detectedCustId) return;
+
+      // "கார்ட்" / "Cart" / "புதிய அடகு" / "வட்டி வரவு" / "KYC" உள்ள இடத்தைத் தேடுதல்
+      let anchor = null;
+      const nodes = document.querySelectorAll('h2, h3, h4, button, div');
+      for (const n of nodes) {
+        if (n.offsetParent === null) continue;
+        const txt = (n.textContent || '').trim();
+        if (txt.length < 120 && (txt.includes('நடப்பு') || txt.includes('Active Loan') || txt.includes('புதிய அடகு') || txt.includes('வட்டி வரவு') || txt.includes('பரிவர்த்தனை கூடை'))) {
+          anchor = n.closest('.rounded-3xl, .rounded-2xl, .bg-white') || n.parentElement;
+          if (anchor) break;
         }
       }
 
-      if (!targetBox) return;
+      if (!anchor) return;
 
-      let wrapper = document.getElementById('exactClosedLoansWidget');
-      if (!wrapper) {
-        wrapper = document.createElement('div');
-        wrapper.id = 'exactClosedLoansWidget';
-        wrapper.className = 'my-2.5 space-y-2';
-        wrapper.innerHTML = `
-          <div style="background-color:#faf5ff; border:1px solid #c084fc;" class="p-2.5 rounded-2xl flex flex-wrap items-center justify-between gap-2">
-            <span style="color:#581c87;" class="text-xs font-extrabold">💼 நடப்புக் கடன்கள் மட்டுமே இயல்பாகக் காட்டப்படுகின்றன</span>
-            <button type="button" onclick="window.toggleClosedLoansDrawerBox()" style="background-color:#723a91; color:#fef08a; border:1px solid #d4af37;" class="px-3.5 py-1.5 rounded-xl font-black text-xs cursor-pointer shadow">
-              📜 மூடிய கடன்கள் (<span id="exactClosedLoansCount">0</span>) — தேவைப்பட்டால் பார்க்க
+      if (!document.getElementById('univClosedLoansBox')) {
+        const box = document.createElement('div');
+        box.id = 'univClosedLoansBox';
+        box.className = 'my-2 space-y-2';
+        box.innerHTML = `
+          <div style="background:#faf5ff;border:2px solid #a855f7;" class="p-2.5 rounded-2xl flex flex-wrap items-center justify-between gap-2 shadow-xs">
+            <span style="color:#581c87;" class="text-xs font-extrabold">💼 நடப்புக் கடன்கள் இயல்பாகக் காட்டப்பட்டுள்ளன</span>
+            <button type="button" onclick="window.toggleUnivClosedLoans()" style="background:#723a91;color:#fef08a;border:1px solid #d4af37;" class="px-3.5 py-1.5 rounded-xl font-black text-xs cursor-pointer shadow">
+              📜 மூடிய கடன்கள் (<span id="univClosedCount">0</span>) — தேவைப்பட்டால் பார்க்க
             </button>
           </div>
-          <div id="exactClosedLoansListPanel" style="display:none;"></div>
+          <div id="univClosedDrawer" style="display:none;"></div>
         `;
-        targetBox.parentNode.insertBefore(wrapper, targetBox.nextSibling);
+        anchor.parentNode.insertBefore(box, anchor);
       }
-
-      updateClosedLoansUI();
-    }
-
-    setInterval(placeClosedLoansButtonInVisit, 600);
+      paintClosedLoansUI();
+    }, 600);
   })();
 </script>
 </body>

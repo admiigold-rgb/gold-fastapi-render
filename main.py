@@ -7770,16 +7770,29 @@ def _purity_to_factor(purity_str: str) -> float:
     return 1.00  # 22CT / 916 சந்தை விலைக்கு 100% இணை
 
 
-def _map_slab_to_stage(slab_idx: int, total_slabs: int) -> str:
-    # பயனர் கொடுத்த துல்லியமான 2, 3, 4, 5, 6 Slab விதிகள்
-    if total_slabs <= 2:
-        return "AUCTION_REMINDER" if slab_idx <= 1 else "READY_FOR_AUCTION"
-    if total_slabs == 3:
-        return ["INTEREST_REMINDER", "AUCTION_REMINDER", "READY_FOR_AUCTION"][min(slab_idx - 1, 2)]
-    if total_slabs == 4:
-        return ["2ND_CALL", "INTEREST_REMINDER", "AUCTION_REMINDER", "READY_FOR_AUCTION"][min(slab_idx - 1, 3)]
-    # 5 அல்லது 6 ஸ்லேப்களுக்கு முதல் 5 ஸ்லேப்கள் வரிசையாக
-    return ["1ST_CALL", "2ND_CALL", "INTEREST_REMINDER", "AUCTION_REMINDER", "READY_FOR_AUCTION"][min(max(slab_idx - 1, 0), 4)]
+def _resolve_due_days_stage(due_days: int, reminder_days: int, slabs: list, active_slab_idx: int) -> str:
+    # 1. Reminder Days வரை -> ZERO_BUCKET
+    if due_days <= reminder_days:
+        return "ZERO_BUCKET"
+
+    slab1_to = int(slabs[0].get("to_days") or slabs[0].get("max_days") or 9999) if len(slabs) >= 1 else 9999
+    slab2_to = int(slabs[1].get("to_days") or slabs[1].get("max_days") or 9999) if len(slabs) >= 2 else 9999
+
+    # 2. Reminder Days முதல் 1-வது வட்டி ஸ்லேப் வரை -> 1ST_CALL
+    if due_days <= slab1_to:
+        return "1ST_CALL"
+
+    # 3. 1-வது வட்டி ஸ்லேப் முடிந்தது முதல் 2-வது வட்டி ஸ்லேப் முடியும் வரை -> 2ND_CALL
+    if len(slabs) >= 2 and due_days <= slab2_to:
+        return "2ND_CALL"
+
+    # 4. 2-வது ஸ்லேப்பிற்கு மேல் (LTV கருத்தில் கொள்ளாமல் ஸ்லேப் வரிசையின் அடிப்படையில்)
+    eff_idx = active_slab_idx if active_slab_idx >= 3 else 3
+    if eff_idx == 3:
+        return "INTEREST_REMINDER"
+    if eff_idx == 4:
+        return "AUCTION_REMINDER"
+    return "READY_FOR_AUCTION"
 
 
 @app.get("/api/rms/portfolio")
@@ -7977,27 +7990,25 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             else:
                 risk_zone = "SAFE"
 
+            reminder_days = int(sch.get("reminder_days") or 30)
             tenure_days = int(sch.get("tenure_months") or 12) * 30
+
             if ctrl.get("current_stage") == "AUCTIONED":
                 stage = "AUCTIONED"
             elif ctrl.get("hold_status") == "APPROVED":
                 stage = "AUCTION_HOLD"
             elif ctrl.get("is_low_purity"):
                 stage = "RISK_PACKET"
+            elif ltv_pct > 95.0:
+                stage = "MARGIN_CALL"
             elif ctrl.get("scheduled_auction_date") and str(ctrl["scheduled_auction_date"])[:10] <= str(today_dt):
                 stage = "AUCTION"
             elif ctrl.get("final_notice_sent_date"):
                 stage = "READY_FOR_AUCTION"
-            elif due_days < tenure_days and ltv_pct >= 95.0:
-                stage = "MARGIN_CALL"
-            elif due_days >= tenure_days or ltv_pct >= 95.0:
+            elif due_days >= tenure_days:
                 stage = "READY_FOR_AUCTION"
-            elif ltv_pct >= 90.0:
-                stage = "AUCTION_REMINDER"
-            elif ltv_pct >= 85.0:
-                stage = "INTEREST_REMINDER"
             else:
-                stage = _map_slab_to_stage(active_slab_idx, len(slabs))
+                stage = _resolve_due_days_stage(due_days, reminder_days, slabs, active_slab_idx)
 
             if bid not in br_summary:
                 br_summary[bid] = {

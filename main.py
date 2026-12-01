@@ -7771,21 +7771,34 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
     try:
         today_dt = datetime.now(IST).date()
 
-        # 1. இன்றைய 22CT சந்தை தங்க விலை (பாதுகாப்பாக எடுத்தல்)
-        base_22ct_rate = 7200.0
-        try:
-            rate_res = supabase.table("mg_daily_gold_rates").select("*").order("id", desc=True).limit(1).execute().data or []
-            if rate_res:
-                r0 = rate_res[0]
-                for rk in ["rate_22ct", "gold_rate_22k", "rate_22k", "gold_rate", "rate_per_gram", "sell_rate_22ct"]:
-                    if r0.get(rk) is not None and float(r0.get(rk) or 0) > 0:
-                        base_22ct_rate = float(r0.get(rk))
-                        break
-        except Exception:
-            base_22ct_rate = 7200.0
-        sim_rate = max(base_22ct_rate - float(rate_drop_per_gram or 0.0), 100.0)
+        # 1. mg_gold_purity_rates அட்டவணையிலிருந்து நேரடி தங்க விலை எடுத்தல்
+        purity_rates_rows = (
+            supabase.table("mg_gold_purity_rates")
+            .select("*")
+            .eq("is_active", True)
+            .order("sort_order", desc=False)
+            .execute()
+            .data or []
+        )
+        purity_rate_map = {}
+        base_22ct_rate = 0.0
+        for pr in purity_rates_rows:
+            p_code = str(pr.get("purity_code") or "").strip().upper()
+            r_val = float(pr.get("rate_per_gram") or 0)
+            if p_code and r_val > 0:
+                purity_rate_map[p_code] = r_val
+                if p_code in ["22CT", "916", "22K"] and base_22ct_rate == 0.0:
+                    base_22ct_rate = r_val
 
-        # 2. கிளைகள், வாடிக்கையாளர்கள், திட்டங்கள் (select("*") மூலம் பிழையின்றி எடுத்தல்)
+        if base_22ct_rate <= 0 and purity_rate_map:
+            base_22ct_rate = list(purity_rate_map.values())[0]
+        if base_22ct_rate <= 0:
+            base_22ct_rate = 7200.0
+
+        drop_val = float(rate_drop_per_gram or 0.0)
+        sim_rate = max(base_22ct_rate - drop_val, 100.0)
+
+        # 2. கிளைகள், வாடிக்கையாளர்கள், திட்டங்கள் & ACTIVE கடன்கள்
         branches = supabase.table("mg_branches").select("*").execute().data or []
         br_map = {b["id"]: b.get("branch_name", f"Branch #{b['id']}") for b in branches}
 
@@ -7795,7 +7808,6 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
         schemes = supabase.table("mg_loan_schemes").select("*").execute().data or []
         sch_map = {s.get("scheme_name"): s for s in schemes}
 
-        # முடிந்த கடன்கள் நீங்கலாக ACTIVE கடன்கள் மட்டும்
         lq = (
             supabase.table("mg_gold_loans")
             .select("*")
@@ -7873,10 +7885,15 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             total_dues = round(principal + accrued_int + notice_chg + penal_int, 2)
 
             eff_net_wt = float(ctrl.get("audited_net_weight") or ln.get("total_net_weight") or 0)
-            eff_purity = ctrl.get("audited_purity") or "22CT"
-            p_factor = _purity_to_factor(eff_purity)
+            eff_purity = str(ctrl.get("audited_purity") or "22CT").strip().upper()
 
-            market_val = round(eff_net_wt * p_factor * sim_rate, 2)
+            # mg_gold_purity_rates அட்டவணையிலிருந்து அந்தத் தரத்திற்கான துல்லியமான விலை எடுத்தல்
+            if eff_purity in purity_rate_map:
+                eff_gram_rate = max(purity_rate_map[eff_purity] - drop_val, 100.0)
+            else:
+                eff_gram_rate = round(sim_rate * _purity_to_factor(eff_purity), 2)
+
+            market_val = round(eff_net_wt * eff_gram_rate, 2)
             melt_val = round(market_val * 0.97, 2)
             safety_margin = round(melt_val - total_dues, 2)
             safety_margin_pct = round((safety_margin / market_val) * 100.0, 2) if market_val > 0 else 0.0
@@ -7946,6 +7963,7 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                 "total_dues": total_dues,
                 "net_weight": eff_net_wt,
                 "purity": eff_purity,
+                "applied_gram_rate": eff_gram_rate,
                 "market_value": market_val,
                 "melt_value": melt_val,
                 "safety_margin": safety_margin,
@@ -7976,6 +7994,7 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             "status": "success",
             "live_22ct_rate": base_22ct_rate,
             "simulated_22ct_rate": sim_rate,
+            "purity_rates": purity_rate_map,
             "branch_summary": list(br_summary.values()),
             "loans": loan_rows
         }

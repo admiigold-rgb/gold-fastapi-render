@@ -871,6 +871,33 @@ def get_customer_active_loans(customer_id: int):
             loan["repayment_history"] = history
             valid_active_loans.append(loan)
 
+        # 🛡️ வருகையின் நடப்பு நகைக்கடன்களுடன் RMS நிலை, ஏலத் தேதி & HQ Penal/Notice விவரங்களை இணைத்தல்
+        try:
+            all_ctrls = supabase.table("mg_rms_loan_controls").select("*").execute().data or []
+            ctrl_by_loan = {c.get("loan_id"): c for c in all_ctrls if c.get("loan_id")}
+            today_str = datetime.now(IST).strftime("%Y-%m-%d")
+
+            for loan in valid_active_loans:
+                c_row = ctrl_by_loan.get(loan["id"]) or {}
+                sched_dt = str(c_row.get("scheduled_auction_date") or "")[:10]
+                is_auction_now = bool(sched_dt and sched_dt <= today_str and c_row.get("current_stage") != "AUCTIONED")
+                loan["rms_info"] = {
+                    "stage": "AUCTION" if is_auction_now else (c_row.get("current_stage") or "NORMAL"),
+                    "scheduled_auction_date": sched_dt or None,
+                    "is_low_purity": bool(c_row.get("is_low_purity", False)),
+                    "quality_remarks": c_row.get("quality_remarks") or "",
+                    "hold_status": c_row.get("hold_status") or "NONE",
+                    "hold_until_date": c_row.get("hold_until_date"),
+                    "release_req_status": c_row.get("release_req_status") or "NONE",
+                    "release_req_notes": c_row.get("release_req_notes") or "",
+                    "hq_penal_interest": float(c_row.get("hq_penal_interest") or 0.0),
+                    "hq_notice_charge": float(c_row.get("hq_notice_charge") or 0.0),
+                    "auction_sale_amount": float(c_row.get("auction_sale_amount") or 0.0),
+                    "auctioned_date": c_row.get("auctioned_date")
+                }
+        except Exception as rms_link_err:
+            print("RMS active loan attach note:", rms_link_err)
+
         return {"status": "success", "data": valid_active_loans}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -8356,6 +8383,37 @@ def rms_update_individual_items_quality(loan_id: int, data: dict):
         return {
             "status": "success",
             "message": "🚨 நகை உருப்படிகள் திருத்தப்பட்டு Risk Packet-ஆகப் பதிவு செய்யப்பட்டது!" if is_low else "✅ நகை உருப்படிகளின் தரம் & எடை புதுப்பிக்கப்பட்டது!"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# ==============================================================================
+# 🔥 குறிப்பிட்ட கடன் எண்ணுக்கு நேரடியாக ஏலத் தேதி (scheduled_auction_date) உள்ளிடும் API
+# ==============================================================================
+@app.post("/api/rms/loan/{loan_id}/set-auction-date")
+def rms_set_scheduled_auction_date(loan_id: int, data: dict):
+    try:
+        ctrl = _ensure_rms_ctrl_row(loan_id)
+        auct_dt_raw = str(data.get("scheduled_auction_date") or "").strip()[:10]
+        if not auct_dt_raw:
+            raise HTTPException(status_code=400, detail="ஏலத் தேதியை (scheduled_auction_date) உள்ளிடவும்.")
+
+        today_str = datetime.now(IST).strftime("%Y-%m-%d")
+        new_stage = "AUCTION" if auct_dt_raw <= today_str else (ctrl.get("current_stage") or "READY_FOR_AUCTION")
+
+        supabase.table("mg_rms_loan_controls").update({
+            "scheduled_auction_date": auct_dt_raw,
+            "current_stage": new_stage,
+            "updated_at": datetime.now(IST).isoformat()
+        }).eq("id", ctrl["id"]).execute()
+
+        return {
+            "status": "success",
+            "message": f"🔥 ஏலத் தேதி ({auct_dt_raw}) சேமிக்கப்பட்டது! தற்போதைய நிலை: {new_stage}",
+            "scheduled_auction_date": auct_dt_raw,
+            "stage": new_stage
         }
     except HTTPException:
         raise

@@ -20952,11 +20952,11 @@
     }, true);
   })();
 </script>
-<!-- 🔒 RMS AUCTION / READY_FOR_AUCTION: LOCK ALL 3 BUTTONS UNTIL HQ APPROVAL + AUTO-ADD PENAL & NOTICE CHARGES -->
+<!-- 🔒 RMS AUCTION LOCK + EXACT ROW-LABEL MATCHED PENAL & NOTICE CHARGES (ZERO PRINCIPAL TOUCH) -->
 <script>
-  (function initRmsAuctionButtonsLockAndAutoCharges() {
-    if (window._rmsAuctionLockAndChargesV2Ready) return;
-    window._rmsAuctionLockAndChargesV2Ready = true;
+  (function initRmsExactChargeBoxesV3() {
+    if (window._rmsExactChargeBoxesV3Ready) return;
+    window._rmsExactChargeBoxesV3Ready = true;
 
     let loanRmsDataMap = {};
 
@@ -20996,7 +20996,7 @@
       return Boolean(info.release_12h_valid);
     }
 
-    // 1. நடப்பு கடன்கள் (Active Gold Loans) அட்டையில் + Interest, + Part Principal, + Close Loan பொத்தான்களைப் பூட்டுதல் / திறத்தல்
+    // 1. நடப்பு கடன்கள் அட்டையில் பொத்தான்களைப் பூட்டுதல் / திறத்தல்
     function syncActiveCardsLockAndBadges() {
       const keys = Object.keys(loanRmsDataMap);
       if (!keys.length) return;
@@ -21024,21 +21024,17 @@
         const hoursLeft = info.release_hours_left ? `${info.release_hours_left}h` : '12h';
         const isAuctionLockedStage = (st === 'AUCTION' || st === 'READY_FOR_AUCTION');
 
-        // அட்டைக்குள் உள்ள + Interest, + Part Principal, + Close Loan பொத்தான்களைக் கட்டுப்படுத்துதல்
-        const cardButtons = card.querySelectorAll('button');
-        cardButtons.forEach(btn => {
+        card.querySelectorAll('button').forEach(btn => {
           const bt = (btn.textContent || '').trim();
           if (bt.includes('Interest') || bt.includes('Part Principal') || bt.includes('Close Loan')) {
             if (isAuctionLockedStage && !valid12h) {
               btn.disabled = true;
               btn.style.opacity = '0.45';
               btn.style.cursor = 'not-allowed';
-              btn.title = `🔒 ${st} நிலையில் உள்ளதால் RMS-ல் HQ அனுமதி பெற்ற பின்னரே திறக்கும்`;
             } else {
               btn.disabled = false;
               btn.style.opacity = '1';
               btn.style.cursor = 'pointer';
-              btn.title = '';
             }
           }
         });
@@ -21068,7 +21064,24 @@
       }
     }
 
-    // 2. சாரளத்தில் உள்ள '3. இதர கட்டணம்' & '4. தகவல் & ஏல கட்டணம்' பெட்டிகளில் HQ தொகையை 100% துல்லியமாகச் சேர்த்தல்
+    // 2. '3. இதர கட்டணம்' & '4. தகவல் & ஏல கட்டணம்' லேபிளின் நேர் எதிரே உள்ள Input-ஐ மட்டும் துல்லியமாக மாற்றுதல்
+    function findInputNextToExactLabel(labelStartsWith) {
+      const candidates = Array.from(document.querySelectorAll('label, span, div, p')).filter(el => {
+        if (el.offsetParent === null) return false;
+        const t = (el.textContent || '').trim();
+        return t.startsWith(labelStartsWith) && t.length < 45;
+      });
+      for (const lbl of candidates) {
+        let row = lbl.parentElement;
+        for (let step = 0; step < 3 && row; step++) {
+          const inps = Array.from(row.querySelectorAll('input')).filter(i => i.offsetParent !== null && i.type !== 'hidden');
+          if (inps.length === 1) return inps[0];
+          row = row.parentElement;
+        }
+      }
+      return null;
+    }
+
     function applyHqChargesInsideModal() {
       const modalText = document.body.innerText || '';
       const m = modalText.match(/கடன் எண்:\s*([A-Z0-9\/_-]+)/i);
@@ -21082,33 +21095,13 @@
       const noticeChg = Number(info.hq_notice_charge || 0);
       if (penal <= 0 && noticeChg <= 0) return;
 
-      // சாரளத்திற்குள் உள்ள 5 உள்ளீட்டுப் பெட்டிகளை வரிசையாக எடுத்தல்:
-      // [0] 1. செலுத்தும் வட்டி, [1] 2. வட்டி தள்ளுபடி, [2] 3. இதர கட்டணம், [3] 4. தகவல் & ஏல கட்டணம், [4] 5. குறைக்கும் அசல்
-      const modalContainer = Array.from(document.querySelectorAll('div')).find(d =>
-        d.offsetParent !== null &&
-        (d.textContent || '').includes(`கடன் எண்: ${lno}`) &&
-        (d.textContent || '').includes('3. இதர கட்டணம்') &&
-        d.querySelectorAll('input').length >= 4
-      );
-      if (!modalContainer) return;
-
-      const visibleInputs = Array.from(modalContainer.querySelectorAll('input')).filter(inp => inp.offsetParent !== null && inp.type !== 'hidden');
-      let otherInput = visibleInputs[2] || null;
-      let auctionInput = visibleInputs[3] || null;
-
-      // லேபிள் மூலம் இரட்டைச் சரிபார்ப்பு
-      for (const inp of visibleInputs) {
-        const rowEl = inp.parentElement?.parentElement || inp.parentElement;
-        const rTxt = (rowEl?.textContent || '');
-        if (rTxt.includes('3.') && rTxt.includes('இதர கட்டணம்')) otherInput = inp;
-        if (rTxt.includes('4.') && (rTxt.includes('தகவல்') || rTxt.includes('ஏல கட்டணம்'))) auctionInput = inp;
-      }
+      const otherInput = findInputNextToExactLabel('3. இதர கட்டணம்');
+      const auctionInput = findInputNextToExactLabel('4. தகவல்');
 
       if (otherInput && !otherInput.dataset.hqApplied) {
         const baseOther = Number(otherInput.value || 0);
-        const newOtherVal = baseOther + penal;
-        otherInput.value = newOtherVal;
-        otherInput.setAttribute('value', newOtherVal);
+        const finalOther = baseOther + penal;
+        otherInput.value = finalOther;
         otherInput.readOnly = true;
         otherInput.style.backgroundColor = '#ecfdf5';
         otherInput.style.borderColor = '#10b981';
@@ -21117,14 +21110,12 @@
         otherInput.dataset.hqApplied = '1';
         otherInput.dispatchEvent(new Event('input', { bubbles: true }));
         otherInput.dispatchEvent(new Event('change', { bubbles: true }));
-        otherInput.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
       }
 
       if (auctionInput && !auctionInput.dataset.hqApplied) {
         const baseAuct = Number(auctionInput.value || 0);
-        const newAuctVal = baseAuct + noticeChg;
-        auctionInput.value = newAuctVal;
-        auctionInput.setAttribute('value', newAuctVal);
+        const finalAuct = baseAuct + noticeChg;
+        auctionInput.value = finalAuct;
         auctionInput.readOnly = true;
         auctionInput.style.backgroundColor = '#ecfdf5';
         auctionInput.style.borderColor = '#10b981';
@@ -21133,11 +21124,10 @@
         auctionInput.dataset.hqApplied = '1';
         auctionInput.dispatchEvent(new Event('input', { bubbles: true }));
         auctionInput.dispatchEvent(new Event('change', { bubbles: true }));
-        auctionInput.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
       }
     }
 
-    // 3. பூட்டப்பட்ட பொத்தான்களை கிளிக் செய்தாலோ அல்லது HQ அனுமதி இன்றி Add to Cart அழுத்தினாலோ தடுத்தல்
+    // 3. பூட்டப்பட்ட பொத்தான்களை கிளிக் செய்தால் தடுத்தல்
     document.addEventListener('click', function(ev) {
       const btn = ev.target.closest('button');
       if (!btn) return;
@@ -21146,8 +21136,7 @@
       if (bText.includes('Interest') || bText.includes('Part Principal') || bText.includes('Close Loan')) {
         const card = btn.closest('.rounded-2xl, .border, .bg-white');
         if (card) {
-          const bolds = card.querySelectorAll('b, strong, span, div');
-          for (const el of bolds) {
+          for (const el of card.querySelectorAll('b, strong, span, div')) {
             const info = loanRmsDataMap[(el.textContent || '').trim()];
             if (info) {
               const st = String(info.stage || '').toUpperCase();

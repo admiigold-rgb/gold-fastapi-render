@@ -1,4 +1,5 @@
 import os
+import json
 import random
 import requests
 from datetime import datetime, timezone, timedelta
@@ -8127,7 +8128,8 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                 "release_req_status": ctrl.get("release_req_status") or "NONE",
                 "release_req_notes": ctrl.get("release_req_notes") or "",
                 "hq_penal_interest": penal_int,
-                "hq_notice_charge": notice_chg
+                "hq_notice_charge": notice_chg,
+                "scheduled_auction_date": ctrl.get("scheduled_auction_date")
             })
 
         for b_item in br_summary.values():
@@ -8199,24 +8201,63 @@ def rms_record_stage_action(loan_id: int, data: dict):
         act = str(data.get("action_stage") or "").upper()
         notes = str(data.get("notes") or "").strip()
         rpad_no = str(data.get("rpad_no") or "").strip()
-        sent_date = (data.get("sent_date") or str(datetime.now(IST).date()))[:10]
+        call_dt = (data.get("call_date") or data.get("sent_date") or str(datetime.now(IST).date()))[:10]
+        sent_date = (data.get("sent_date") or call_dt)[:10]
         deliv_status = str(data.get("delivery_status") or "SENT").upper()
         proof_url = str(data.get("proof_url") or "").strip() or None
+        call_ss_url = str(data.get("call_screenshot_url") or "").strip() or None
+        msg_ss_url = str(data.get("message_screenshot_url") or "").strip() or None
         auct_date = (data.get("scheduled_auction_date") or "").strip()[:10] or None
 
         upd = {"updated_at": datetime.now(IST).isoformat()}
 
-        if act == "1ST_CALL":
-            upd.update({"call_1_done": True, "call_1_notes": notes, "call_1_at": datetime.now(IST).isoformat()})
-        elif act == "2ND_CALL":
-            upd.update({"call_2_done": True, "call_2_notes": notes, "call_2_at": datetime.now(IST).isoformat()})
-        else:
-            hist = ctrl.get("notice_history_json") or []
-            if isinstance(hist, str):
+        hist = ctrl.get("notice_history_json") or []
+        if isinstance(hist, str):
+            try:
                 hist = json.loads(hist)
+            except Exception:
+                hist = []
+        if not isinstance(hist, list):
+            hist = []
+
+        if act == "1ST_CALL":
+            upd.update({
+                "call_1_done": True,
+                "call_1_notes": f"[{call_dt}] {notes}".strip(),
+                "call_1_at": datetime.now(IST).isoformat()
+            })
             hist.append({
-                "stage": act, "sent_date": sent_date, "rpad_no": rpad_no,
-                "delivery_status": deliv_status, "notes": notes, "proof_url": proof_url
+                "stage": "1ST_CALL",
+                "call_date": call_dt,
+                "sent_date": call_dt,
+                "notes": notes,
+                "call_screenshot_url": call_ss_url,
+                "message_screenshot_url": msg_ss_url
+            })
+            upd["notice_history_json"] = hist
+        elif act == "2ND_CALL":
+            upd.update({
+                "call_2_done": True,
+                "call_2_notes": f"[{call_dt}] {notes}".strip(),
+                "call_2_at": datetime.now(IST).isoformat()
+            })
+            hist.append({
+                "stage": "2ND_CALL",
+                "call_date": call_dt,
+                "sent_date": call_dt,
+                "notes": notes,
+                "call_screenshot_url": call_ss_url,
+                "message_screenshot_url": msg_ss_url
+            })
+            upd["notice_history_json"] = hist
+        else:
+            hist.append({
+                "stage": act,
+                "sent_date": sent_date,
+                "rpad_no": rpad_no,
+                "delivery_status": deliv_status,
+                "notes": notes,
+                "proof_url": proof_url
             })
             upd["notice_history_json"] = hist
             if act in ["READY_FOR_AUCTION", "FINAL_AUCTION"]:
@@ -8225,7 +8266,7 @@ def rms_record_stage_action(loan_id: int, data: dict):
                     upd["scheduled_auction_date"] = auct_date
 
         supabase.table("mg_rms_loan_controls").update(upd).eq("id", ctrl["id"]).execute()
-        return {"status": "success", "message": f"✅ {act} செயல்பாடு & ஆதாரம் சேமிக்கப்பட்டது!"}
+        return {"status": "success", "message": f"✅ {act} செயல்பாடு & ஆதாரங்கள் ({call_dt}) சேமிக்கப்பட்டன!"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

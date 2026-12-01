@@ -21037,5 +21037,111 @@
     }, 450);
   })();
 </script>
+  <!-- 📸 RMS HQ-ONLY ORNAMENT PHOTO VIEWER & ACCURATE DUES DISPLAY -->
+<script>
+  (function initRmsHqPhotoAndDuesDisplay() {
+    if (window._rmsHqPhotoDuesReady) return;
+    window._rmsHqPhotoDuesReady = true;
+
+    function isHeadOfficeUser() {
+      try {
+        const u = window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || 'null');
+        if (!u) return false;
+        const role = String(u.role_key || '').toUpperCase();
+        const perms = u.permissions || {};
+        return role === 'HQ_ADMIN' || role === 'ADMIN' || Boolean(perms.can_rms_admin);
+      } catch (e) {
+        return false;
+      }
+    }
+
+    window.openRmsHqOrnamentPhotoModal = function(loanNo) {
+      if (!isHeadOfficeUser()) return;
+      const list = window._rmsLatestLoans || [];
+      const ln = list.find(x => String(x.loan_no || '').trim() === String(loanNo || '').trim());
+      if (!ln) return;
+
+      const photoSrc = ln.ornament_photo || '';
+      if (!photoSrc) {
+        alert(`📸 கடன் (${loanNo}) - இந்தக் கடனுக்கு நகைப் படம் பதிவேற்றப்படவில்லை.`);
+        return;
+      }
+
+      let modal = document.getElementById('rmsHqOrnamentPhotoModal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'rmsHqOrnamentPhotoModal';
+        modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.75); z-index:99999; display:flex; align-items:center; justify-content:center; padding:16px;';
+        document.body.appendChild(modal);
+      }
+      modal.style.display = 'flex';
+      modal.innerHTML = `
+        <div style="background:#ffffff; border:2px solid #723a91; max-width:540px; width:100%;" class="rounded-3xl p-4 shadow-2xl space-y-3">
+          <div class="flex justify-between items-center border-b border-purple-200 pb-2">
+            <div>
+              <div style="color:#581c87;" class="font-black text-sm">📸 நகைப் படம் (HQ பார்வை மட்டும்) — ${ln.loan_no}</div>
+              <div class="text-[11px] font-bold text-slate-600">${ln.customer_name || '-'} | ${ln.ornaments_text || ''}</div>
+            </div>
+            <button type="button" onclick="document.getElementById('rmsHqOrnamentPhotoModal').style.display='none'" style="background:#e2e8f0; color:#0f172a;" class="px-3 py-1 rounded-xl font-black text-xs cursor-pointer">✕ மூடு</button>
+          </div>
+          <div class="bg-slate-100 rounded-2xl p-2 flex items-center justify-center max-h-[70vh] overflow-auto">
+            <img src="${photoSrc}" alt="Ornament Photo" class="max-h-[65vh] w-auto rounded-xl object-contain shadow" />
+          </div>
+        </div>
+      `;
+    };
+
+    function patchRmsTableRowsForHqPhotoAndDues() {
+      const tbody = document.getElementById('rmsLoansMainTbody');
+      const loans = window._rmsLatestLoans || [];
+      if (!tbody || !loans.length) return;
+
+      const isHq = isHeadOfficeUser();
+      const byLoanNo = {};
+      loans.forEach(x => {
+        if (x.loan_no) byLoanNo[String(x.loan_no).trim()] = x;
+      });
+
+      tbody.querySelectorAll('tr').forEach(tr => {
+        const firstCell = tr.cells[0];
+        if (!firstCell) return;
+        const m = (firstCell.innerText || '').match(/([A-Z]+\/\d+)/i);
+        const lno = m ? m[1].trim() : '';
+        const ln = byLoanNo[lno];
+        if (!ln) return;
+
+        // 1. தலைமையகத்திற்கு (HQ) மட்டும் '📸 நகை படம்' பொத்தான் காட்டுதல் (கிளைக்கு மறைப்பு)
+        const existingPhotoBtn = firstCell.querySelector('.rms-hq-only-photo-btn');
+        if (isHq) {
+          if (!existingPhotoBtn) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'rms-hq-only-photo-btn mt-1 px-2 py-0.5 rounded-lg font-extrabold text-[10px] cursor-pointer block';
+            btn.style.cssText = 'background-color:#f3e8ff; color:#581c87; border:1px solid #c084fc;';
+            btn.innerText = '📸 நகை படம்';
+            btn.onclick = function() { window.openRmsHqOrnamentPhotoModal(lno); };
+            firstCell.appendChild(btn);
+          }
+        } else if (existingPhotoBtn) {
+          existingPhotoBtn.remove();
+        }
+
+        // 2. நிலுவை (Dues) பத்தியில் வட்டி விகிதம் & HQ கட்டண விபரம் காட்டுதல்
+        const duesCell = tr.cells[2];
+        if (duesCell && !duesCell.dataset.duesEnhanced) {
+          const penal = Number(ln.hq_penal_interest || 0);
+          const nChg = Number(ln.hq_notice_charge || 0);
+          const extraTxt = (penal > 0 || nChg > 0) ? `<div class="text-[10px] text-rose-700 font-bold">பீனல்/கட்டணம்: ₹${(penal + nChg).toLocaleString('en-IN')}</div>` : '';
+          if (extraTxt) {
+            duesCell.insertAdjacentHTML('beforeend', extraTxt);
+          }
+          duesCell.dataset.duesEnhanced = '1';
+        }
+      });
+    }
+
+    setInterval(patchRmsTableRowsForHqPhotoAndDues, 700);
+  })();
+</script>
 </body>
 </html>

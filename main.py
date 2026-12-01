@@ -301,6 +301,10 @@ class StaffPayload(BaseModel):
     can_ams_branch_view_req: bool = False
     can_ams_create_asset: bool = False
     can_ams_print: bool = False
+    can_rms_admin: bool = False
+    can_rms_quality: bool = False
+    can_rms_notice: bool = False
+    can_rms_branch: bool = False
 
 class CompanyBankPayload(BaseModel):
     bank_name: str
@@ -729,7 +733,11 @@ def staff_unified_login(data: LoginRequest):
                 "can_ams_hq_approve": bool(user.get("can_ams_hq_approve", False)),
                 "can_ams_branch_view_req": bool(user.get("can_ams_branch_view_req", False)),
                 "can_ams_create_asset": bool(user.get("can_ams_create_asset", False)),
-                "can_ams_print": bool(user.get("can_ams_print", False))
+                "can_ams_print": bool(user.get("can_ams_print", False)),
+                "can_rms_admin": bool(user.get("can_rms_admin", False)),
+                "can_rms_quality": bool(user.get("can_rms_quality", False)),
+                "can_rms_notice": bool(user.get("can_rms_notice", False)),
+                "can_rms_branch": bool(user.get("can_rms_branch", False))
             }
         }
         return {"status": "success", "message": "உள்நுழைவு முடிந்தது!", "user": user_profile}
@@ -3304,6 +3312,10 @@ def update_staff(staff_id: int, data: dict):
             "can_ams_branch_view_req": bool(data.get("can_ams_branch_view_req", False)),
             "can_ams_create_asset": bool(data.get("can_ams_create_asset", False)),
             "can_ams_print": bool(data.get("can_ams_print", False)),
+            "can_rms_admin": bool(data.get("can_rms_admin", False)),
+            "can_rms_quality": bool(data.get("can_rms_quality", False)),
+            "can_rms_notice": bool(data.get("can_rms_notice", False)),
+            "can_rms_branch": bool(data.get("can_rms_branch", False)),
             
         }
         if data.get("password"):
@@ -7724,5 +7736,401 @@ def decide_asset_movement_v2(mov_id: int, data: dict):
                 "status": "REJECTED", "approved_by": approver_id, "approved_at": datetime.now(IST).isoformat()
             }).eq("id", mov_id).execute()
             return {"status": "success", "message": "❌ கோரிக்கை நிராகரிக்கப்பட்டது."}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# ==============================================================================
+# 🛡️ ENTERPRISE RMS - GOLD LOAN RISK MANAGEMENT SYSTEM (REAL-TIME LTV & 10-STAGE ENGINE)
+# ==============================================================================
+
+def _purity_to_factor(purity_str: str) -> float:
+    p = str(purity_str or "22CT").strip().upper()
+    if "24" in p or "999" in p or "100" in p:
+        return 1.00
+    if "20" in p or "833" in p:
+        return 20.0 / 22.0
+    if "18" in p or "750" in p:
+        return 18.0 / 22.0
+    return 1.00  # 22CT / 916 சந்தை விலைக்கு 100% இணை
+
+
+def _map_slab_to_stage(slab_idx: int, total_slabs: int) -> str:
+    # பயனர் கொடுத்த துல்லியமான 2, 3, 4, 5, 6 Slab விதிகள்
+    if total_slabs <= 2:
+        return "AUCTION_REMINDER" if slab_idx <= 1 else "READY_FOR_AUCTION"
+    if total_slabs == 3:
+        return ["INTEREST_REMINDER", "AUCTION_REMINDER", "READY_FOR_AUCTION"][min(slab_idx - 1, 2)]
+    if total_slabs == 4:
+        return ["2ND_CALL", "INTEREST_REMINDER", "AUCTION_REMINDER", "READY_FOR_AUCTION"][min(slab_idx - 1, 3)]
+    # 5 அல்லது 6 ஸ்லேப்களுக்கு முதல் 5 ஸ்லேப்கள் வரிசையாக
+    return ["1ST_CALL", "2ND_CALL", "INTEREST_REMINDER", "AUCTION_REMINDER", "READY_FOR_AUCTION"][min(max(slab_idx - 1, 0), 4)]
+
+
+@app.get("/api/rms/portfolio")
+def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
+    try:
+        today_dt = datetime.now(IST).date()
+
+        # 1. இன்றைய 22CT சந்தை தங்க விலை எடுத்தல்
+        rate_res = supabase.table("mg_daily_gold_rates").select("*").order("id", desc=True).limit(1).execute().data or []
+        base_22ct_rate = float(rate_res[0].get("rate_22ct") or rate_res[0].get("gold_rate_22k") or 7200.0) if rate_res else 7200.0
+        sim_rate = max(base_22ct_rate - float(rate_drop_per_gram or 0.0), 100.0)
+
+        # 2. கிளைகள், வாடிக்கையாளர்கள், திட்டங்கள், Active கடன்கள் & RMS கட்டுப்பாடுகள்
+        branches = supabase.table("mg_branches").select("id, branch_name, branch_code").execute().data or []
+        br_map = {b["id"]: b["branch_name"] for b in branches}
+
+        custs = supabase.table("mg_customers").select("id, customer_code, full_name, mobile, address").execute().data or []
+        cust_map = {c["id"]: c for c in custs}
+
+        schemes = supabase.table("mg_loan_schemes").select("*").execute().data or []
+        sch_map = {s["scheme_name"]: s for s in schemes}
+
+        lq = supabase.table("mg_gold_loans").select("*").eq("status", "ACTIVE").order("id", desc=True)
+        if branch_id:
+            lq = lq.eq("branch_id", branch_id)
+        loans = lq.limit(2000).execute().data or []
+
+        ctrls = supabase.table("mg_rms_loan_controls").select("*").execute().data or []
+        ctrl_map = {c["loan_id"]: c for c in ctrls}
+
+        # Auto-Revert Expired Auction Hold (15 நாட்கள் முடிந்தால் தானே AUCTION நிலைக்கு மாறும்)
+        for c in ctrls:
+            if c.get("hold_status") == "APPROVED" and c.get("hold_until_date"):
+                try:
+                    h_end = datetime.strptime(str(c["hold_until_date"])[:10], "%Y-%m-%d").date()
+                    if h_end < today_dt:
+                        supabase.table("mg_rms_loan_controls").update({
+                            "hold_status": "EXPIRED", "current_stage": "AUCTION"
+                        }).eq("id", c["id"]).execute()
+                        c["hold_status"] = "EXPIRED"
+                        c["current_stage"] = "AUCTION"
+                except Exception:
+                    pass
+
+        loan_rows = []
+        br_summary = {}
+
+        for ln in loans:
+            lid = ln["id"]
+            bid = ln.get("branch_id") or 1
+            bname = br_map.get(bid, f"Branch #{bid}")
+            cust = cust_map.get(ln.get("customer_id"), {})
+            sch = sch_map.get(ln.get("scheme_name"), {})
+            ctrl = ctrl_map.get(lid, {})
+
+            principal = float(ln.get("outstanding_principal") if ln.get("outstanding_principal") is not None else ln.get("loan_amount") or 0)
+            ref_date_str = str(ln.get("last_interest_paid_date") or ln.get("transaction_date") or today_dt)[:10]
+            try:
+                ref_dt = datetime.strptime(ref_date_str, "%Y-%m-%d").date()
+            except Exception:
+                ref_dt = today_dt
+            due_days = max((today_dt - ref_dt).days, 1)
+
+            # ஸ்லேப் & வட்டி விகிதம் கண்டறிதல்
+            slabs = sch.get("interest_slabs") or []
+            if isinstance(slabs, str):
+                try:
+                    slabs = json.loads(slabs)
+                except Exception:
+                    slabs = []
+
+            applied_rate = 18.0
+            active_slab_idx = 1
+            for idx, sl in enumerate(slabs, start=1):
+                d_from = int(sl.get("from_days") or sl.get("min_days") or 0)
+                d_to = int(sl.get("to_days") or sl.get("max_days") or 9999)
+                r_val = float(sl.get("interest_rate") or sl.get("rate") or 18.0)
+                if d_from <= due_days <= d_to:
+                    applied_rate = r_val
+                    active_slab_idx = idx
+                    break
+                if due_days > d_to:
+                    applied_rate = r_val
+                    active_slab_idx = idx
+
+            accrued_int = round((principal * (applied_rate / 100.0) * due_days) / 365.0, 2)
+            notice_chg = float(ctrl.get("hq_notice_charge") or 0.0)
+            penal_int = float(ctrl.get("hq_penal_interest") or 0.0)
+            total_dues = round(principal + accrued_int + notice_chg + penal_int, 2)
+
+            # Appraiser எடிட் செய்த எடை/தரம் இருந்தால் அதை எடுத்தல்
+            eff_net_wt = float(ctrl.get("audited_net_weight") or ln.get("total_net_weight") or 0)
+            eff_purity = ctrl.get("audited_purity") or "22CT"
+            p_factor = _purity_to_factor(eff_purity)
+
+            market_val = round(eff_net_wt * p_factor * sim_rate, 2)
+            melt_val = round(market_val * 0.97, 2)  # 97% Realizable Melt Value
+            safety_margin = round(melt_val - total_dues, 2)
+            safety_margin_pct = round((safety_margin / market_val) * 100.0, 2) if market_val > 0 else 0.0
+            ltv_pct = round((total_dues / market_val) * 100.0, 2) if market_val > 0 else 999.0
+
+            # 4-Color Risk Zone
+            if ltv_pct > 95.0 or total_dues > market_val:
+                risk_zone = "CRITICAL"
+            elif ltv_pct >= 85.0 or due_days > 90:
+                risk_zone = "HIGH_RISK"
+            elif ltv_pct >= 75.0 or due_days >= 60:
+                risk_zone = "WATCHLIST"
+            else:
+                risk_zone = "SAFE"
+
+            # 10-Stage Automated Lifecycle (Priority Order)
+            tenure_days = int(sch.get("tenure_months") or 12) * 30
+            if ctrl.get("current_stage") == "AUCTIONED":
+                stage = "AUCTIONED"
+            elif ctrl.get("hold_status") == "APPROVED":
+                stage = "AUCTION_HOLD"
+            elif ctrl.get("is_low_purity"):
+                stage = "RISK_PACKET"
+            elif ctrl.get("scheduled_auction_date") and str(ctrl["scheduled_auction_date"])[:10] <= str(today_dt):
+                stage = "AUCTION"
+            elif ctrl.get("final_notice_sent_date"):
+                stage = "READY_FOR_AUCTION"
+            elif due_days < tenure_days and ltv_pct >= 95.0:
+                stage = "MARGIN_CALL"
+            elif due_days >= tenure_days or ltv_pct >= 95.0:
+                stage = "READY_FOR_AUCTION"
+            elif ltv_pct >= 90.0:
+                stage = "AUCTION_REMINDER"
+            elif ltv_pct >= 85.0:
+                stage = "INTEREST_REMINDER"
+            else:
+                stage = _map_slab_to_stage(active_slab_idx, len(slabs))
+
+            # கிளை சுருக்கம் சேர்த்தல்
+            if bid not in br_summary:
+                br_summary[bid] = {
+                    "branch_id": bid, "branch_name": bname, "loan_count": 0,
+                    "total_dues": 0.0, "total_market_val": 0.0, "total_melt_val": 0.0,
+                    "critical_count": 0, "high_risk_count": 0, "risk_packet_count": 0
+                }
+            bs = br_summary[bid]
+            bs["loan_count"] += 1
+            bs["total_dues"] = round(bs["total_dues"] + total_dues, 2)
+            bs["total_market_val"] = round(bs["total_market_val"] + market_val, 2)
+            bs["total_melt_val"] = round(bs["total_melt_val"] + melt_val, 2)
+            if risk_zone == "CRITICAL":
+                bs["critical_count"] += 1
+            if risk_zone == "HIGH_RISK":
+                bs["high_risk_count"] += 1
+            if stage == "RISK_PACKET":
+                bs["risk_packet_count"] += 1
+
+            loan_rows.append({
+                "loan_id": lid,
+                "loan_no": ln.get("loan_no"),
+                "branch_id": bid,
+                "branch_name": bname,
+                "customer_name": cust.get("full_name", "-"),
+                "customer_mobile": cust.get("mobile", "-"),
+                "customer_address": cust.get("address", "-"),
+                "scheme_name": ln.get("scheme_name"),
+                "due_days": due_days,
+                "principal": principal,
+                "accrued_interest": accrued_int,
+                "total_dues": total_dues,
+                "net_weight": eff_net_wt,
+                "purity": eff_purity,
+                "market_value": market_val,
+                "melt_value": melt_val,
+                "safety_margin": safety_margin,
+                "safety_margin_pct": safety_margin_pct,
+                "ltv_pct": ltv_pct,
+                "risk_zone": risk_zone,
+                "stage": stage,
+                "is_low_purity": bool(ctrl.get("is_low_purity", False)),
+                "quality_remarks": ctrl.get("quality_remarks") or "",
+                "call_1_done": bool(ctrl.get("call_1_done", False)),
+                "call_2_done": bool(ctrl.get("call_2_done", False)),
+                "notice_history": ctrl.get("notice_history_json") or [],
+                "hold_status": ctrl.get("hold_status") or "NONE",
+                "hold_until_date": ctrl.get("hold_until_date"),
+                "hold_reason": ctrl.get("hold_reason") or "",
+                "hold_letter_url": ctrl.get("hold_letter_url") or "",
+                "release_req_status": ctrl.get("release_req_status") or "NONE",
+                "release_req_notes": ctrl.get("release_req_notes") or "",
+                "hq_penal_interest": penal_int,
+                "hq_notice_charge": notice_chg
+            })
+
+        for b_item in br_summary.values():
+            b_item["avg_ltv"] = round((b_item["total_dues"] / b_item["total_market_val"]) * 100.0, 2) if b_item["total_market_val"] > 0 else 0.0
+            b_item["net_margin"] = round(b_item["total_melt_val"] - b_item["total_dues"], 2)
+
+        return {
+            "status": "success",
+            "live_22ct_rate": base_22ct_rate,
+            "simulated_22ct_rate": sim_rate,
+            "branch_summary": list(br_summary.values()),
+            "loans": loan_rows
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"RMS கணக்கீட்டுப் பிழை: {str(e)}")
+
+
+def _ensure_rms_ctrl_row(loan_id: int):
+    ex = supabase.table("mg_rms_loan_controls").select("*").eq("loan_id", loan_id).execute().data or []
+    if ex:
+        return ex[0]
+    ln = supabase.table("mg_gold_loans").select("id, loan_no, branch_id").eq("id", loan_id).execute().data or []
+    if not ln:
+        raise HTTPException(status_code=404, detail="கடன் விபரம் கிடைக்கவில்லை.")
+    ins = supabase.table("mg_rms_loan_controls").insert({
+        "loan_id": loan_id, "loan_no": ln[0]["loan_no"], "branch_id": ln[0].get("branch_id") or 1
+    }).execute()
+    return ins.data[0]
+
+
+# Appraiser: தரம் குறைந்த நகையை மட்டும் தேர்வு செய்து விபரம் உள்ளிடுதல்
+@app.post("/api/rms/loan/{loan_id}/quality-update")
+def rms_quality_update(loan_id: int, data: dict):
+    try:
+        ctrl = _ensure_rms_ctrl_row(loan_id)
+        is_low = bool(data.get("is_low_purity", True))
+        aud_purity = str(data.get("audited_purity") or "").strip() or None
+        aud_wt = float(data.get("audited_net_weight") or 0) or None
+        rem = str(data.get("quality_remarks") or "").strip()
+        staff_id = int(data.get("staff_id") or 1)
+
+        if is_low and not rem:
+            raise HTTPException(status_code=400, detail="தரம் குறைந்த விவரத்தைக் கட்டாயம் உள்ளிடவும்.")
+
+        supabase.table("mg_rms_loan_controls").update({
+            "is_low_purity": is_low,
+            "audited_purity": aud_purity,
+            "audited_net_weight": aud_wt,
+            "quality_remarks": rem,
+            "current_stage": "RISK_PACKET" if is_low else "NORMAL",
+            "quality_checked_by": staff_id,
+            "quality_checked_at": datetime.now(IST).isoformat(),
+            "updated_at": datetime.now(IST).isoformat()
+        }).eq("id", ctrl["id"]).execute()
+
+        return {"status": "success", "message": "🚨 தரம் குறைந்த நகை Risk Packet-ஆகப் பதிவு செய்யப்பட்டது!" if is_low else "✅ நகை தரம் சரிபார்க்கப்பட்டது."}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ஒவ்வொரு நிலையிலும் (1st Call / 2nd Call / Notice / RPAD / Ack) ஆதாரம் பதிவு செய்தல்
+@app.post("/api/rms/loan/{loan_id}/stage-action")
+def rms_record_stage_action(loan_id: int, data: dict):
+    try:
+        ctrl = _ensure_rms_ctrl_row(loan_id)
+        act = str(data.get("action_stage") or "").upper()
+        notes = str(data.get("notes") or "").strip()
+        rpad_no = str(data.get("rpad_no") or "").strip()
+        sent_date = (data.get("sent_date") or str(datetime.now(IST).date()))[:10]
+        deliv_status = str(data.get("delivery_status") or "SENT").upper()
+        proof_url = str(data.get("proof_url") or "").strip() or None
+        auct_date = (data.get("scheduled_auction_date") or "").strip()[:10] or None
+
+        upd = {"updated_at": datetime.now(IST).isoformat()}
+
+        if act == "1ST_CALL":
+            upd.update({"call_1_done": True, "call_1_notes": notes, "call_1_at": datetime.now(IST).isoformat()})
+        elif act == "2ND_CALL":
+            upd.update({"call_2_done": True, "call_2_notes": notes, "call_2_at": datetime.now(IST).isoformat()})
+        else:
+            hist = ctrl.get("notice_history_json") or []
+            if isinstance(hist, str):
+                hist = json.loads(hist)
+            hist.append({
+                "stage": act, "sent_date": sent_date, "rpad_no": rpad_no,
+                "delivery_status": deliv_status, "notes": notes, "proof_url": proof_url
+            })
+            upd["notice_history_json"] = hist
+            if act in ["READY_FOR_AUCTION", "FINAL_AUCTION"]:
+                upd["final_notice_sent_date"] = sent_date
+                if auct_date:
+                    upd["scheduled_auction_date"] = auct_date
+
+        supabase.table("mg_rms_loan_controls").update(upd).eq("id", ctrl["id"]).execute()
+        return {"status": "success", "message": f"✅ {act} செயல்பாடு & ஆதாரம் சேமிக்கப்பட்டது!"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# Auction Hold (அதிகபட்சம் 15 நாட்கள்) கோரிக்கை & HQ ஒப்புதல்
+@app.post("/api/rms/loan/{loan_id}/hold")
+def rms_auction_hold_flow(loan_id: int, data: dict):
+    try:
+        ctrl = _ensure_rms_ctrl_row(loan_id)
+        mode = str(data.get("mode") or "REQUEST").upper()  # REQUEST | APPROVE | REJECT
+        if mode == "REQUEST":
+            days = min(max(int(data.get("hold_days") or 7), 1), 15)
+            until_dt = (datetime.now(IST).date() + timedelta(days=days)).strftime("%Y-%m-%d")
+            supabase.table("mg_rms_loan_controls").update({
+                "hold_status": "PENDING_HQ",
+                "hold_until_date": until_dt,
+                "hold_reason": str(data.get("reason") or "").strip(),
+                "hold_letter_url": str(data.get("letter_url") or "").strip() or None
+            }).eq("id", ctrl["id"]).execute()
+            return {"status": "success", "message": f"✅ {days} நாட்கள் Auction Hold கோரிக்கை HQ ஒப்புதலுக்கு அனுப்பப்பட்டது!"}
+        elif mode == "APPROVE":
+            supabase.table("mg_rms_loan_controls").update({
+                "hold_status": "APPROVED", "current_stage": "AUCTION_HOLD"
+            }).eq("id", ctrl["id"]).execute()
+            return {"status": "success", "message": "✅ Auction Hold அனுமதிக்கப்பட்டது!"}
+        else:
+            supabase.table("mg_rms_loan_controls").update({"hold_status": "NONE"}).eq("id", ctrl["id"]).execute()
+            return {"status": "success", "message": "❌ Hold கோரிக்கை நிராகரிக்கப்பட்டது."}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# Ready For Auction / Auction பாக்கெட் திருப்ப கிளை வேண்டுகோள் & HQ Penal Interest ஒப்புதல்
+@app.post("/api/rms/loan/{loan_id}/release-approval")
+def rms_release_approval_flow(loan_id: int, data: dict):
+    try:
+        ctrl = _ensure_rms_ctrl_row(loan_id)
+        mode = str(data.get("mode") or "REQUEST").upper()  # REQUEST | APPROVE | REJECT
+        if mode == "REQUEST":
+            supabase.table("mg_rms_loan_controls").update({
+                "release_req_status": "PENDING_HQ",
+                "release_req_notes": str(data.get("notes") or "").strip()
+            }).eq("id", ctrl["id"]).execute()
+            return {"status": "success", "message": "✅ ஏல பாக்கெட் திருப்ப HQ அனுமதிக் கோரிக்கை அனுப்பப்பட்டது!"}
+        elif mode == "APPROVE":
+            penal = float(data.get("penal_interest") or 0)
+            n_chg = float(data.get("notice_charge") or 0)
+            approver_id = int(data.get("approver_id") or 1)
+            supabase.table("mg_rms_loan_controls").update({
+                "release_req_status": "APPROVED",
+                "hq_penal_interest": penal,
+                "hq_notice_charge": n_chg,
+                "release_approved_by": approver_id
+            }).eq("id", ctrl["id"]).execute()
+            return {"status": "success", "message": f"✅ திருப்ப அனுமதி அளிக்கப்பட்டது! (Penal: ₹{penal}, Notice: ₹{n_chg})"}
+        else:
+            supabase.table("mg_rms_loan_controls").update({"release_req_status": "REJECTED"}).eq("id", ctrl["id"]).execute()
+            return {"status": "success", "message": "❌ திருப்ப அனுமதி நிராகரிக்கப்பட்டது."}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ஏலம் முடிந்த கணக்கு பதிவு (Auctioned Settlement)
+@app.post("/api/rms/loan/{loan_id}/settle-auctioned")
+def rms_settle_auctioned(loan_id: int, data: dict):
+    try:
+        ctrl = _ensure_rms_ctrl_row(loan_id)
+        sale_amt = float(data.get("auction_sale_amount") or 0)
+        buyer = str(data.get("buyer_name") or "").strip()
+        a_date = (data.get("auctioned_date") or str(datetime.now(IST).date()))[:10]
+
+        supabase.table("mg_rms_loan_controls").update({
+            "current_stage": "AUCTIONED",
+            "auction_sale_amount": sale_amt,
+            "auction_buyer_name": buyer,
+            "auctioned_date": a_date
+        }).eq("id", ctrl["id"]).execute()
+
+        supabase.table("mg_gold_loans").update({
+            "status": "AUCTIONED", "closed_date": a_date
+        }).eq("id", loan_id).execute()
+
+        return {"status": "success", "message": "✅ நகைக்கடன் ஏலம் (AUCTIONED) கணக்கு முடிக்கப்பட்டது!"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

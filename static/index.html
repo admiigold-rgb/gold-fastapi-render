@@ -20952,5 +20952,154 @@
     }, true);
   })();
 </script>
+  <!-- ⏱️ RMS 12-HOUR HQ RELEASE APPROVAL BADGE + PENAL & OTHER CHARGES ON ACTIVE LOAN & CART -->
+<script>
+  (function initRms12HourApprovalAndCharges() {
+    if (window._rms12HrApprovalReady) return;
+    window._rms12HrApprovalReady = true;
+
+    let loanRmsDataMap = {};
+
+    const origFetch = window.fetch;
+    window.fetch = async function(resource, config) {
+      const urlStr = typeof resource === 'string' ? resource : (resource && resource.url ? resource.url : '');
+      const resp = await origFetch.apply(this, arguments);
+      try {
+        if (urlStr.includes('/api/customer/') && urlStr.includes('/active-loans')) {
+          resp.clone().json().then(d => {
+            if (d && Array.isArray(d.data)) {
+              d.data.forEach(ln => {
+                if (ln && ln.rms_info) {
+                  if (ln.id) loanRmsDataMap[ln.id] = ln.rms_info;
+                  if (ln.loan_no) loanRmsDataMap[String(ln.loan_no).trim()] = ln.rms_info;
+                }
+              });
+              setTimeout(paintRms12HrInfoOnActiveCards, 150);
+            }
+          }).catch(() => {});
+        }
+      } catch (e) {}
+      return resp;
+    };
+
+    function isValid12HrApproval(info) {
+      if (!info) return false;
+      if (String(info.release_req_status || '').toUpperCase() !== 'APPROVED') return false;
+      if (info.release_12h_valid === false) return false;
+      if (info.release_approved_at) {
+        const dt = new Date(info.release_approved_at);
+        if (!isNaN(dt.getTime())) {
+          const diffHours = (Date.now() - dt.getTime()) / (1000 * 60 * 60);
+          return diffHours >= 0 && diffHours <= 12.0;
+        }
+      }
+      return Boolean(info.release_12h_valid);
+    }
+
+    function paintRms12HrInfoOnActiveCards() {
+      const keys = Object.keys(loanRmsDataMap);
+      if (!keys.length) return;
+
+      const els = document.querySelectorAll('b, strong, span, div');
+      for (const el of els) {
+        if (el.children.length > 0) continue;
+        const lno = (el.textContent || '').trim();
+        const info = loanRmsDataMap[lno];
+        if (!info) continue;
+
+        const card = el.closest('.rounded-2xl, .border, .bg-white');
+        if (!card) continue;
+
+        const existing = card.querySelector('.rms-12hr-charge-banner');
+        if (existing) existing.remove();
+
+        const st = String(info.stage || 'NORMAL').toUpperCase();
+        const penal = Number(info.hq_penal_interest || 0);
+        const otherChg = Number(info.hq_notice_charge || 0);
+        const valid12h = isValid12HrApproval(info);
+        const hoursLeft = info.release_hours_left ? `${info.release_hours_left}h` : '12h';
+
+        if (st === 'AUCTION' || st === 'READY_FOR_AUCTION' || penal > 0 || otherChg > 0 || String(info.release_req_status || '').toUpperCase() === 'EXPIRED') {
+          const box = document.createElement('div');
+          box.className = 'rms-12hr-charge-banner my-1.5 p-2 rounded-xl text-[10.5px] font-bold space-y-0.5';
+
+          if (valid12h) {
+            box.style.cssText = 'background-color:#ecfdf5; border:1.5px solid #10b981; color:#065f46;';
+            box.innerHTML = `
+              <div>🔓 HQ Release Approved (செல்லுபடியாகும் நேரம்: <b>${hoursLeft}</b> / 12 மணி நேரம்)</div>
+              <div>💰 பீனல் வட்டி: <b>₹${penal.toLocaleString('en-IN')}</b> | இதர/நோட்டீஸ் கட்டணம்: <b>₹${otherChg.toLocaleString('en-IN')}</b></div>
+            `;
+          } else {
+            const expText = String(info.release_req_status || '').toUpperCase() === 'EXPIRED'
+              ? '⏰ 12 மணி நேர HQ அனுமதி காலாவதியாகிவிட்டது! மீண்டும் HQ அனுமதி பெறவும்.'
+              : '🔒 ஏல பாக்கெட் திருப்ப HQ அனுமதி தேவை (12 மணி நேரம் வேலிடிட்டி)';
+            box.style.cssText = 'background-color:#fef2f2; border:1.5px solid #f87171; color:#991b1b;';
+            box.innerHTML = `
+              <div>🔥 RMS நிலை: <b>${st}</b> ${info.scheduled_auction_date ? `| ஏலத் தேதி: <b>${info.scheduled_auction_date}</b>` : ''}</div>
+              <div>${expText}</div>
+              ${(penal > 0 || otherChg > 0) ? `<div>பீனல்: ₹${penal.toLocaleString('en-IN')} | இதர கட்டணம்: ₹${otherChg.toLocaleString('en-IN')}</div>` : ''}
+            `;
+          }
+          el.parentElement.insertAdjacentElement('afterend', box);
+        }
+      }
+    }
+
+    // Full Closure சாரளத்தில் 12 மணி நேர வேலிடிட்டி சரிபார்ப்பு & பீனல்/இதர கட்டணங்களைச் சேர்த்தல்
+    document.addEventListener('click', function(ev) {
+      const btn = ev.target.closest('button');
+      if (!btn) return;
+      const bText = (btn.textContent || '').trim();
+      if (!bText.includes('Add to Cart') && !bText.includes('கூடையில் சேர்')) return;
+
+      const modalText = document.body.innerText || '';
+      const m = modalText.match(/கடன் எண்:\s*([A-Z0-9\/_-]+)/i);
+      if (!m || !m[1]) return;
+
+      const lno = m[1].trim();
+      const info = loanRmsDataMap[lno];
+      if (!info) return;
+
+      const st = String(info.stage || '').toUpperCase();
+      if (st === 'AUCTION' || st === 'READY_FOR_AUCTION') {
+        const valid12h = isValid12HrApproval(info);
+        if (!valid12h) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          ev.stopImmediatePropagation();
+          alert(
+            `🔒 கடன் (${lno}) '${st}' நிலையில் உள்ளது!\n\n` +
+            `HQ Release Approval பெறப்படவில்லை அல்லது 12 மணி நேர வேலிடிட்டி முடிந்துவிட்டது.\n` +
+            `12 மணி நேரத்திற்குள் HQ அனுமதி பெற்ற பின்னரே கடனை முடிக்க / கூடையில் சேர்க்க முடியும்.`
+          );
+          return false;
+        }
+
+        // 12 மணி நேரத்திற்குள் அனுமதி இருந்தால், பீனல் & இதர கட்டணங்களை cart item meta-வில் இணைத்தல்
+        setTimeout(() => {
+          const penal = Number(info.hq_penal_interest || 0);
+          const otherChg = Number(info.hq_notice_charge || 0);
+          if ((penal > 0 || otherChg > 0) && Array.isArray(window.transactionCart)) {
+            const targetItem = window.transactionCart.find(it => String(it.loan_no || '').trim() === lno && it.is_repayment);
+            if (targetItem) {
+              targetItem.repayment_meta = targetItem.repayment_meta || {};
+              if (!targetItem.repayment_meta._hqChargesAdded) {
+                targetItem.repayment_meta.hq_penal_interest = penal;
+                targetItem.repayment_meta.hq_notice_charge = otherChg;
+                targetItem.repayment_meta._hqChargesAdded = true;
+                const extraTotal = penal + otherChg;
+                targetItem.debit = Number(targetItem.debit || 0) + extraTotal;
+                targetItem.net_amount = Number(targetItem.net_amount || 0) + extraTotal;
+                if (typeof window.renderCart === 'function') window.renderCart();
+              }
+            }
+          }
+        }, 80);
+      }
+    }, true);
+
+    setInterval(paintRms12HrInfoOnActiveCards, 1200);
+  })();
+</script>
 </body>
 </html>

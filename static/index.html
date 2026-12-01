@@ -20393,5 +20393,146 @@
     }, 650);
   })();
 </script>
+  <!-- ⚡ ONE-CLICK APPROVED LTV DEVIATION -> DIRECT TO TRANSACTION CART -->
+<script>
+  (function initDirectDeviationToCartBridge() {
+    if (window._directDevCartBridgeReady) return;
+    window._directDevCartBridgeReady = true;
+
+    let currentCustId = null;
+    let activeDeviations = [];
+
+    const origFetch = window.fetch;
+    window.fetch = async function(input, init) {
+      const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+      const resp = await origFetch.apply(this, arguments);
+      try {
+        const m = url.match(/\/api\/customer\/(\d+)\//);
+        if (m && m[1]) {
+          currentCustId = parseInt(m[1], 10);
+          pollCustomerDeviations();
+        }
+        if (url.includes('/api/loan/request-deviation')) {
+          setTimeout(pollCustomerDeviations, 500);
+        }
+      } catch (e) {}
+      return resp;
+    };
+
+    async function pollCustomerDeviations() {
+      if (!currentCustId) return;
+      try {
+        const res = await origFetch(`/api/customer/${currentCustId}/approved-deviations?t=` + Date.now());
+        if (res.ok) {
+          const out = await res.json();
+          activeDeviations = out.data || [];
+          renderDeviationBanner();
+        }
+      } catch (e) {}
+    }
+
+    window.pushApprovedDeviationDirectToCart = function(devId) {
+      const dev = activeDeviations.find(x => x.id === devId);
+      if (!dev) return;
+
+      const approvedAmt = parseFloat(dev.approved_loan_amount || dev.requested_loan_amount || 0);
+      const loanNo = (dev.loan_no || '').trim();
+      const ornaments = Array.isArray(dev.ornaments_json) ? dev.ornaments_json : [];
+
+      // படிவத்தில் உள்ள உள்ளீடுகளை நிரப்பி நேரடியாக கார்ட்டில் சேர்த்தல்
+      const amtInput = document.getElementById('pawn_loan_amount') || document.getElementById('loan_amount');
+      if (amtInput) amtInput.value = approvedAmt;
+
+      // ஏற்கனவே கார்ட்டில் சேர்க்கப்பட்டிருந்தால் இரட்டிப்பதைத் தடுத்தல்
+      if (Array.isArray(window.transactionCart)) {
+        const alreadyInCart = window.transactionCart.some(it => (it.loan_no && it.loan_no === loanNo) || it.deviation_id === dev.id);
+        if (alreadyInCart) {
+          alert("✅ இந்தக் கடன் ஏற்கனவே பரிவர்த்தனை கூடையில் உள்ளது!");
+          return;
+        }
+
+        window.transactionCart.push({
+          is_new_pawn: true,
+          deviation_id: dev.id,
+          loan_no: loanNo,
+          description: `புதிய நகைக்கடன் (${loanNo}) [HQ LTV Approved]`,
+          debit: approvedAmt,
+          credit: 0,
+          net_amount: approvedAmt,
+          pawn_meta: {
+            loan_no: loanNo,
+            scheme_name: dev.scheme_name || '',
+            total_gross_weight: parseFloat(dev.total_gross_weight || 0),
+            total_net_weight: parseFloat(dev.total_net_weight || 0),
+            loan_amount: approvedAmt,
+            charges_amount: 0,
+            ornament_photo: dev.ornament_photo || null,
+            items: ornaments
+          }
+        });
+
+        if (typeof window.renderCart === 'function') window.renderCart();
+        else if (typeof window.updateCartUI === 'function') window.updateCartUI();
+
+        activeDeviations = activeDeviations.filter(x => x.id !== dev.id);
+        renderDeviationBanner();
+        alert(`🎉 HQ ஒப்புதல் பெற்ற ₹${approvedAmt.toLocaleString('en-IN')} நகைக்கடன் (${loanNo}) நேரடியாகப் பரிவர்த்தனை கூடையில் சேர்க்கப்பட்டது!`);
+      } else {
+        // Fallback: படிவத்தின் Add to Cart பொத்தானை LTV சரிபார்ப்பைத் தாண்டி இயக்குதல்
+        window._bypassLtvDeviationCheck = approvedAmt;
+        const addBtn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('கூடையில் சேர்') || (b.textContent || '').includes('Add to Cart'));
+        if (addBtn) addBtn.click();
+      }
+    };
+
+    function renderDeviationBanner() {
+      let box = document.getElementById('hqApprovedDeviationLiveBanner');
+      if (!activeDeviations.length) {
+        if (box) box.remove();
+        return;
+      }
+
+      const targetParent = document.getElementById('counterTab') || document.body;
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'hqApprovedDeviationLiveBanner';
+        box.className = 'my-2 space-y-2';
+        const firstCard = targetParent.querySelector('.bg-white, .rounded-3xl');
+        if (firstCard && firstCard.parentNode) firstCard.parentNode.insertBefore(box, firstCard.nextSibling);
+      }
+
+      box.innerHTML = activeDeviations.map(d => {
+        const isApp = d.status === 'APPROVED';
+        const appAmt = parseFloat(d.approved_loan_amount || d.requested_loan_amount || 0);
+        return isApp ? `
+          <div style="background-color:#ecfdf5; border:2px solid #059669;" class="p-3 rounded-2xl flex flex-wrap items-center justify-between gap-2 shadow-sm">
+            <div>
+              <span style="color:#065f46;" class="font-black text-xs">✅ HQ LTV Deviation ஒப்புதல் கிடைத்துவிட்டது! (${d.loan_no || 'New Loan'})</span>
+              <span class="block text-[11px] font-bold text-slate-700">அனுமதிக்கப்பட்ட கடன் தொகை: <b>₹${appAmt.toLocaleString('en-IN')}</b> (${d.scheme_name || ''})</span>
+            </div>
+            <button type="button" onclick="window.pushApprovedDeviationDirectToCart(${d.id})" style="background-color:#059669; color:#ffffff;" class="px-4 py-2 rounded-xl font-black text-xs cursor-pointer shadow">
+              🛒 நேரடியாகக் கூடையில் சேர் (Add to Cart)
+            </button>
+          </div>
+        ` : `
+          <div style="background-color:#fffbeb; border:1.5px solid #f59e0b;" class="p-2.5 rounded-2xl flex flex-wrap items-center justify-between gap-2">
+            <span style="color:#78350f;" class="font-extrabold text-xs">⏳ LTV Deviation ஒப்புதல் நிலுவையில் உள்ளது (${d.loan_no || ''}) — கோரிய தொகை: ₹${parseFloat(d.requested_loan_amount || 0).toLocaleString('en-IN')}</span>
+            <button type="button" onclick="window.pollCustomerDeviations && window.pollCustomerDeviations()" style="background-color:#fef3c7; color:#78350f; border:1px solid #f59e0b;" class="px-3 py-1 rounded-xl font-bold text-[11px] cursor-pointer">🔄 நிலை சரிபார்</button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    setInterval(() => {
+      const gCust = window.selectedCustomer || window.currentCustomer || window.activeCustomer;
+      if (gCust && gCust.id && currentCustId !== gCust.id) {
+        currentCustId = gCust.id;
+      }
+      if (currentCustId && activeDeviations.some(x => x.status === 'PENDING')) {
+        pollCustomerDeviations();
+      }
+    }, 4000);
+  })();
+</script>
 </body>
 </html>

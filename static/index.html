@@ -4540,7 +4540,7 @@
       const lastItem = cartItems[cartItems.length - 1];
       if (confirm(`கடைசியாகச் சேர்த்த '${lastItem.title}' ஐ கூடையில் இருந்து நீக்க விரும்புகிறீர்களா?`)) {
         // புதிய அடகுக் கடனாக இருந்தால் மட்டுமே சர்வரில் இருந்து நீக்க வேண்டும்
-        if (!lastItem.is_repayment) {
+        if (!lastItem.is_repayment && lastItem.loan_id) {
           try { await fetch(`/api/loan/${lastItem.loan_id}`, { method: 'DELETE' }); } catch(e) {}
           fetchAutoLoanNumber();
         }
@@ -5095,7 +5095,7 @@
           const loanDiv = document.createElement('div');
           loanDiv.className = "p-3 bg-purple-50/50 rounded-xl border border-purple-200 text-xs space-y-1.5";
           
-          let itemsHtml = (loan.test_gold_loan_items || []).map(it => 
+          let itemsHtml = (loan.mg_gold_loan_items || []).map(it => 
             `<span class="inline-block bg-white border border-purple-200 px-2 py-0.5 rounded text-[11px] mr-1 mb-1">
               ${it.item_type} (${it.item_count} எண்ணிக்கை) - நிகர எடை: <b>${it.net_weight}g</b> (${it.purity})
             </span>`
@@ -6273,7 +6273,7 @@
                 </td>
                 <td class="p-2.5 font-mono text-xs text-slate-600">${v.mg_customers?.mobile || '-'}</td>
                 <td class="p-2.5 text-xs text-slate-700">${v.actions_summary || v.purpose || 'நகைக்கடன் பரிவர்த்தனை'}</td>
-                <td class="p-2.5 font-bold text-brand-violet">${v.test_branches?.branch_name || 'கிளை #' + v.branch_id}</td>
+                <td class="p-2.5 font-bold text-brand-violet">${v.mg_branches?.branch_name || 'கிளை #' + v.branch_id}</td>
                 <td class="p-2.5 text-center space-x-2 whitespace-nowrap">
                   <button type="button" onclick="actionVisitApproval(${v.id}, 'APPROVE')" 
                           style="background-color: #059669; color: #ffffff;" 
@@ -6317,7 +6317,7 @@
                   <span class="font-bold text-slate-800 block">${u.mg_customers?.name || '-'}</span>
                   <span class="text-[10px] text-slate-500 font-mono">${u.mg_customers?.mobile || '-'}</span>
                 </td>
-                <td class="p-2.5 font-bold text-brand-violet">${u.test_branches?.branch_name || 'கிளை #' + u.branch_id}</td>
+                <td class="p-2.5 font-bold text-brand-violet">${u.mg_branches?.branch_name || 'கிளை #' + u.branch_id}</td>
                 <td class="p-2.5 text-xs text-slate-700 leading-relaxed">${summaryParts.join('<br>') || 'விபரங்கள் இல்லை'}</td>
                 <td class="p-2.5 text-center space-x-2 whitespace-nowrap">
                   <button type="button" onclick="actionUpdate(${u.id}, 'APPROVE')" 
@@ -6533,7 +6533,7 @@
               ${s.full_name}
               ${isMgr ? '<span class="ml-1 px-1.5 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 rounded text-[10px] font-black">👑 கிளை மேலாளர்</span>' : ''}
             </td>
-            <td class="p-2">${s.test_branches?.branch_name || s.branch_id}</td>
+            <td class="p-2">${s.mg_branches?.branch_name || s.branch_id}</td>
             <td class="p-2">${s.role_key}</td>
             <td class="p-2 text-[11px]">${s.can_access_counter ? 'கவுண்ட்டர் ' : ''}${s.can_approve_kyc ? 'KYC ' : ''}${s.can_manage_users ? 'அட்மின்' : ''}</td>
             <td class="p-2 text-center space-x-1 whitespace-nowrap">
@@ -6932,8 +6932,8 @@
           const hasPhoto = Boolean(loan.ornament_photo || loan.photo_url);
 
           // நகையின் பெயர், எண்ணிக்கை, மொத்த எடை, நிகர எடை, பியூரிட்டி ஆகிய அனைத்தையும் உருவாக்குதல்
-          const itemsHtml = (loan.test_gold_loan_items || []).map(i => {
-            const qty = i.quantity || i.count || 1;
+          const itemsHtml = (loan.mg_gold_loan_items || []).map(i => {
+            const qty = i.item_count || i.quantity || i.count || 1;
             const gross = parseFloat(i.gross_weight || i.net_weight || 0).toFixed(3);
             const net = parseFloat(i.net_weight || 0).toFixed(3);
             const purity = i.purity || '916';
@@ -10049,7 +10049,7 @@
     const branchMap = new Map();
     allGoldPacketsCache.forEach(p => {
       if (p.branch_id) {
-        branchMap.set(String(p.branch_id), p.test_branches?.branch_name || `கிளை #${p.branch_id}`);
+        branchMap.set(String(p.branch_id), p.mg_branches?.branch_name || `கிளை #${p.branch_id}`);
       }
     });
     let opts = `<option value="ALL">🏢 அனைத்துக் கிளைகளும் (All Branches)</option>`;
@@ -10279,7 +10279,7 @@
       const loc = p.current_location;
       const st = p.packet_status;
       const bVer = p.bank_verify_status || 'NONE';
-      const branchName = p.test_branches?.branch_name || '';
+      const branchName = p.mg_branches?.branch_name || '';
 
       let statusBadge = `<span class="px-2 py-0.5 bg-blue-50 text-blue-800 rounded font-bold text-[10px]">நடப்புக் கடன் (Active)</span>`;
       if (isHanded) {
@@ -11129,13 +11129,13 @@
       const staffMap = new Map();
       rows.forEach(r => {
         const sid = r.staff_id;
-        const sName = r.test_staff_users?.full_name || `Staff #${sid}`;
+        const sName = r.mg_staff_users?.full_name || `Staff #${sid}`;
         if (!staffMap.has(sid)) {
           staffMap.set(sid, {
             staffId: sid,
             name: sName,
-            isActive: r.test_staff_users?.is_active !== false,
-            isMgr: r.test_staff_users?.is_branch_manager === true,
+            isActive: r.mg_staff_users?.is_active !== false,
+            isMgr: r.mg_staff_users?.is_branch_manager === true,
             directPts: 0,
             walkinPts: 0,
             minusPts: 0,
@@ -11932,7 +11932,7 @@
       // 3. கடன் விவரம், நகைப் படம், வட்டி வரவுகள் & தள்ளுபடி
       let loanHtml = '';
       if (l) {
-        const itemsStr = (l.test_gold_loan_items || []).map(it => `${it.item_type} (${it.item_count}) - Gross: ${it.gross_weight}g, Net: ${it.net_weight}g (${it.purity})`).join(' | ');
+        const itemsStr = (l.mg_gold_loan_items || []).map(it => `${it.item_type} (${it.item_count}) - Gross: ${it.gross_weight}g, Net: ${it.net_weight}g (${it.purity})`).join(' | ');
         loanHtml = `
           <div class="bg-amber-50/60 p-4 rounded-2xl border-2 border-amber-300 space-y-3">
             <div class="flex justify-between items-center border-b border-amber-200 pb-1.5">
@@ -13091,7 +13091,6 @@
 
       // Cart & Checkout
       ['பரிவர்த்தனை கூடை', 'Transaction Cart'],
-      ['கடன்கள்', 'Items'],
       ['கடைசியை நீக்கு', 'Undo Last'],
       ['கூடை காலியாக உள்ளது', 'Cart is empty'],
       ['நாம் தர வேண்டியது (-):', 'Payable to Customer (-):'],

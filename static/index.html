@@ -20952,11 +20952,11 @@
     }, true);
   })();
 </script>
-<!-- 🔒 RMS AUCTION LOCK + EXACT ROW-LABEL MATCHED PENAL & NOTICE CHARGES (ZERO PRINCIPAL TOUCH) -->
+<!-- 🔒 RMS AUCTION LOCK + GUARANTEED PENAL & NOTICE CHARGE ADDITION & TOTAL RECALCULATION -->
 <script>
-  (function initRmsExactChargeBoxesV3() {
-    if (window._rmsExactChargeBoxesV3Ready) return;
-    window._rmsExactChargeBoxesV3Ready = true;
+  (function initRmsGuaranteedChargesAndTotalV4() {
+    if (window._rmsGuaranteedChargesV4Ready) return;
+    window._rmsGuaranteedChargesV4Ready = true;
 
     let loanRmsDataMap = {};
 
@@ -21064,22 +21064,30 @@
       }
     }
 
-    // 2. '3. இதர கட்டணம்' & '4. தகவல் & ஏல கட்டணம்' லேபிளின் நேர் எதிரே உள்ள Input-ஐ மட்டும் துல்லியமாக மாற்றுதல்
-    function findInputNextToExactLabel(labelStartsWith) {
-      const candidates = Array.from(document.querySelectorAll('label, span, div, p')).filter(el => {
-        if (el.offsetParent === null) return false;
-        const t = (el.textContent || '').trim();
-        return t.startsWith(labelStartsWith) && t.length < 45;
-      });
-      for (const lbl of candidates) {
-        let row = lbl.parentElement;
-        for (let step = 0; step < 3 && row; step++) {
-          const inps = Array.from(row.querySelectorAll('input')).filter(i => i.offsetParent !== null && i.type !== 'hidden');
-          if (inps.length === 1) return inps[0];
-          row = row.parentElement;
-        }
+    // 2. சாரளத்தில் உள்ள 5 Input பெட்டிகளைத் துல்லியமாக எடுத்து பீனல் & நோட்டீஸ் கட்டணங்களைக் கூட்டுதல்
+    function findModal5Inputs(lno) {
+      const allVisibleInputs = Array.from(document.querySelectorAll('input')).filter(i => i.offsetParent !== null && i.type !== 'hidden');
+      let intInp = null, rebInp = null, othInp = null, aucInp = null, priInp = null;
+
+      for (const inp of allVisibleInputs) {
+        const containerText = (inp.closest('div')?.parentElement?.innerText || inp.parentElement?.innerText || '').trim();
+        if (containerText.includes('1.') && containerText.includes('செலுத்தும் வட்டி')) intInp = inp;
+        else if (containerText.includes('2.') && containerText.includes('தள்ளுபடி')) rebInp = inp;
+        else if (containerText.includes('3.') && containerText.includes('இதர கட்டணம்')) othInp = inp;
+        else if (containerText.includes('4.') && (containerText.includes('தகவல்') || containerText.includes('ஏல கட்டணம்'))) aucInp = inp;
+        else if (containerText.includes('5.') && containerText.includes('குறைக்கும் அசல்')) priInp = inp;
       }
-      return null;
+
+      // Fallback: சாரளத்தின் உள்ளே உள்ள கடைசி 5 input-களை எடுத்தல்
+      if (!othInp && allVisibleInputs.length >= 5) {
+        const last5 = allVisibleInputs.slice(-5);
+        intInp = last5[0];
+        rebInp = last5[1];
+        othInp = last5[2];
+        aucInp = last5[3];
+        priInp = last5[4];
+      }
+      return { intInp, rebInp, othInp, aucInp, priInp };
     }
 
     function applyHqChargesInsideModal() {
@@ -21095,35 +21103,54 @@
       const noticeChg = Number(info.hq_notice_charge || 0);
       if (penal <= 0 && noticeChg <= 0) return;
 
-      const otherInput = findInputNextToExactLabel('3. இதர கட்டணம்');
-      const auctionInput = findInputNextToExactLabel('4. தகவல்');
+      const { intInp, rebInp, othInp, aucInp, priInp } = findModal5Inputs(lno);
+      if (!othInp || !aucInp) return;
 
-      if (otherInput && !otherInput.dataset.hqApplied) {
-        const baseOther = Number(otherInput.value || 0);
-        const finalOther = baseOther + penal;
-        otherInput.value = finalOther;
-        otherInput.readOnly = true;
-        otherInput.style.backgroundColor = '#ecfdf5';
-        otherInput.style.borderColor = '#10b981';
-        otherInput.style.color = '#065f46';
-        otherInput.style.fontWeight = '900';
-        otherInput.dataset.hqApplied = '1';
-        otherInput.dispatchEvent(new Event('input', { bubbles: true }));
-        otherInput.dispatchEvent(new Event('change', { bubbles: true }));
+      if (!othInp.dataset.hqApplied) {
+        const baseOth = Number(othInp.value || 0);
+        othInp.value = baseOth + penal;
+        othInp.readOnly = true;
+        othInp.style.backgroundColor = '#ecfdf5';
+        othInp.style.borderColor = '#10b981';
+        othInp.style.color = '#065f46';
+        othInp.style.fontWeight = '900';
+        othInp.dataset.hqApplied = '1';
+        othInp.dispatchEvent(new Event('input', { bubbles: true }));
+        othInp.dispatchEvent(new Event('change', { bubbles: true }));
       }
 
-      if (auctionInput && !auctionInput.dataset.hqApplied) {
-        const baseAuct = Number(auctionInput.value || 0);
-        const finalAuct = baseAuct + noticeChg;
-        auctionInput.value = finalAuct;
-        auctionInput.readOnly = true;
-        auctionInput.style.backgroundColor = '#ecfdf5';
-        auctionInput.style.borderColor = '#10b981';
-        auctionInput.style.color = '#065f46';
-        auctionInput.style.fontWeight = '900';
-        auctionInput.dataset.hqApplied = '1';
-        auctionInput.dispatchEvent(new Event('input', { bubbles: true }));
-        auctionInput.dispatchEvent(new Event('change', { bubbles: true }));
+      if (!aucInp.dataset.hqApplied) {
+        const baseAuc = Number(aucInp.value || 0);
+        aucInp.value = baseAuc + noticeChg;
+        aucInp.readOnly = true;
+        aucInp.style.backgroundColor = '#ecfdf5';
+        aucInp.style.borderColor = '#10b981';
+        aucInp.style.color = '#065f46';
+        aucInp.style.fontWeight = '900';
+        aucInp.dataset.hqApplied = '1';
+        aucInp.dispatchEvent(new Event('input', { bubbles: true }));
+        aucInp.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+
+      // மொத்தத் தொகை (கூடையில் சேரும் நிகர வரவு) சரியாகக் கூட்டப்பட்டுள்ளதா என உறுதி செய்தல்
+      if (intInp && priInp) {
+        const vInt = Number(intInp.value || 0);
+        const vReb = Number(rebInp?.value || 0);
+        const vOth = Number(othInp.value || 0);
+        const vAuc = Number(aucInp.value || 0);
+        const vPri = Number(priInp.value || 0);
+        const exactTotal = Math.max(0, vInt - vReb) + vOth + vAuc + vPri;
+
+        // மொத்தத் தொகைக் காட்டும் நீல பேட்ஜைத் துல்லியமாகப் புதுப்பித்தல்
+        const badges = Array.from(document.querySelectorAll('span, div, b')).filter(el =>
+          el.offsetParent !== null &&
+          el.children.length === 0 &&
+          (el.textContent || '').trim().startsWith('₹') &&
+          el.closest('div')?.innerText?.includes('கூடையில் சேரும் நிகர வரவு')
+        );
+        if (badges.length) {
+          badges[badges.length - 1].textContent = `₹ ${exactTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        }
       }
     }
 
@@ -21176,7 +21203,7 @@
     setInterval(() => {
       syncActiveCardsLockAndBadges();
       applyHqChargesInsideModal();
-    }, 450);
+    }, 400);
   })();
 </script>
 </body>

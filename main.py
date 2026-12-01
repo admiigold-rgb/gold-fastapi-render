@@ -870,17 +870,45 @@ def get_customer_active_loans(customer_id: int):
 
             loan["repayment_history"] = history
             valid_active_loans.append(loan)
-
-        # 🛡️ வருகையின் நடப்பு நகைக்கடன்களுடன் RMS நிலை, ஏலத் தேதி & HQ Penal/Notice விவரங்களை இணைத்தல்
+            
+        # 🛡️ வருகையின் நடப்பு நகைக்கடன்களுடன் RMS நிலை, 12-மணி நேர HQ அனுமதி & Penal/இதர கட்டணங்களை இணைத்தல்
         try:
             all_ctrls = supabase.table("mg_rms_loan_controls").select("*").execute().data or []
             ctrl_by_loan = {c.get("loan_id"): c for c in all_ctrls if c.get("loan_id")}
-            today_str = datetime.now(IST).strftime("%Y-%m-%d")
+            now_ist = datetime.now(IST)
+            today_str = now_ist.strftime("%Y-%m-%d")
 
             for loan in valid_active_loans:
                 c_row = ctrl_by_loan.get(loan["id"]) or {}
                 sched_dt = str(c_row.get("scheduled_auction_date") or "")[:10]
                 is_auction_now = bool(sched_dt and sched_dt <= today_str and c_row.get("current_stage") != "AUCTIONED")
+
+                raw_rel_status = str(c_row.get("release_req_status") or "NONE").upper()
+                penal_val = float(c_row.get("hq_penal_interest") or 0.0)
+                n_chg_val = float(c_row.get("hq_notice_charge") or 0.0)
+                app_at_raw = c_row.get("release_approved_at") or c_row.get("updated_at")
+
+                is_12h_valid = False
+                hours_left = 0.0
+                if raw_rel_status == "APPROVED" and app_at_raw:
+                    try:
+                        s_dt = str(app_at_raw).strip().replace("Z", "+00:00")
+                        dt_parsed = datetime.fromisoformat(s_dt)
+                        if dt_parsed.tzinfo is None:
+                            dt_parsed = dt_parsed.replace(tzinfo=IST)
+                        elapsed_hours = (now_ist - dt_parsed.astimezone(IST)).total_seconds() / 3600.0
+                        if 0 <= elapsed_hours <= 12.0:
+                            is_12h_valid = True
+                            hours_left = round(12.0 - elapsed_hours, 1)
+                        else:
+                            raw_rel_status = "EXPIRED"
+                            if c_row.get("id"):
+                                supabase.table("mg_rms_loan_controls").update({
+                                    "release_req_status": "EXPIRED"
+                                }).eq("id", c_row["id"]).execute()
+                    except Exception:
+                        is_12h_valid = False
+
                 loan["rms_info"] = {
                     "stage": "AUCTION" if is_auction_now else (c_row.get("current_stage") or "NORMAL"),
                     "scheduled_auction_date": sched_dt or None,
@@ -888,10 +916,13 @@ def get_customer_active_loans(customer_id: int):
                     "quality_remarks": c_row.get("quality_remarks") or "",
                     "hold_status": c_row.get("hold_status") or "NONE",
                     "hold_until_date": c_row.get("hold_until_date"),
-                    "release_req_status": c_row.get("release_req_status") or "NONE",
+                    "release_req_status": raw_rel_status,
+                    "release_12h_valid": is_12h_valid,
+                    "release_hours_left": hours_left,
+                    "release_approved_at": app_at_raw,
                     "release_req_notes": c_row.get("release_req_notes") or "",
-                    "hq_penal_interest": float(c_row.get("hq_penal_interest") or 0.0),
-                    "hq_notice_charge": float(c_row.get("hq_notice_charge") or 0.0),
+                    "hq_penal_interest": penal_val,
+                    "hq_notice_charge": n_chg_val,
                     "auction_sale_amount": float(c_row.get("auction_sale_amount") or 0.0),
                     "auctioned_date": c_row.get("auctioned_date")
                 }
@@ -1952,8 +1983,8 @@ def settle_with_otp(data: SettleWithOtpPayload):
                             "interest_paid": int_paid,
                             "principal_paid": prin_paid,
                             "discount_amount": disc_amt,
-                            "other_charges": float(meta.get("other_charges", 0)),
-                            "auction_notice_charges": float(meta.get("auction_charges", 0)),
+                            "other_charges": float(meta.get("other_charges", 0)) + float(meta.get("hq_notice_charge", 0)),
+                            "auction_notice_charges": float(meta.get("auction_charges", 0)) + float(meta.get("hq_penal_interest", 0)),
                             "days_calculated": meta.get("days_calculated", 0),
                             "rate_applied": meta.get("rate_applied", 0),
                             "transaction_date": txn_date
@@ -8229,10 +8260,12 @@ def rms_release_approval_flow(loan_id: int, data: dict):
     try:
         ctrl = _ensure_rms_ctrl_row(loan_id)
         mode = str(data.get("mode") or "REQUEST").upper()  # REQUEST | APPROVE | REJECT
+        now_dt = datetime.now(IST)
         if mode == "REQUEST":
             supabase.table("mg_rms_loan_controls").update({
                 "release_req_status": "PENDING_HQ",
-                "release_req_notes": str(data.get("notes") or "").strip()
+                "release_req_notes": str(data.get("notes") or "").strip(),
+                "updated_at": now_dt.isoformat()
             }).eq("id", ctrl["id"]).execute()
             return {"status": "success", "message": "✅ ஏல பாக்கெட் திருப்ப HQ அனுமதிக் கோரிக்கை அனுப்பப்பட்டது!"}
         elif mode == "APPROVE":
@@ -8243,15 +8276,19 @@ def rms_release_approval_flow(loan_id: int, data: dict):
                 "release_req_status": "APPROVED",
                 "hq_penal_interest": penal,
                 "hq_notice_charge": n_chg,
-                "release_approved_by": approver_id
+                "release_approved_by": approver_id,
+                "release_approved_at": now_dt.isoformat(),
+                "updated_at": now_dt.isoformat()
             }).eq("id", ctrl["id"]).execute()
-            return {"status": "success", "message": f"✅ திருப்ப அனுமதி அளிக்கப்பட்டது! (Penal: ₹{penal}, Notice: ₹{n_chg})"}
+            return {"status": "success", "message": f"✅ 12 மணி நேரத்திற்கு திருப்ப அனுமதி அளிக்கப்பட்டது! (Penal: ₹{penal}, கட்டணம்: ₹{n_chg})"}
         else:
-            supabase.table("mg_rms_loan_controls").update({"release_req_status": "REJECTED"}).eq("id", ctrl["id"]).execute()
+            supabase.table("mg_rms_loan_controls").update({
+                "release_req_status": "REJECTED",
+                "updated_at": now_dt.isoformat()
+            }).eq("id", ctrl["id"]).execute()
             return {"status": "success", "message": "❌ திருப்ப அனுமதி நிராகரிக்கப்பட்டது."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-
 
 # ஏலம் முடிந்த கணக்கு பதிவு (Auctioned Settlement)
 @app.post("/api/rms/loan/{loan_id}/settle-auctioned")

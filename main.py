@@ -7787,7 +7787,7 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
     try:
         today_dt = datetime.now(IST).date()
 
-        # 1. mg_gold_purity_rates அட்டவணையிலிருந்து நேரடி தங்க விலை எடுத்தல்
+        # 1. mg_gold_purity_rates அட்டவணையிலிருந்து ஒவ்வொரு தரத்திற்குமான நேரடி தங்க விலை எடுத்தல்
         purity_rates_rows = (
             supabase.table("mg_gold_purity_rates")
             .select("*")
@@ -7814,7 +7814,7 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
         drop_val = float(rate_drop_per_gram or 0.0)
         sim_rate = max(base_22ct_rate - drop_val, 100.0)
 
-        # 2. கிளைகள், வாடிக்கையாளர்கள், திட்டங்கள் & ACTIVE கடன்கள்
+        # 2. கிளைகள், வாடிக்கையாளர்கள், திட்டங்கள், கடன்கள் & உருப்படிகள் (mg_gold_loan_items)
         branches = supabase.table("mg_branches").select("*").execute().data or []
         br_map = {b["id"]: b.get("branch_name", f"Branch #{b['id']}") for b in branches}
 
@@ -7833,6 +7833,12 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
         if branch_id:
             lq = lq.eq("branch_id", branch_id)
         loans = lq.limit(2000).execute().data or []
+
+        # அனைத்து நகை உருப்படிகளையும் (mg_gold_loan_items) எடுத்து கடன் வாரியாகப் பிரித்தல்
+        all_items = supabase.table("mg_gold_loan_items").select("*").order("id", desc=False).limit(10000).execute().data or []
+        items_by_loan = {}
+        for it in all_items:
+            items_by_loan.setdefault(it.get("loan_id"), []).append(it)
 
         ctrls = []
         try:
@@ -7865,6 +7871,7 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             cust = cust_map.get(ln.get("customer_id"), {})
             sch = sch_map.get(ln.get("scheme_name"), {})
             ctrl = ctrl_map.get(lid, {})
+            loan_items = items_by_loan.get(lid, [])
 
             principal = float(ln.get("outstanding_principal") if ln.get("outstanding_principal") is not None else ln.get("loan_amount") or 0)
             ref_date_str = str(ln.get("last_interest_paid_date") or ln.get("transaction_date") or today_dt)[:10]
@@ -7900,16 +7907,62 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             penal_int = float(ctrl.get("hq_penal_interest") or 0.0)
             total_dues = round(principal + accrued_int + notice_chg + penal_int, 2)
 
-            eff_net_wt = float(ctrl.get("audited_net_weight") or ln.get("total_net_weight") or 0)
-            eff_purity = str(ctrl.get("audited_purity") or "22CT").strip().upper()
+            # 🏆 உருப்படி வாரியான உண்மையான சந்தை மதிப்பு & தரம் வாரியான எடைக் கணக்கீடு
+            purity_wt_map = {}
+            item_market_total = 0.0
+            total_eff_net_wt = 0.0
+            ornaments_display_parts = []
+            enriched_items = []
 
-            # mg_gold_purity_rates அட்டவணையிலிருந்து அந்தத் தரத்திற்கான துல்லியமான விலை எடுத்தல்
-            if eff_purity in purity_rate_map:
-                eff_gram_rate = max(purity_rate_map[eff_purity] - drop_val, 100.0)
+            if loan_items:
+                for it in loan_items:
+                    it_purity = str(it.get("audited_purity") or it.get("purity") or "22CT").strip().upper()
+                    it_net_wt = float(it.get("audited_net_weight") if it.get("audited_net_weight") is not None else it.get("net_weight") or 0)
+                    it_count = int(it.get("item_count") or 1)
+                    it_type = str(it.get("item_type") or "Gold").strip()
+
+                    if it_purity in purity_rate_map:
+                        it_rate = max(purity_rate_map[it_purity] - drop_val, 100.0)
+                    elif it_purity in ["916", "22CT", "22K"] and ("916" in purity_rate_map or "22CT" in purity_rate_map):
+                        base_r = purity_rate_map.get("916") or purity_rate_map.get("22CT")
+                        it_rate = max(base_r - drop_val, 100.0)
+                    else:
+                        it_rate = round(sim_rate * _purity_to_factor(it_purity), 2)
+
+                    it_val = round(it_net_wt * it_rate, 2)
+                    item_market_total += it_val
+                    total_eff_net_wt += it_net_wt
+                    purity_wt_map[it_purity] = round(purity_wt_map.get(it_purity, 0.0) + it_net_wt, 3)
+
+                    ornaments_display_parts.append(f"{it_type} ({it_count}) - {it_net_wt:.3f}g [{it_purity}]")
+                    enriched_items.append({
+                        "id": it.get("id"),
+                        "item_type": it_type,
+                        "item_count": it_count,
+                        "gross_weight": float(it.get("gross_weight") or 0),
+                        "orig_net_weight": float(it.get("net_weight") or 0),
+                        "orig_purity": str(it.get("purity") or "22CT").strip().upper(),
+                        "net_weight": it_net_wt,
+                        "purity": it_purity,
+                        "rate_per_gram": it_rate,
+                        "item_market_value": it_val,
+                        "item_remarks": it.get("item_remarks") or ""
+                    })
+                market_val = round(item_market_total, 2)
+                eff_net_wt = round(total_eff_net_wt, 3)
+                purity_summary_str = " | ".join([f"{k}: {v:.3f}g" for k, v in purity_wt_map.items()])
+                ornaments_text = ", ".join(ornaments_display_parts)
             else:
-                eff_gram_rate = round(sim_rate * _purity_to_factor(eff_purity), 2)
+                eff_net_wt = float(ctrl.get("audited_net_weight") or ln.get("total_net_weight") or 0)
+                eff_purity = str(ctrl.get("audited_purity") or "22CT").strip().upper()
+                if eff_purity in purity_rate_map:
+                    eff_gram_rate = max(purity_rate_map[eff_purity] - drop_val, 100.0)
+                else:
+                    eff_gram_rate = round(sim_rate * _purity_to_factor(eff_purity), 2)
+                market_val = round(eff_net_wt * eff_gram_rate, 2)
+                purity_summary_str = f"{eff_purity}: {eff_net_wt:.3f}g"
+                ornaments_text = "-"
 
-            market_val = round(eff_net_wt * eff_gram_rate, 2)
             melt_val = round(market_val * 0.97, 2)
             safety_margin = round(melt_val - total_dues, 2)
             safety_margin_pct = round((safety_margin / market_val) * 100.0, 2) if market_val > 0 else 0.0
@@ -7969,7 +8022,7 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                 "loan_no": ln.get("loan_no"),
                 "branch_id": bid,
                 "branch_name": bname,
-                "customer_name": cust.get("full_name") or cust.get("customer_name") or "-",
+                "customer_name": cust.get("name") or cust.get("full_name") or "-",
                 "customer_mobile": cust.get("mobile") or cust.get("phone") or "-",
                 "customer_address": cust.get("address") or "-",
                 "scheme_name": ln.get("scheme_name"),
@@ -7978,8 +8031,10 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                 "accrued_interest": accrued_int,
                 "total_dues": total_dues,
                 "net_weight": eff_net_wt,
-                "purity": eff_purity,
-                "applied_gram_rate": eff_gram_rate,
+                "purity": purity_summary_str,
+                "purity_breakdown": purity_wt_map,
+                "ornaments_text": ornaments_text,
+                "items": enriched_items,
                 "market_value": market_val,
                 "melt_value": melt_val,
                 "safety_margin": safety_margin,
@@ -8246,5 +8301,52 @@ def get_customer_approved_deviations(customer_id: int, branch_id: int = 0):
 
         unused = [r for r in rows if str(r.get("loan_no") or "").strip().upper() not in used_nos]
         return {"status": "success", "data": unused}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# ==============================================================================
+# 🔬 Appraiser: ஒவ்வொரு நகை உருப்படியின் தரம் & நிகர எடையைத் தனித்தனியாகத் திருத்தும் API
+# ==============================================================================
+@app.post("/api/rms/loan/{loan_id}/items-quality-update")
+def rms_update_individual_items_quality(loan_id: int, data: dict):
+    try:
+        ctrl = _ensure_rms_ctrl_row(loan_id)
+        is_low = bool(data.get("is_low_purity", False))
+        rem = str(data.get("quality_remarks") or "").strip()
+        staff_id = int(data.get("staff_id") or 1)
+        items_updates = data.get("items") or []
+
+        if is_low and not rem:
+            raise HTTPException(status_code=400, detail="தரம் குறைந்த விவரத்தைக் கட்டாயம் உள்ளிடவும்.")
+
+        for it in items_updates:
+            item_id = int(it.get("id") or 0)
+            if not item_id:
+                continue
+            upd_it = {}
+            if it.get("audited_purity"):
+                upd_it["audited_purity"] = str(it["audited_purity"]).strip().upper()
+            if it.get("audited_net_weight") is not None and float(it["audited_net_weight"]) > 0:
+                upd_it["audited_net_weight"] = round(float(it["audited_net_weight"]), 3)
+            if "item_remarks" in it:
+                upd_it["item_remarks"] = str(it.get("item_remarks") or "").strip()
+            if upd_it:
+                supabase.table("mg_gold_loan_items").update(upd_it).eq("id", item_id).execute()
+
+        supabase.table("mg_rms_loan_controls").update({
+            "is_low_purity": is_low,
+            "quality_remarks": rem,
+            "current_stage": "RISK_PACKET" if is_low else "NORMAL",
+            "quality_checked_by": staff_id,
+            "quality_checked_at": datetime.now(IST).isoformat(),
+            "updated_at": datetime.now(IST).isoformat()
+        }).eq("id", ctrl["id"]).execute()
+
+        return {
+            "status": "success",
+            "message": "🚨 நகை உருப்படிகள் திருத்தப்பட்டு Risk Packet-ஆகப் பதிவு செய்யப்பட்டது!" if is_low else "✅ நகை உருப்படிகளின் தரம் & எடை புதுப்பிக்கப்பட்டது!"
+        }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

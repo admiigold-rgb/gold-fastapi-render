@@ -20866,5 +20866,91 @@
     setInterval(renderRmsBadgesOnVisitCards, 1200);
   })();
 </script>
+  <!-- 🔒 BLOCK FULL CLOSURE CART ADD FOR AUCTION / READY_FOR_AUCTION WITHOUT HQ APPROVAL -->
+<script>
+  (function initAuctionClosureLock() {
+    if (window._auctionClosureLockReady) return;
+    window._auctionClosureLockReady = true;
+
+    let rmsByLoanId = {};
+    let rmsByLoanNo = {};
+
+    const origFetch = window.fetch;
+    window.fetch = async function(resource, config) {
+      const urlStr = typeof resource === 'string' ? resource : (resource && resource.url ? resource.url : '');
+      const resp = await origFetch.apply(this, arguments);
+      try {
+        if (urlStr.includes('/api/customer/') && urlStr.includes('/active-loans')) {
+          resp.clone().json().then(d => {
+            if (d && Array.isArray(d.data)) {
+              d.data.forEach(ln => {
+                if (ln && ln.rms_info) {
+                  if (ln.id) rmsByLoanId[ln.id] = ln.rms_info;
+                  if (ln.loan_no) rmsByLoanNo[String(ln.loan_no).trim()] = ln.rms_info;
+                }
+              });
+            }
+          }).catch(() => {});
+        }
+        if (urlStr.includes('/api/rms/portfolio')) {
+          resp.clone().json().then(j => {
+            if (j && Array.isArray(j.loans)) {
+              j.loans.forEach(x => {
+                const info = {
+                  stage: x.stage,
+                  scheduled_auction_date: x.scheduled_auction_date,
+                  release_req_status: x.release_req_status,
+                  hq_penal_interest: x.hq_penal_interest,
+                  hq_notice_charge: x.hq_notice_charge
+                };
+                if (x.loan_id) rmsByLoanId[x.loan_id] = info;
+                if (x.loan_no) rmsByLoanNo[String(x.loan_no).trim()] = info;
+              });
+            }
+          }).catch(() => {});
+        }
+      } catch (e) {}
+      return resp;
+    };
+
+    function getActiveModalLoanInfo() {
+      const modalText = document.body.innerText || '';
+      const m = modalText.match(/கடன் எண்:\s*([A-Z0-9\/_-]+)/i);
+      if (m && m[1]) {
+        const lno = m[1].trim();
+        return { loanNo: lno, info: rmsByLoanNo[lno] || null };
+      }
+      return { loanNo: null, info: null };
+    }
+
+    // Full Closure சாரளத்தில் உள்ள 'Add to Cart' பொத்தானை இடைமறித்து HQ அனுமதி சரிபார்த்தல்
+    document.addEventListener('click', function(ev) {
+      const btn = ev.target.closest('button');
+      if (!btn) return;
+      const bText = (btn.textContent || '').trim();
+      if (!bText.includes('Add to Cart') && !bText.includes('கூடையில் சேர்')) return;
+
+      const { loanNo, info } = getActiveModalLoanInfo();
+      if (!info) return;
+
+      const st = String(info.stage || '').toUpperCase();
+      const relSt = String(info.release_req_status || 'NONE').toUpperCase();
+
+      if ((st === 'AUCTION' || st === 'READY_FOR_AUCTION') && relSt !== 'APPROVED') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        ev.stopImmediatePropagation();
+        const penal = Number(info.hq_penal_interest || 0);
+        const nChg = Number(info.hq_notice_charge || 0);
+        alert(
+          `🔒 கடன் (${loanNo}) '${st}' நிலையில் உள்ளது!\n\n` +
+          `தலைமையகத்திடமிருந்து (HQ) பாக்கெட் திருப்ப அனுமதி (Release Approval) பெறாமல் இதை முடிக்க / கூடையில் சேர்க்க முடியாது.\n` +
+          (penal > 0 || nChg > 0 ? `(Penal வட்டி: ₹${penal} | Notice கட்டணம்: ₹${nChg})` : '')
+        );
+        return false;
+      }
+    }, true);
+  })();
+</script>
 </body>
 </html>

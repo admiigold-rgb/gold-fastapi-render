@@ -7771,30 +7771,49 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
     try:
         today_dt = datetime.now(IST).date()
 
-        # 1. இன்றைய 22CT சந்தை தங்க விலை எடுத்தல்
-        rate_res = supabase.table("mg_daily_gold_rates").select("*").order("id", desc=True).limit(1).execute().data or []
-        base_22ct_rate = float(rate_res[0].get("rate_22ct") or rate_res[0].get("gold_rate_22k") or 7200.0) if rate_res else 7200.0
+        # 1. இன்றைய 22CT சந்தை தங்க விலை (பாதுகாப்பாக எடுத்தல்)
+        base_22ct_rate = 7200.0
+        try:
+            rate_res = supabase.table("mg_daily_gold_rates").select("*").order("id", desc=True).limit(1).execute().data or []
+            if rate_res:
+                r0 = rate_res[0]
+                for rk in ["rate_22ct", "gold_rate_22k", "rate_22k", "gold_rate", "rate_per_gram", "sell_rate_22ct"]:
+                    if r0.get(rk) is not None and float(r0.get(rk) or 0) > 0:
+                        base_22ct_rate = float(r0.get(rk))
+                        break
+        except Exception:
+            base_22ct_rate = 7200.0
         sim_rate = max(base_22ct_rate - float(rate_drop_per_gram or 0.0), 100.0)
 
-        # 2. கிளைகள், வாடிக்கையாளர்கள், திட்டங்கள், Active கடன்கள் & RMS கட்டுப்பாடுகள்
-        branches = supabase.table("mg_branches").select("id, branch_name, branch_code").execute().data or []
-        br_map = {b["id"]: b["branch_name"] for b in branches}
+        # 2. கிளைகள், வாடிக்கையாளர்கள், திட்டங்கள் (select("*") மூலம் பிழையின்றி எடுத்தல்)
+        branches = supabase.table("mg_branches").select("*").execute().data or []
+        br_map = {b["id"]: b.get("branch_name", f"Branch #{b['id']}") for b in branches}
 
-        custs = supabase.table("mg_customers").select("id, customer_code, full_name, mobile, address").execute().data or []
+        custs = supabase.table("mg_customers").select("*").execute().data or []
         cust_map = {c["id"]: c for c in custs}
 
         schemes = supabase.table("mg_loan_schemes").select("*").execute().data or []
-        sch_map = {s["scheme_name"]: s for s in schemes}
+        sch_map = {s.get("scheme_name"): s for s in schemes}
 
-        lq = supabase.table("mg_gold_loans").select("*").eq("status", "ACTIVE").order("id", desc=True)
+        # முடிந்த கடன்கள் நீங்கலாக ACTIVE கடன்கள் மட்டும்
+        lq = (
+            supabase.table("mg_gold_loans")
+            .select("*")
+            .eq("status", "ACTIVE")
+            .order("id", desc=True)
+        )
         if branch_id:
             lq = lq.eq("branch_id", branch_id)
         loans = lq.limit(2000).execute().data or []
 
-        ctrls = supabase.table("mg_rms_loan_controls").select("*").execute().data or []
+        ctrls = []
+        try:
+            ctrls = supabase.table("mg_rms_loan_controls").select("*").execute().data or []
+        except Exception:
+            ctrls = []
         ctrl_map = {c["loan_id"]: c for c in ctrls}
 
-        # Auto-Revert Expired Auction Hold (15 நாட்கள் முடிந்தால் தானே AUCTION நிலைக்கு மாறும்)
+        # Auto-Revert Expired Auction Hold
         for c in ctrls:
             if c.get("hold_status") == "APPROVED" and c.get("hold_until_date"):
                 try:
@@ -7827,7 +7846,6 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                 ref_dt = today_dt
             due_days = max((today_dt - ref_dt).days, 1)
 
-            # ஸ்லேப் & வட்டி விகிதம் கண்டறிதல்
             slabs = sch.get("interest_slabs") or []
             if isinstance(slabs, str):
                 try:
@@ -7854,18 +7872,16 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             penal_int = float(ctrl.get("hq_penal_interest") or 0.0)
             total_dues = round(principal + accrued_int + notice_chg + penal_int, 2)
 
-            # Appraiser எடிட் செய்த எடை/தரம் இருந்தால் அதை எடுத்தல்
             eff_net_wt = float(ctrl.get("audited_net_weight") or ln.get("total_net_weight") or 0)
             eff_purity = ctrl.get("audited_purity") or "22CT"
             p_factor = _purity_to_factor(eff_purity)
 
             market_val = round(eff_net_wt * p_factor * sim_rate, 2)
-            melt_val = round(market_val * 0.97, 2)  # 97% Realizable Melt Value
+            melt_val = round(market_val * 0.97, 2)
             safety_margin = round(melt_val - total_dues, 2)
             safety_margin_pct = round((safety_margin / market_val) * 100.0, 2) if market_val > 0 else 0.0
             ltv_pct = round((total_dues / market_val) * 100.0, 2) if market_val > 0 else 999.0
 
-            # 4-Color Risk Zone
             if ltv_pct > 95.0 or total_dues > market_val:
                 risk_zone = "CRITICAL"
             elif ltv_pct >= 85.0 or due_days > 90:
@@ -7875,7 +7891,6 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             else:
                 risk_zone = "SAFE"
 
-            # 10-Stage Automated Lifecycle (Priority Order)
             tenure_days = int(sch.get("tenure_months") or 12) * 30
             if ctrl.get("current_stage") == "AUCTIONED":
                 stage = "AUCTIONED"
@@ -7898,7 +7913,6 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             else:
                 stage = _map_slab_to_stage(active_slab_idx, len(slabs))
 
-            # கிளை சுருக்கம் சேர்த்தல்
             if bid not in br_summary:
                 br_summary[bid] = {
                     "branch_id": bid, "branch_name": bname, "loan_count": 0,
@@ -7922,9 +7936,9 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                 "loan_no": ln.get("loan_no"),
                 "branch_id": bid,
                 "branch_name": bname,
-                "customer_name": cust.get("full_name", "-"),
-                "customer_mobile": cust.get("mobile", "-"),
-                "customer_address": cust.get("address", "-"),
+                "customer_name": cust.get("full_name") or cust.get("customer_name") or "-",
+                "customer_mobile": cust.get("mobile") or cust.get("phone") or "-",
+                "customer_address": cust.get("address") or "-",
                 "scheme_name": ln.get("scheme_name"),
                 "due_days": due_days,
                 "principal": principal,

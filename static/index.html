@@ -20719,5 +20719,152 @@
     }, 4000);
   })();
 </script>
+  <!-- 🔥 RMS SCHEDULED AUCTION DATE SETTER + VISIT ACTIVE LOANS RMS SYNC -->
+<script>
+  (function initRmsAuctionDateAndVisitSync() {
+    if (window._rmsAuctionVisitSyncReady) return;
+    window._rmsAuctionVisitSyncReady = true;
+
+    let visitRmsMap = {};
+
+    // 1. வருகையின் நடப்பு நகைக்கடன்களில் (Active Loans) RMS விவரங்களை இணைத்தல்
+    const origFetch = window.fetch;
+    window.fetch = async function(resource, config) {
+      const urlStr = typeof resource === 'string' ? resource : (resource && resource.url ? resource.url : '');
+      const resp = await origFetch.apply(this, arguments);
+      try {
+        if (urlStr.includes('/api/customer/') && urlStr.includes('/active-loans')) {
+          const clone = resp.clone();
+          clone.json().then(d => {
+            if (d && Array.isArray(d.data)) {
+              visitRmsMap = {};
+              d.data.forEach(ln => {
+                if (ln.loan_no) {
+                  visitRmsMap[String(ln.loan_no).trim()] = ln.rms_info || {};
+                }
+              });
+              setTimeout(renderRmsBadgesOnVisitCards, 120);
+            }
+          }).catch(() => {});
+        }
+      } catch (e) {}
+      return resp;
+    };
+
+    function renderRmsBadgesOnVisitCards() {
+      const keys = Object.keys(visitRmsMap);
+      if (!keys.length) return;
+
+      const els = document.querySelectorAll('b, strong, span, div');
+      for (const el of els) {
+        if (el.children.length > 0) continue;
+        const lno = (el.textContent || '').trim();
+        const info = visitRmsMap[lno];
+        if (!info) continue;
+
+        const card = el.closest('.rounded-2xl, .border, .bg-white');
+        if (!card || card.querySelector('.visit-rms-sync-badge')) continue;
+
+        const st = info.stage || 'NORMAL';
+        const schedDt = info.scheduled_auction_date;
+        const penal = Number(info.hq_penal_interest || 0);
+        const nChg = Number(info.hq_notice_charge || 0);
+        const relSt = info.release_req_status || 'NONE';
+
+        const isAuctionState = (st === 'AUCTION' || st === 'READY_FOR_AUCTION');
+        const isHoldState = (st === 'AUCTION_HOLD');
+        const isRiskPkt = Boolean(info.is_low_purity || st === 'RISK_PACKET');
+
+        if (!isAuctionState && !isHoldState && !isRiskPkt && penal <= 0 && nChg <= 0 && !schedDt) continue;
+
+        let badgeHtml = '';
+        if (isAuctionState) {
+          const appText = relSt === 'APPROVED'
+            ? `🔓 HQ Release Approved (Penal: ₹${penal} | Notice: ₹${nChg})`
+            : `🔒 ஏல பாக்கெட் திருப்ப HQ அனுமதி தேவை (Penal: ₹${penal})`;
+          badgeHtml += `
+            <div style="background-color:#fef2f2; border:1px solid #fca5a5; color:#991b1b;" class="p-2 rounded-xl text-[10.5px] font-bold space-y-0.5">
+              <div>🔥 RMS நிலை: <b>${st}</b> ${schedDt ? `| ஏலத் தேதி: <b>${schedDt}</b>` : ''}</div>
+              <div>${appText}</div>
+            </div>
+          `;
+        }
+        if (isHoldState) {
+          badgeHtml += `
+            <div style="background-color:#eef2ff; border:1px solid #a5b4fc; color:#3730a3;" class="p-1.5 rounded-xl text-[10.5px] font-bold">
+              ⏸️ Auction Hold (${info.hold_until_date || '-'} வரை)
+            </div>
+          `;
+        }
+        if (isRiskPkt) {
+          badgeHtml += `
+            <div style="background-color:#fff1f2; border:1px solid #fda4af; color:#be123c;" class="p-1.5 rounded-xl text-[10.5px] font-bold">
+              🚨 Risk Packet: ${info.quality_remarks || 'தரம் குறைவு கொடியிடப்பட்டது'}
+            </div>
+          `;
+        }
+
+        if (badgeHtml) {
+          const wrap = document.createElement('div');
+          wrap.className = 'visit-rms-sync-badge my-1.5';
+          wrap.innerHTML = badgeHtml;
+          el.parentElement.insertAdjacentElement('afterend', wrap);
+        }
+      }
+    }
+
+    // 2. RMS நடவடிக்கை சாரளத்தில் 'scheduled_auction_date' உள்ளிடும் வசதியைச் சேர்த்தல்
+    const origOpenModal = window.openRmsLoanActionModal;
+    window.openRmsLoanActionModal = function(loanId) {
+      if (typeof origOpenModal === 'function') origOpenModal(loanId);
+
+      const loans = window._rmsLatestLoans || [];
+      const ln = loans.find(x => x.loan_id === loanId);
+      const body = document.getElementById('rmsActionModalBody');
+      if (!body || document.getElementById('rmsDirectAuctionDateBox')) return;
+
+      const box = document.createElement('div');
+      box.id = 'rmsDirectAuctionDateBox';
+      box.style.cssText = 'background-color:#fef2f2; border:1.5px solid #f87171;';
+      box.className = 'p-3 rounded-2xl space-y-2 mt-2';
+      box.innerHTML = `
+        <div style="color:#991b1b;" class="font-black text-xs">🔥 ஏலத் தேதி நிர்ணயம் (Set Scheduled Auction Date — AUCTION)</div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input type="date" id="rms_direct_auct_date" value="${ln?.scheduled_auction_date ? String(ln.scheduled_auction_date).slice(0, 10) : ''}" class="border border-rose-300 p-1.5 rounded-xl bg-white font-mono text-xs text-slate-900">
+          <button type="button" onclick="window.saveRmsScheduledAuctionDate(${loanId})" style="background-color:#dc2626; color:#ffffff;" class="px-3.5 py-1.5 rounded-xl font-black text-xs cursor-pointer shadow">
+            🔥 ஏலத் தேதியைச் சேமி (Set Auction)
+          </button>
+        </div>
+        <div class="text-[10px] text-slate-600 font-bold">இன்றைய தேதி அல்லது அதற்கு முந்தைய தேதியை இட்டால் உடனே <b>AUCTION</b> என மாறும்.</div>
+      `;
+      body.prepend(box);
+    };
+
+    window.saveRmsScheduledAuctionDate = async function(loanId) {
+      const dtVal = document.getElementById('rms_direct_auct_date')?.value || '';
+      if (!dtVal) {
+        alert("ஏலத் தேதியைத் தேர்வு செய்யவும்!");
+        return;
+      }
+      try {
+        const res = await origFetch(`/api/rms/loan/${loanId}/set-auction-date`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scheduled_auction_date: dtVal })
+        });
+        const out = await res.json();
+        alert(res.ok ? out.message : ("❌ " + (out.detail || "பிழை")));
+        if (res.ok) {
+          if (typeof window.closeRmsActionModal === 'function') window.closeRmsActionModal();
+          if (typeof window.loadRmsLiveData === 'function') await window.loadRmsLiveData();
+        }
+      } catch (e) {
+        alert("❌ ஏலத் தேதியைச் சேமிப்பதில் பிழை ஏற்பட்டது.");
+      }
+    };
+
+    setInterval(renderRmsBadgesOnVisitCards, 1200);
+  })();
+</script>
 </body>
 </html>

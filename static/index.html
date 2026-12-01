@@ -20952,11 +20952,11 @@
     }, true);
   })();
 </script>
-<!-- 🔒 RMS AUCTION LOCK + GUARANTEED PENAL & NOTICE CHARGE ADDITION & TOTAL RECALCULATION -->
+<!-- 🔒 RMS AUCTION LOCK + GUARANTEED PENAL & NOTICE CHARGE (EVEN AFTER UNDO LAST / RE-OPEN) -->
 <script>
-  (function initRmsGuaranteedChargesAndTotalV4() {
-    if (window._rmsGuaranteedChargesV4Ready) return;
-    window._rmsGuaranteedChargesV4Ready = true;
+  (function initRmsGuaranteedChargesEvenAfterUndoV5() {
+    if (window._rmsGuaranteedChargesV5Ready) return;
+    window._rmsGuaranteedChargesV5Ready = true;
 
     let loanRmsDataMap = {};
 
@@ -20974,7 +20974,7 @@
                   if (ln.loan_no) loanRmsDataMap[String(ln.loan_no).trim()] = ln.rms_info;
                 }
               });
-              setTimeout(syncActiveCardsLockAndBadges, 120);
+              setTimeout(syncActiveCardsLockAndBadges, 100);
             }
           }).catch(() => {});
         }
@@ -21064,8 +21064,8 @@
       }
     }
 
-    // 2. சாரளத்தில் உள்ள 5 Input பெட்டிகளைத் துல்லியமாக எடுத்து பீனல் & நோட்டீஸ் கட்டணங்களைக் கூட்டுதல்
-    function findModal5Inputs(lno) {
+    // 2. சாரளத்தில் உள்ள 5 Input பெட்டிகளை எடுத்தல்
+    function findModal5Inputs() {
       const allVisibleInputs = Array.from(document.querySelectorAll('input')).filter(i => i.offsetParent !== null && i.type !== 'hidden');
       let intInp = null, rebInp = null, othInp = null, aucInp = null, priInp = null;
 
@@ -21078,7 +21078,6 @@
         else if (containerText.includes('5.') && containerText.includes('குறைக்கும் அசல்')) priInp = inp;
       }
 
-      // Fallback: சாரளத்தின் உள்ளே உள்ள கடைசி 5 input-களை எடுத்தல்
       if (!othInp && allVisibleInputs.length >= 5) {
         const last5 = allVisibleInputs.slice(-5);
         intInp = last5[0];
@@ -21090,6 +21089,7 @@
       return { intInp, rebInp, othInp, aucInp, priInp };
     }
 
+    // 3. Undo Last செய்த பிறகும் அல்லது மீண்டும் திறந்தாலும் அடிப்படை மதிப்புடன் HQ பீனல் & நோட்டீஸ் கட்டணத்தைச் சேர்த்தல்
     function applyHqChargesInsideModal() {
       const modalText = document.body.innerText || '';
       const m = modalText.match(/கடன் எண்:\s*([A-Z0-9\/_-]+)/i);
@@ -21103,36 +21103,43 @@
       const noticeChg = Number(info.hq_notice_charge || 0);
       if (penal <= 0 && noticeChg <= 0) return;
 
-      const { intInp, rebInp, othInp, aucInp, priInp } = findModal5Inputs(lno);
+      const { intInp, rebInp, othInp, aucInp, priInp } = findModal5Inputs();
       if (!othInp || !aucInp) return;
 
-      if (!othInp.dataset.hqApplied) {
-        const baseOth = Number(othInp.value || 0);
-        othInp.value = baseOth + penal;
+      // முதல் முறை திறக்கும்போது அசல் அடிப்படை மதிப்பை (எ.கா: 100, 350) சேமித்து வைத்துக்கொள்ளுதல்
+      if (othInp.dataset.baseOrigVal === undefined) {
+        othInp.dataset.baseOrigVal = String(Number(othInp.value || 0));
+      }
+      if (aucInp.dataset.baseOrigVal === undefined) {
+        aucInp.dataset.baseOrigVal = String(Number(aucInp.value || 0));
+      }
+
+      const expectedOth = Number(othInp.dataset.baseOrigVal) + penal;
+      const expectedAuc = Number(aucInp.dataset.baseOrigVal) + noticeChg;
+
+      // Undo Last அல்லது Reset காரணமாக மதிப்பு மீண்டும் 100 / 350 ஆகக் குறைந்திருந்தால் உடனே 600 / expectedAuc ஆக மாற்றுதல்
+      if (Number(othInp.value || 0) !== expectedOth) {
+        othInp.value = expectedOth;
         othInp.readOnly = true;
         othInp.style.backgroundColor = '#ecfdf5';
         othInp.style.borderColor = '#10b981';
         othInp.style.color = '#065f46';
         othInp.style.fontWeight = '900';
-        othInp.dataset.hqApplied = '1';
         othInp.dispatchEvent(new Event('input', { bubbles: true }));
         othInp.dispatchEvent(new Event('change', { bubbles: true }));
       }
 
-      if (!aucInp.dataset.hqApplied) {
-        const baseAuc = Number(aucInp.value || 0);
-        aucInp.value = baseAuc + noticeChg;
+      if (Number(aucInp.value || 0) !== expectedAuc) {
+        aucInp.value = expectedAuc;
         aucInp.readOnly = true;
         aucInp.style.backgroundColor = '#ecfdf5';
         aucInp.style.borderColor = '#10b981';
         aucInp.style.color = '#065f46';
         aucInp.style.fontWeight = '900';
-        aucInp.dataset.hqApplied = '1';
         aucInp.dispatchEvent(new Event('input', { bubbles: true }));
         aucInp.dispatchEvent(new Event('change', { bubbles: true }));
       }
 
-      // மொத்தத் தொகை (கூடையில் சேரும் நிகர வரவு) சரியாகக் கூட்டப்பட்டுள்ளதா என உறுதி செய்தல்
       if (intInp && priInp) {
         const vInt = Number(intInp.value || 0);
         const vReb = Number(rebInp?.value || 0);
@@ -21141,7 +21148,6 @@
         const vPri = Number(priInp.value || 0);
         const exactTotal = Math.max(0, vInt - vReb) + vOth + vAuc + vPri;
 
-        // மொத்தத் தொகைக் காட்டும் நீல பேட்ஜைத் துல்லியமாகப் புதுப்பித்தல்
         const badges = Array.from(document.querySelectorAll('span, div, b')).filter(el =>
           el.offsetParent !== null &&
           el.children.length === 0 &&
@@ -21154,11 +21160,17 @@
       }
     }
 
-    // 3. பூட்டப்பட்ட பொத்தான்களை கிளிக் செய்தால் தடுத்தல்
+    // 4. Undo Last / Close / Interest / Add to Cart பொத்தான்களைக் கண்காணித்தல்
     document.addEventListener('click', function(ev) {
       const btn = ev.target.closest('button');
       if (!btn) return;
       const bText = (btn.textContent || '').trim();
+
+      // Undo Last அல்லது + Interest / + Part Principal / + Close Loan அழுத்தப்படும்போது மீண்டும் உடனடியாகப் புதுப்பித்தல்
+      if (bText.includes('Undo') || bText.includes('Interest') || bText.includes('Part Principal') || bText.includes('Close Loan')) {
+        setTimeout(applyHqChargesInsideModal, 80);
+        setTimeout(applyHqChargesInsideModal, 250);
+      }
 
       if (bText.includes('Interest') || bText.includes('Part Principal') || bText.includes('Close Loan')) {
         const card = btn.closest('.rounded-2xl, .border, .bg-white');
@@ -21203,7 +21215,7 @@
     setInterval(() => {
       syncActiveCardsLockAndBadges();
       applyHqChargesInsideModal();
-    }, 400);
+    }, 350);
   })();
 </script>
 </body>

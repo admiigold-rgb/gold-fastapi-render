@@ -306,6 +306,16 @@ class StaffPayload(BaseModel):
     can_rms_quality: bool = False
     can_rms_notice: bool = False
     can_rms_branch: bool = False
+    can_rms_set_auction_date: bool = False
+    can_rms_purity_risk: bool = False
+    can_rms_call_confirm: bool = False
+    can_rms_rpad_entry: bool = False
+    can_rms_hold_request: bool = False
+    can_rms_hold_approve: bool = False
+    can_rms_auction_mark: bool = False
+    can_rms_release_request: bool = False
+    can_rms_release_approve: bool = False
+    can_rms_print_notice: bool = False
 
 class CompanyBankPayload(BaseModel):
     bank_name: str
@@ -738,7 +748,17 @@ def staff_unified_login(data: LoginRequest):
                 "can_rms_admin": bool(user.get("can_rms_admin", False)),
                 "can_rms_quality": bool(user.get("can_rms_quality", False)),
                 "can_rms_notice": bool(user.get("can_rms_notice", False)),
-                "can_rms_branch": bool(user.get("can_rms_branch", False))
+                "can_rms_branch": bool(user.get("can_rms_branch", False)),
+                "can_rms_set_auction_date": True if is_admin_role else bool(user.get("can_rms_set_auction_date", False)),
+                "can_rms_purity_risk": True if is_admin_role else bool(user.get("can_rms_purity_risk", False)),
+                "can_rms_call_confirm": True if is_admin_role else bool(user.get("can_rms_call_confirm", False)),
+                "can_rms_rpad_entry": True if is_admin_role else bool(user.get("can_rms_rpad_entry", False)),
+                "can_rms_hold_request": True if is_admin_role else bool(user.get("can_rms_hold_request", False)),
+                "can_rms_hold_approve": True if is_admin_role else bool(user.get("can_rms_hold_approve", False)),
+                "can_rms_auction_mark": True if is_admin_role else bool(user.get("can_rms_auction_mark", False)),
+                "can_rms_release_request": True if is_admin_role else bool(user.get("can_rms_release_request", False)),
+                "can_rms_release_approve": True if is_admin_role else bool(user.get("can_rms_release_approve", False)),
+                "can_rms_print_notice": True if is_admin_role else bool(user.get("can_rms_print_notice", False))
             }
         }
         return {"status": "success", "message": "உள்நுழைவு முடிந்தது!", "user": user_profile}
@@ -3391,6 +3411,16 @@ def update_staff(staff_id: int, data: dict):
             "can_rms_quality": bool(data.get("can_rms_quality", False)),
             "can_rms_notice": bool(data.get("can_rms_notice", False)),
             "can_rms_branch": bool(data.get("can_rms_branch", False)),
+            "can_rms_set_auction_date": bool(data.get("can_rms_set_auction_date", False)),
+            "can_rms_purity_risk": bool(data.get("can_rms_purity_risk", False)),
+            "can_rms_call_confirm": bool(data.get("can_rms_call_confirm", False)),
+            "can_rms_rpad_entry": bool(data.get("can_rms_rpad_entry", False)),
+            "can_rms_hold_request": bool(data.get("can_rms_hold_request", False)),
+            "can_rms_hold_approve": bool(data.get("can_rms_hold_approve", False)),
+            "can_rms_auction_mark": bool(data.get("can_rms_auction_mark", False)),
+            "can_rms_release_request": bool(data.get("can_rms_release_request", False)),
+            "can_rms_release_approve": bool(data.get("can_rms_release_approve", False)),
+            "can_rms_print_notice": bool(data.get("can_rms_print_notice", False)),
             
         }
         if data.get("password"):

@@ -21495,5 +21495,230 @@
     }, true);
   })();
 </script>
+  <!-- 🛡️ RMS 10-GRANULAR PERMISSIONS CONTROLLER (ADMIN FORM + ACTION MODAL + NOTICE BUTTON) -->
+<script>
+  (function initRms10GranularPermissionsController() {
+    if (window._rms10GranularPermsReady) return;
+    window._rms10GranularPermsReady = true;
+
+    const RMS_10_KEYS = [
+      'can_rms_set_auction_date',
+      'can_rms_purity_risk',
+      'can_rms_call_confirm',
+      'can_rms_rpad_entry',
+      'can_rms_hold_request',
+      'can_rms_hold_approve',
+      'can_rms_auction_mark',
+      'can_rms_release_request',
+      'can_rms_release_approve',
+      'can_rms_print_notice'
+    ];
+
+    const KEY_TO_EL = {
+      can_rms_set_auction_date: 'perm_rms_set_auction_date',
+      can_rms_purity_risk: 'perm_rms_purity_risk',
+      can_rms_call_confirm: 'perm_rms_call_confirm',
+      can_rms_rpad_entry: 'perm_rms_rpad_entry',
+      can_rms_hold_request: 'perm_rms_hold_request',
+      can_rms_hold_approve: 'perm_rms_hold_approve',
+      can_rms_auction_mark: 'perm_rms_auction_mark',
+      can_rms_release_request: 'perm_rms_release_request',
+      can_rms_release_approve: 'perm_rms_release_approve',
+      can_rms_print_notice: 'perm_rms_print_notice'
+    };
+
+    function getLoggedRms10Perms() {
+      const u = window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || 'null');
+      const p = u?.permissions || {};
+      const role = String(u?.role_key || '').toUpperCase();
+      const isSuper = (role === 'HQ_ADMIN' || role === 'ADMIN');
+
+      const out = {};
+      RMS_10_KEYS.forEach(k => {
+        out[k] = Boolean(isSuper || p[k] === true);
+      });
+      out.hasAnyRms = RMS_10_KEYS.some(k => out[k]) || Boolean(p.can_rms_admin || p.can_rms_quality || p.can_rms_notice || p.can_rms_branch);
+      out.isSuper = isSuper;
+      return out;
+    }
+
+    // 1. Admin Staff Edit & Cancel உடன் 10 Checkboxes-ஐ இணைத்தல்
+    const origEditStaff = window.editStaff;
+    if (typeof origEditStaff === 'function') {
+      window.editStaff = function(id) {
+        origEditStaff.apply(this, arguments);
+        const s = (typeof staffCache !== 'undefined' ? staffCache : []).find(x => Number(x.id) === Number(id));
+        if (!s) return;
+        RMS_10_KEYS.forEach(k => {
+          const el = document.getElementById(KEY_TO_EL[k]);
+          if (el) el.checked = Boolean(s[k]);
+        });
+      };
+    }
+
+    const origCancelStaff = window.cancelStaffEdit;
+    if (typeof origCancelStaff === 'function') {
+      window.cancelStaffEdit = function() {
+        origCancelStaff.apply(this, arguments);
+        RMS_10_KEYS.forEach(k => {
+          const el = document.getElementById(KEY_TO_EL[k]);
+          if (el) el.checked = false;
+        });
+      };
+    }
+
+    // Staff Create / Update API-க்கு 10 புதிய boolean மதிப்புகளையும் அனுப்புதல்
+    const origFetch = window.fetch;
+    window.fetch = async function(resource, config = {}) {
+      const urlStr = typeof resource === 'string' ? resource : (resource?.url || '');
+      if ((urlStr.includes('/api/admin/staff/create') || urlStr.match(/\/api\/admin\/staff\/\d+$/)) && config?.body) {
+        try {
+          const bodyObj = JSON.parse(config.body);
+          RMS_10_KEYS.forEach(k => {
+            const el = document.getElementById(KEY_TO_EL[k]);
+            if (el) bodyObj[k] = Boolean(el.checked);
+          });
+          // பின்னணி இணக்கத்திற்காக பழைய 4 flags-ஐயும் புதுப்பித்தல்
+          bodyObj.can_rms_admin = Boolean(bodyObj.can_rms_set_auction_date || bodyObj.can_rms_hold_approve || bodyObj.can_rms_release_approve);
+          bodyObj.can_rms_quality = Boolean(bodyObj.can_rms_purity_risk);
+          bodyObj.can_rms_notice = Boolean(bodyObj.can_rms_call_confirm || bodyObj.can_rms_rpad_entry || bodyObj.can_rms_hold_request || bodyObj.can_rms_auction_mark || bodyObj.can_rms_print_notice);
+          bodyObj.can_rms_branch = Boolean(bodyObj.can_rms_release_request || bodyObj.hasAnyRms);
+          config = { ...config, body: JSON.stringify(bodyObj) };
+        } catch (e) {}
+      }
+      return origFetch.call(this, resource, config);
+    };
+
+    // 2. RMS மேல் டேப் & Notice பொத்தானைக் கட்டுப்படுத்துதல்
+    function enforceRms10UiAccess() {
+      const perms = getLoggedRms10Perms();
+
+      // மேல் மெனு பட்டையில் RMS டேப்
+      const rmsNavBtn = document.getElementById('btn_rmsTab') ||
+        Array.from(document.querySelectorAll('#navButtonsContainer button')).find(b => (b.textContent || '').includes('RMS'));
+      if (rmsNavBtn) {
+        rmsNavBtn.style.display = perms.hasAnyRms ? '' : 'none';
+      }
+
+      // அட்டவணையில் Notice பொத்தான் (15.10 அனுமதி இருந்தால் மட்டுமே தெரியும்)
+      const tbody = document.getElementById('rmsLoansMainTbody');
+      if (tbody) {
+        tbody.querySelectorAll('tr').forEach(tr => {
+          const lastCell = tr.cells[tr.cells.length - 1];
+          if (!lastCell) return;
+          lastCell.querySelectorAll('button').forEach(btn => {
+            const t = (btn.textContent || '').trim();
+            if (t.includes('Notice')) {
+              btn.style.display = perms.can_rms_print_notice ? '' : 'none';
+            }
+          });
+        });
+      }
+    }
+
+    // 3. '⚙️ நடவடிக்கை' (Action Modal) சாரளத்திற்குள் 10 அனுமதிகளுக்கு ஏற்ப ஒவ்வொரு பெட்டியையும் வடிகட்டுதல்
+    function filterRmsActionModalBy10Perms() {
+      const body = document.getElementById('rmsActionModalBody');
+      if (!body || body.offsetParent === null) return;
+
+      const p = getLoggedRms10Perms();
+      const boxes = Array.from(body.children).filter(el => el.tagName === 'DIV');
+
+      boxes.forEach(box => {
+        const txt = (box.textContent || '').trim();
+        const html = box.innerHTML || '';
+
+        // 15.1 ஏலத் தேதி நிர்ணயம்
+        if (box.id === 'rmsDirectAuctionDateBox' || txt.includes('ஏலத் தேதி நிர்ணயம்')) {
+          box.style.display = p.can_rms_set_auction_date ? '' : 'none';
+          return;
+        }
+
+        // 15.2 நகை Purity திருத்தம் & Risk Packet Flag (Appraiser)
+        if (txt.includes('தரம்') && (txt.includes('Risk Packet') || txt.includes('Appraiser') || html.includes('quality-update'))) {
+          box.style.display = p.can_rms_purity_risk ? '' : 'none';
+          return;
+        }
+
+        // 15.3 Call உறுதிப்படுத்தல் (1st Call / 2nd Call) & 15.4 Notice / RPAD Tracking
+        if (txt.includes('1st Call') || txt.includes('2nd Call') || txt.includes('RPAD') || html.includes('stage-action')) {
+          const hasCallOption = html.includes('1ST_CALL') || html.includes('2ND_CALL');
+          const hasRpadOption = html.includes('RPAD') || html.includes('INTEREST_REMINDER') || html.includes('AUCTION_REMINDER');
+
+          // தனித்தனி பெட்டிகளாக இருந்தால் தனித்தனியாகவும், ஒரே Select-க்குள் இருந்தால் Option வாரியாகவும் மறைத்தல்
+          if (hasCallOption && !hasRpadOption) {
+            box.style.display = p.can_rms_call_confirm ? '' : 'none';
+            return;
+          }
+          if (hasRpadOption && !hasCallOption) {
+            box.style.display = p.can_rms_rpad_entry ? '' : 'none';
+            return;
+          }
+
+          box.querySelectorAll('select option').forEach(opt => {
+            const v = String(opt.value || '').toUpperCase();
+            if (v === '1ST_CALL' || v === '2ND_CALL') {
+              opt.style.display = p.can_rms_call_confirm ? '' : 'none';
+              opt.disabled = !p.can_rms_call_confirm;
+            } else if (v) {
+              opt.style.display = p.can_rms_rpad_entry ? '' : 'none';
+              opt.disabled = !p.can_rms_rpad_entry;
+            }
+          });
+          box.style.display = (p.can_rms_call_confirm || p.can_rms_rpad_entry) ? '' : 'none';
+          return;
+        }
+
+        // 15.5 Auction Hold கோரிக்கை & 15.6 Auction Hold Approval
+        if (txt.includes('Auction Hold') || txt.includes('Hold')) {
+          const isApproveBox = txt.includes('Approve') && !txt.includes('கோரிக்கை');
+          if (isApproveBox) {
+            box.style.display = p.can_rms_hold_approve ? '' : 'none';
+          } else {
+            box.style.display = p.can_rms_hold_request ? '' : 'none';
+            box.querySelectorAll('button').forEach(b => {
+              const bt = (b.textContent || '').trim();
+              if (bt.includes('Approve') || bt.includes('Reject')) {
+                b.style.display = p.can_rms_hold_approve ? '' : 'none';
+              }
+            });
+          }
+          return;
+        }
+
+        // 15.7 Auction Marking (Mark as AUCTIONED)
+        if (txt.includes('Mark as AUCTIONED') || txt.includes('ஏலம் முடிந்தது') || html.includes('settle-auctioned')) {
+          box.style.display = p.can_rms_auction_mark ? '' : 'none';
+          return;
+        }
+
+        // 15.8 Ready For Auction / Auction பாக்கெட் திருப்ப கோரல் & 15.9 Penal வட்டி + HQ Release Approve
+        if (txt.includes('Ready For Auction') || txt.includes('Penal') || txt.includes('பீனல் வட்டி') || html.includes('release-approval')) {
+          const isReqOnly = txt.includes('கோரிக்கை') && !txt.includes('Penal') && !txt.includes('பீனல்');
+          const isAppOnly = (txt.includes('Penal') || txt.includes('பீனல்')) && !txt.includes('கோரிக்கை');
+          if (isReqOnly) {
+            box.style.display = p.can_rms_release_request ? '' : 'none';
+          } else if (isAppOnly) {
+            box.style.display = p.can_rms_release_approve ? '' : 'none';
+          } else {
+            box.style.display = (p.can_rms_release_request || p.can_rms_release_approve) ? '' : 'none';
+          }
+        }
+      });
+    }
+
+    const origOpenModal = window.openRmsLoanActionModal;
+    window.openRmsLoanActionModal = function(loanId) {
+      if (typeof origOpenModal === 'function') origOpenModal(loanId);
+      setTimeout(filterRmsActionModalBy10Perms, 30);
+      setTimeout(filterRmsActionModalBy10Perms, 150);
+    };
+
+    setInterval(() => {
+      enforceRms10UiAccess();
+      filterRmsActionModalBy10Perms();
+    }, 550);
+  })();
+</script>
 </body>
 </html>

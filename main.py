@@ -8409,17 +8409,35 @@ def get_customer_approved_deviations(customer_id: int, branch_id: int = 0):
             q = q.eq("branch_id", branch_id)
         rows = q.execute().data or []
 
-        # ஏற்கனவே mg_gold_loans அட்டவணையில் உருவாகிவிட்ட loan_no-க்களை விலக்குதல்
         existing_loans = (
             supabase.table("mg_gold_loans")
-            .select("loan_no")
+            .select("loan_no, visit_id")
             .eq("customer_id", customer_id)
+            .neq("status", "CANCELLED")
             .execute()
             .data or []
         )
         used_nos = {str(x.get("loan_no") or "").strip().upper() for x in existing_loans if x.get("loan_no")}
+        used_visit_ids = {x.get("visit_id") for x in existing_loans if x.get("visit_id")}
 
-        unused = [r for r in rows if str(r.get("loan_no") or "").strip().upper() not in used_nos]
+        # முடிந்த / தலைமையகத்திற்குச் சென்ற வருகைகளையும் சரிபார்த்தல்
+        done_visits = (
+            supabase.table("mg_customer_visits")
+            .select("id")
+            .eq("customer_id", customer_id)
+            .in_("status", ["PENDING_HQ", "VERIFIED"])
+            .execute()
+            .data or []
+        )
+        for dv in done_visits:
+            if dv.get("id"):
+                used_visit_ids.add(dv["id"])
+
+        unused = [
+            r for r in rows
+            if str(r.get("loan_no") or "").strip().upper() not in used_nos
+            and (not r.get("visit_id") or r.get("visit_id") not in used_visit_ids)
+        ]
         return {"status": "success", "data": unused}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

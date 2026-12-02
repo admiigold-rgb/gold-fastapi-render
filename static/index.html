@@ -21368,5 +21368,85 @@
     }, true);
   })();
 </script>
+  <!-- 🎯 CLEAN SINGLE LTV DEVIATION BANNER CONTROLLER (NO DUPLICATES, AUTO-CLEAR ON SETTLE) -->
+<script>
+  (function initCleanSingleLtvDeviationController() {
+    if (window._cleanSingleLtvReady) return;
+    window._cleanSingleLtvReady = true;
+
+    let dismissedDeviationIds = new Set();
+
+    function clearAllLtvBannersAndState(markCurrentUsed = false) {
+      const custId = window.activeCustomer?.id;
+      try {
+        let drafts = JSON.parse(localStorage.getItem('counter_held_drafts') || '[]');
+        if (Array.isArray(drafts)) {
+          drafts.forEach(d => {
+            if (!custId || String(d.customer?.id) === String(custId)) {
+              if (markCurrentUsed && d.loan_deviation_id) {
+                dismissedDeviationIds.add(String(d.loan_deviation_id));
+                fetch(`/api/loan/deviation/${d.loan_deviation_id}/mark-used`, { method: 'POST' }).catch(() => {});
+              }
+              d.approved_deviation = null;
+              d.loan_deviation_id = null;
+              if (d.exemption_status === 'APPROVED' || d.exemption_status === 'WAITING_HQ') {
+                d.exemption_status = 'NONE';
+              }
+            }
+          });
+          localStorage.setItem('counter_held_drafts', JSON.stringify(drafts));
+          if (typeof window.renderHeldDraftsBar === 'function') window.renderHeldDraftsBar();
+        }
+      } catch (e) {}
+
+      if (typeof activeLoanWaiverState !== 'undefined') {
+        activeLoanWaiverState = null;
+      }
+
+      // திரையில் உள்ள அனைத்து பழைய/பல Deviation அறிவிப்புப் பட்டைகளையும் உடனே நீக்குதல்
+      document.querySelectorAll('.clean-ltv-dev-banner').forEach(el => el.remove());
+      document.querySelectorAll('div, section').forEach(el => {
+        if (el.id === 'counterTab' || el.id === 'mainDashboard' || el.id === 'activeCustomerSection') return;
+        const txt = (el.textContent || '');
+        if (txt.includes('LTV Deviation ஒப்புதல்') || txt.includes('Approveக்கப்பட்ட கடன் தொகை') || txt.includes('கோரிய தொகை:')) {
+          const card = el.closest('.rounded-2xl, .rounded-xl, .border-2, .border');
+          if (card && card.id !== 'counterTab' && card.id !== 'mainDashboard' && !card.contains(document.getElementById('searchSection'))) {
+            card.remove();
+          }
+        }
+      });
+    }
+
+    // Add to Cart அல்லது Settle முடிந்தவுடன் உடனே சுத்தம் செய்தல்
+    const origFetch = window.fetch;
+    window.fetch = async function(resource, config) {
+      const urlStr = typeof resource === 'string' ? resource : (resource?.url || '');
+      const resp = await origFetch.apply(this, arguments);
+      try {
+        if (urlStr.includes('/api/transaction/settle-with-otp') && resp.ok) {
+          setTimeout(() => clearAllLtvBannersAndState(true), 120);
+        }
+      } catch (e) {}
+      return resp;
+    };
+
+    const origReset = window.resetCustomer;
+    if (typeof origReset === 'function') {
+      window.resetCustomer = function() {
+        clearAllLtvBannersAndState(false);
+        return origReset.apply(this, arguments);
+      };
+    }
+
+    document.addEventListener('click', function(e) {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const t = (btn.textContent || '').trim();
+      if (t.includes('சரிபார்த்து முடி') || t.includes('Settle') || t.includes('முடி / மாற்று')) {
+        setTimeout(() => clearAllLtvBannersAndState(true), 250);
+      }
+    }, true);
+  })();
+</script>
 </body>
 </html>

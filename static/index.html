@@ -1725,9 +1725,56 @@
               </div>
             </div>
             <div class="col-span-1 sm:col-span-2 bg-rose-50/90 p-3 rounded-2xl border-2 border-rose-400 space-y-2">
-              <div class="font-black text-rose-950 text-xs">🛡️ 15. RMS - நகைக்கடன் ரிஸ்க் மேலாண்மை அனுமதிகள் (4 தனிப் பிரிவுகள்):</div>
+              <div class="font-black text-rose-950 text-xs">🛡️ 15. RMS - நகைக்கடன் ரிஸ்க் & ஏல மேலாண்மை அனுமதிகள் (10 தனி உரிமைகள்):</div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <label class="flex items-center space-x-2 font-bold text-rose-950 p-2 bg-white rounded-xl border border-rose-300 cursor-pointer">
+                  <input type="checkbox" id="perm_rms_set_auction_date" class="w-4 h-4 text-rose-700 rounded">
+                  <span class="text-xs font-bold">15.1 🔥 ஏலத் தேதி நிர்ணயம் (Set Scheduled Auction Date)</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-purple-950 p-2 bg-white rounded-xl border border-purple-300 cursor-pointer">
+                  <input type="checkbox" id="perm_rms_purity_risk" class="w-4 h-4 text-purple-700 rounded">
+                  <span class="text-xs font-bold">15.2 🔬 நகை Purity திருத்தம் & Risk Packet Flag (Appraiser)</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-indigo-950 p-2 bg-white rounded-xl border border-indigo-300 cursor-pointer">
+                  <input type="checkbox" id="perm_rms_call_confirm" class="w-4 h-4 text-indigo-700 rounded">
+                  <span class="text-xs font-bold">15.3 📞 Call உறுதிப்படுத்தல் (1st Call / 2nd Call)</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-blue-950 p-2 bg-white rounded-xl border border-blue-300 cursor-pointer">
+                  <input type="checkbox" id="perm_rms_rpad_entry" class="w-4 h-4 text-blue-700 rounded">
+                  <span class="text-xs font-bold">15.4 📮 Notice / RPAD Tracking பதிவு</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-amber-950 p-2 bg-white rounded-xl border border-amber-300 cursor-pointer">
+                  <input type="checkbox" id="perm_rms_hold_request" class="w-4 h-4 text-amber-700 rounded">
+                  <span class="text-xs font-bold">15.5 ⏸️ Auction Hold கோரிக்கை (அதிகபட்சம் 15 நாட்கள்)</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-emerald-950 p-2 bg-white rounded-xl border border-emerald-300 cursor-pointer">
+                  <input type="checkbox" id="perm_rms_hold_approve" class="w-4 h-4 text-emerald-700 rounded">
+                  <span class="text-xs font-bold">15.6 ✅ Auction Hold Approval (HQ ஒப்புதல்)</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-slate-900 p-2 bg-white rounded-xl border border-slate-300 cursor-pointer">
+                  <input type="checkbox" id="perm_rms_auction_mark" class="w-4 h-4 text-slate-700 rounded">
+                  <span class="text-xs font-bold">15.7 🔨 Auction Marking (ஏலம் முடிந்தது பதிவு)</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-teal-950 p-2 bg-white rounded-xl border border-teal-300 cursor-pointer">
+                  <input type="checkbox" id="perm_rms_release_request" class="w-4 h-4 text-teal-700 rounded">
+                  <span class="text-xs font-bold">15.8 🔓 ஏல பாக்கெட் திருப்ப HQ அனுமதி கோரல் (Release Req)</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-rose-900 p-2 bg-white rounded-xl border border-rose-300 cursor-pointer">
+                  <input type="checkbox" id="perm_rms_release_approve" class="w-4 h-4 text-rose-700 rounded">
+                  <span class="text-xs font-bold">15.9 💰 Penal வட்டி & கட்டணங்களுடன் HQ Release Approve</span>
+                </label>
+                <label class="flex items-center space-x-2 font-bold text-purple-900 p-2 bg-white rounded-xl border border-purple-300 cursor-pointer">
+                  <input type="checkbox" id="perm_rms_print_notice" class="w-4 h-4 text-purple-700 rounded">
+                  <span class="text-xs font-bold">15.10 📜 Notice அச்சு (Margin / Interest / 1st & Final Notice)</span>
+                </label>
+              </div>
+              <!-- பழைய 4 checkbox ID-க்கள் பின்னணி இணக்கத்திற்காக மறைத்து வைக்கப்பட்டுள்ளன -->
+              <input type="checkbox" id="perm_rms_admin" class="hidden">
+              <input type="checkbox" id="perm_rms_quality" class="hidden">
+              <input type="checkbox" id="perm_rms_notice" class="hidden">
+              <input type="checkbox" id="perm_rms_branch" class="hidden">
+            </div>
+            <label class="flex items-center space-x-2 font-bold text-rose-950 p-2 bg-white rounded-xl border border-rose-300 cursor-pointer">
                   <input type="checkbox" id="perm_rms_admin" class="w-4 h-4 text-rose-700 rounded">
                   <span class="text-xs font-bold">15A. 🔐 RMS Admin & Auction Approver (முழுக் கண்காணிப்பு & Penal/Hold Approve)</span>
                 </label>

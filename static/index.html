@@ -21295,5 +21295,78 @@
     }, 600);
   })();
 </script>
+  <!-- 🧹 AUTO-HIDE HQ LTV DEVIATION BANNER AFTER VISIT SETTLEMENT / RESET -->
+<script>
+  (function initCleanLtvDeviationBannerAfterSettlement() {
+    if (window._cleanLtvBannerReady) return;
+    window._cleanLtvBannerReady = true;
+
+    function hideLtvDeviationBanner() {
+      // உள்ளூர் சேமிப்பில் உள்ள Deviation தரவுகளை நீக்குதல்
+      try {
+        localStorage.removeItem('approved_ltv_deviation');
+        localStorage.removeItem('active_ltv_deviation');
+        let drafts = JSON.parse(localStorage.getItem('counter_held_drafts') || '[]');
+        if (Array.isArray(drafts) && window.activeCustomer?.id) {
+          drafts = drafts.map(d => {
+            if (String(d.customer?.id) === String(window.activeCustomer.id)) {
+              return { ...d, approved_deviation: null, loan_deviation_id: null, exemption_status: 'NONE' };
+            }
+            return d;
+          });
+          localStorage.setItem('counter_held_drafts', JSON.stringify(drafts));
+        }
+      } catch (e) {}
+
+      if (typeof activeLoanWaiverState !== 'undefined') {
+        activeLoanWaiverState = null;
+      }
+
+      // திரையில் உள்ள "HQ LTV Deviation ஒப்புதல் கிடைத்துவிட்டது" பச்சைப் பட்டையை உடனே மறைத்தல்
+      document.querySelectorAll('div, section, span').forEach(el => {
+        const txt = (el.textContent || '');
+        if (txt.includes('HQ LTV Deviation') || txt.includes('Approveக்கப்பட்ட கடன் தொகை')) {
+          const box = el.closest('.rounded-2xl, .rounded-xl, .border-2, .border') || el;
+          if (box && box.id !== 'counterTab' && box.id !== 'mainDashboard') {
+            box.style.display = 'none';
+            box.classList.add('hidden');
+          }
+        }
+      });
+    }
+
+    // வருகை முடிக்கும்போது (settle-with-otp) அல்லது Reset செய்யும்போது தானாக மறைத்தல்
+    const origFetch = window.fetch;
+    window.fetch = async function(resource, config) {
+      const urlStr = typeof resource === 'string' ? resource : (resource?.url || '');
+      const resp = await origFetch.apply(this, arguments);
+      try {
+        if (urlStr.includes('/api/transaction/settle-with-otp') && resp.ok) {
+          setTimeout(hideLtvDeviationBanner, 150);
+          setTimeout(hideLtvDeviationBanner, 600);
+        }
+      } catch (e) {}
+      return resp;
+    };
+
+    const origReset = window.resetCustomer;
+    if (typeof origReset === 'function') {
+      window.resetCustomer = function() {
+        const r = origReset.apply(this, arguments);
+        setTimeout(hideLtvDeviationBanner, 100);
+        return r;
+      };
+    }
+
+    document.addEventListener('click', function(e) {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const t = (btn.textContent || '').trim();
+      if (t.includes('சரிபார்த்து முடி') || t.includes('Settle') || t.includes('Reset') || t.includes('முடி / மாற்று')) {
+        setTimeout(hideLtvDeviationBanner, 400);
+      }
+    }, true);
+  })();
+</script>
 </body>
 </html>

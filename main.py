@@ -8442,6 +8442,17 @@ def get_customer_approved_deviations(customer_id: int, branch_id: int = 0):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.post("/api/loan/deviation/{deviation_id}/mark-used")
+def mark_loan_deviation_used(deviation_id: int):
+    try:
+        supabase.table("mg_loan_deviation_approvals").update({
+            "status": "USED",
+            "updated_at": datetime.now(IST).isoformat()
+        }).eq("id", deviation_id).execute()
+        return {"status": "success", "message": "Deviation marked as USED"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 # ==============================================================================
 # 🔬 Appraiser: ஒவ்வொரு நகை உருப்படியின் தரம் & நிகர எடையைத் தனித்தனியாகத் திருத்தும் API
 # ==============================================================================

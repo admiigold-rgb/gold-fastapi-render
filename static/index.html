@@ -21142,5 +21142,158 @@
     setInterval(patchRmsTableRowsForHqPhotoAndDues, 700);
   })();
 </script>
+  <!-- 🛡️ RMS ROLE-BASED COLUMN VISIBILITY (HIDE DUES/MARKET/MARGIN/NOTICE FROM BRANCH) & PERMISSION-FILTERED ACTION MODAL -->
+<script>
+  (function initRmsStrictRoleVisibilityAndModalFilter() {
+    if (window._rmsStrictRoleVisReady) return;
+    window._rmsStrictRoleVisReady = true;
+
+    function getRmsRoleFlags() {
+      try {
+        const u = window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || 'null');
+        const p = u?.permissions || {};
+        const role = String(u?.role_key || '').toUpperCase();
+        const isHqAdmin = (role === 'HQ_ADMIN' || role === 'ADMIN' || p.can_rms_admin === true);
+        const isQuality = Boolean(isHqAdmin || p.can_rms_quality === true);
+        const isNotice = Boolean(isHqAdmin || p.can_rms_notice === true);
+        const isBranchOnly = !isHqAdmin && !isQuality && !isNotice;
+        return { isHqAdmin, isQuality, isNotice, isBranchOnly };
+      } catch (e) {
+        return { isHqAdmin: false, isQuality: false, isNotice: false, isBranchOnly: true };
+      }
+    }
+
+    // 1. கிளைப் பார்வைக்கு நிலுவை (Dues), சந்தை / Melt (97%), வித்தியாசம் (Margin) & Notice பொத்தானை மறைத்தல்
+    function enforceRmsTableAndSummaryVisibility() {
+      const { isHqAdmin, isNotice, isBranchOnly } = getRmsRoleFlags();
+      const tbody = document.getElementById('rmsLoansMainTbody');
+      if (!tbody) return;
+
+      const mainTable = tbody.closest('table');
+      const rmsRoot = mainTable?.closest('.bg-white, .space-y-4, .space-y-5') || document.body;
+
+      // A. கடன் பட்டியல் அட்டவணையில் 3, 4, 5-வது பத்திகளை (Dues, Market/Melt, Margin) கிளைக்கு மறைத்தல்
+      if (mainTable) {
+        const hideCols = isBranchOnly; // HQ Admin / Quality / Notice அதிகாரிகளுக்குத் தெரியும்; கிளைக்கு மறைப்பு
+        const ths = mainTable.querySelectorAll('thead th');
+        [2, 3, 4].forEach(idx => {
+          if (ths[idx]) ths[idx].style.display = hideCols ? 'none' : '';
+        });
+
+        tbody.querySelectorAll('tr').forEach(tr => {
+          [2, 3, 4].forEach(idx => {
+            if (tr.cells[idx]) tr.cells[idx].style.display = hideCols ? 'none' : '';
+          });
+
+          // B. 'செயல்பாடு / ஒப்புதல்' பத்தியில் Notice பொத்தானை Notice/Admin அனுமதி இல்லாதவர்களுக்கு மறைத்தல்
+          const actionCell = tr.cells[tr.cells.length - 1];
+          if (actionCell) {
+            actionCell.querySelectorAll('button').forEach(btn => {
+              const txt = (btn.textContent || '').trim();
+              if (txt.includes('Notice') || (btn.getAttribute('onclick') || '').includes('Notice')) {
+                btn.style.display = isNotice ? '' : 'none';
+              }
+            });
+          }
+        });
+      }
+
+      // C. கிளைப் பார்வையில் மேலே உள்ள Total Dues / Market / Melt / Margin அட்டைகளையும் மறைத்தல்
+      if (isBranchOnly && rmsRoot) {
+        rmsRoot.querySelectorAll('div, table').forEach(el => {
+          if (el === mainTable || el.contains(mainTable)) return;
+          const t = (el.textContent || '').trim();
+          // கிளைச் சுருக்க அட்டவணையில் உள்ள நிதிப் பத்திகளை மறைத்தல்
+          if (el.tagName === 'TABLE' && t.includes('மொத்த நிலுவை') && t.includes('உருக்கு மதிப்பு')) {
+            el.querySelectorAll('tr').forEach(r => {
+              [2, 3, 4, 5].forEach(cIdx => {
+                if (r.children[cIdx]) r.children[cIdx].style.display = 'none';
+              });
+            });
+          }
+          // மேல் சுருக்க அட்டைகளில் 'மொத்த நிலுவை (Total Dues)' & 'நகை சந்தை மதிப்பு (Market)' மறைத்தல்
+          if (el.tagName === 'DIV' && el.children.length <= 3 && (t.startsWith('மொத்த நிலுவை') || t.startsWith('நகை சந்தை மதிப்பு'))) {
+            el.style.display = 'none';
+          }
+        });
+      }
+    }
+
+    // 2. '⚙️ நடவடிக்கை' (Action Modal) சாரளத்திற்குள் அனுமதி அளிக்கப்பட்ட பிரிவுகளை மட்டுமே காட்டுதல்
+    function filterRmsActionModalByPermissions() {
+      const body = document.getElementById('rmsActionModalBody');
+      if (!body || body.offsetParent === null) return;
+
+      const { isHqAdmin, isQuality, isNotice } = getRmsRoleFlags();
+
+      // சாரளத்திற்குள் உள்ள ஒவ்வொரு துணைப் பெட்டியையும் அதன் தலைப்பு / செயல்பாடு கொண்டு வடிகட்டுதல்
+      const boxes = Array.from(body.children).filter(el => el.tagName === 'DIV');
+      boxes.forEach(box => {
+        const txt = (box.textContent || '').trim();
+        const html = box.innerHTML || '';
+
+        // 1. ஏலத் தேதி நிர்ணயம் (Admin மட்டும்)
+        if (box.id === 'rmsDirectAuctionDateBox' || txt.includes('ஏலத் தேதி நிர்ணயம்')) {
+          box.style.display = isHqAdmin ? '' : 'none';
+          return;
+        }
+
+        // 2. நகை தரம் & நிகர எடை திருத்தம் / Risk Packet (Quality Auditor & Admin)
+        if (txt.includes('தரம்') && (txt.includes('Risk Packet') || txt.includes('Appraiser') || html.includes('items-quality-update') || html.includes('quality-update'))) {
+          box.style.display = isQuality ? '' : 'none';
+          return;
+        }
+
+        // 3. 1st Call / 2nd Call / Notice / RPAD / Auction Hold கோரிக்கை / Auctioned (Notice Officer & Admin)
+        if (
+          txt.includes('1st Call') ||
+          txt.includes('2nd Call') ||
+          txt.includes('Notice') ||
+          txt.includes('RPAD') ||
+          txt.includes('Auction Hold') ||
+          txt.includes('Mark as AUCTIONED') ||
+          txt.includes('ஏலம் முடிந்தது') ||
+          html.includes('stage-action') ||
+          html.includes('settle-auctioned')
+        ) {
+          box.style.display = isNotice ? '' : 'none';
+          return;
+        }
+
+        // 4. HQ ஒப்புதல் பிரிவுகள் (Hold Approve / Penal Interest & Release Approve — Admin மட்டும்)
+        if (txt.includes('HQ Approve') || txt.includes('Penal') || txt.includes('பீனல் வட்டி')) {
+          // கிளை / Notice அதிகாரி கோரிக்கை அனுப்பும் பொத்தான் இருந்தால் அதை அனுமதித்து, HQ Approve பொத்தான்களை Admin-க்கு மட்டும் காட்டுதல்
+          const hasHqApproveBtn = Array.from(box.querySelectorAll('button')).some(b => {
+            const bt = (b.textContent || '').trim();
+            return bt.includes('Approve') || bt.includes('அனுமதி வழங்கு') || bt.includes('ஒப்புதல் அளி');
+          });
+          if (hasHqApproveBtn && !txt.includes('கோரிக்கை அனுப்பு') && !txt.includes('Request')) {
+            box.style.display = isHqAdmin ? '' : 'none';
+          }
+        }
+      });
+    }
+
+    const origOpenModal = window.openRmsLoanActionModal;
+    window.openRmsLoanActionModal = function(loanId) {
+      if (typeof origOpenModal === 'function') origOpenModal(loanId);
+      setTimeout(filterRmsActionModalByPermissions, 30);
+      setTimeout(filterRmsActionModalByPermissions, 150);
+    };
+
+    const obs = new MutationObserver(() => {
+      enforceRmsTableAndSummaryVisibility();
+      filterRmsActionModalByPermissions();
+    });
+    if (document.body) {
+      obs.observe(document.body, { childList: true, subtree: true });
+    }
+
+    setInterval(() => {
+      enforceRmsTableAndSummaryVisibility();
+      filterRmsActionModalByPermissions();
+    }, 600);
+  })();
+</script>
 </body>
 </html>

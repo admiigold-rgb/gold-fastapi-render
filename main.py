@@ -7946,14 +7946,17 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
         today_dt = datetime.now(IST).date()
 
         # 1. நேரடி தங்க விலைகள்
-        purity_rates_rows = (
-            supabase.table("mg_gold_purity_rates")
-            .select("*")
-            .eq("is_active", True)
-            .order("sort_order", desc=False)
-            .execute()
-            .data or []
-        )
+        purity_rates_rows = []
+        try:
+            purity_rates_rows = (
+                supabase.table("mg_gold_purity_rates")
+                .select("*")
+                .execute()
+                .data or []
+            )
+        except Exception:
+            purity_rates_rows = []
+            
         purity_rate_map = {}
         base_22ct_rate = 0.0
         for pr in purity_rates_rows:
@@ -7994,7 +7997,7 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                     "risk_packet_count": 0
                 }
 
-        custs = _fetch_all_rows_paginated("mg_customers", "id, name, full_name, mobile, phone, address")
+        custs = _fetch_all_rows_paginated("mg_customers", "*")
         cust_map = {c["id"]: c for c in custs}
 
         schemes = supabase.table("mg_loan_schemes").select("*").execute().data or []

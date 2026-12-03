@@ -21874,5 +21874,32 @@
     setInterval(applyRmsFastFilterAndPagination, 700);
   })();
 </script>
+  <!-- 🎯 FIX: HIDE AUCTION LOCK WARNING INSIDE 'ACTIVE LOANS' MENU CARD; SHOW ONLY ON ACTUAL AUCTION LOAN CARD -->
+<script>
+  (function fixActiveLoansMenuCardAuctionWarning() {
+    if (window._fixActiveLoansMenuCardReady) return;
+    window._fixActiveLoansMenuCardReady = true;
+
+    function cleanActiveLoansMenuCard() {
+      // 'Active Loans' மெனு கார்டுக்குள் தவறுதலாக வரும் RMS AUCTION பூட்டு எச்சரிக்கையை நீக்குதல்
+      document.querySelectorAll('div, button, section').forEach(el => {
+        const txt = (el.textContent || '');
+        const hasActiveLoansTitle = txt.includes('Active Loans') && txt.includes('New Pawn');
+        if (hasActiveLoansTitle) {
+          el.querySelectorAll('div, p, span').forEach(sub => {
+            const st = (sub.textContent || '');
+            if (st.includes('RMS நிலை: AUCTION') || st.includes('ஏல பாக்கெட்') || st.includes('HQ Approve பெற்ற பின்னரே')) {
+              if (!sub.querySelector('button')) {
+                sub.remove();
+              }
+            }
+          });
+        }
+      });
+    }
+
+    setInterval(cleanActiveLoansMenuCard, 500);
+  })();
+</script>
 </body>
 </html>

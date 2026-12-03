@@ -1567,13 +1567,21 @@ def log_customer_visit(data: CustomerVisitEntry):
 @app.post("/api/otp/request-exemption")
 def request_otp_exemption(data: OtpExemptRequestPayload):
     try:
-        supabase.table("mg_customer_visits").update({
-            "otp_exemption_status": "REQUESTED",
-            "purpose": f"OTP விலக்குக் கோரிக்கை: {data.reason}"
-        }).eq("id", data.visit_id).execute()
+        clean_reason = (data.reason or "").strip()
+        if not clean_reason:
+            raise HTTPException(status_code=400, detail="விலக்குக் கோருவதற்கான காரணத்தை உள்ளிடவும்.")
+
+        _retry_db_call(
+            lambda: supabase.table("mg_customer_visits").update({
+                "otp_exemption_status": "REQUESTED",
+                "purpose": f"OTP விலக்குக் கோரிக்கை: {clean_reason}"
+            }).eq("id", data.visit_id).execute()
+        )
         return {"status": "success", "message": "OTP விலக்குக் கோரிக்கை தலைமையகத்திற்கு அனுப்பப்பட்டது."}
+    except HTTPException:
+        raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"விலக்குக் கோரிக்கை பிழை: {str(e)}")
+        raise HTTPException(status_code=503, detail=f"விலக்குக் கோரிக்கை பிழை: {str(e)}")
 
 @app.get("/api/hq/pending-otp-exemptions")
 def get_pending_otp_exemptions():
@@ -1699,13 +1707,15 @@ def get_visit_details_for_hq(visit_id: int):
 def approve_otp_exemption(data: OtpExemptApprovalPayload):
     try:
         status = "APPROVED" if data.action == "APPROVE" else "REJECTED"
-        supabase.table("mg_customer_visits").update({
-            "otp_exemption_status": status,
-            "otp_exempted": (status == "APPROVED")
-        }).eq("id", data.visit_id).execute()
+        _retry_db_call(
+            lambda: supabase.table("mg_customer_visits").update({
+                "otp_exemption_status": status,
+                "otp_exempted": (status == "APPROVED")
+            }).eq("id", data.visit_id).execute()
+        )
         return {"status": "success", "message": f"OTP விலக்கு '{status}' செய்யப்பட்டது."}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=503, detail=str(e))
 
 @app.get("/api/otp/exemption-status")
 def check_otp_exemption_status(visit_id: int = Query(...)):

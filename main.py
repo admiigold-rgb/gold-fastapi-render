@@ -2407,6 +2407,31 @@ def settle_with_otp(data: SettleWithOtpPayload):
             except Exception as item_err:
                 warnings_list.append(f"Item #{idx} error: {str(item_err)}")
 
+        # 👇 இங்கே ஒட்டவும் (return வரிக்கு நேர் மேலே) 👇
+        if target_visit_id:
+            try:
+                v_loans = (
+                    supabase.table("mg_gold_loans")
+                    .select("loan_no")
+                    .eq("visit_id", target_visit_id)
+                    .neq("status", "CANCELLED")
+                    .order("id", desc=False)
+                    .execute()
+                    .data or []
+                )
+                real_lnos = [str(x.get("loan_no") or "").strip() for x in v_loans if x.get("loan_no")]
+                if real_lnos:
+                    v_row = supabase.table("mg_customer_visits").select("actions_summary").eq("id", target_visit_id).execute().data
+                    s_txt = (v_row[0].get("actions_summary") or "") if v_row else ""
+                    for r_no in real_lnos:
+                        if "புதிய அடகு #" in s_txt:
+                            s_txt = re.sub(r"புதிய அடகு #\d+", r_no, s_txt, count=1)
+                    supabase.table("mg_customer_visits").update({"actions_summary": s_txt}).eq("id", target_visit_id).execute()
+            except Exception:
+                pass
+        # 👆 இத்துடன் முடிகிறது 👆
+                
+
         return {
             "status": "success",
             "message": "பரிவர்த்தனை முடிந்தது!",

@@ -7922,12 +7922,30 @@ def _resolve_due_days_stage(due_days: int, reminder_days: int, slabs: list, acti
     return "READY_FOR_AUCTION"
 
 
+def _fetch_all_rows_paginated(table_name: str, select_cols: str = "*", eq_filters: dict = None, order_col: str = "id", desc: bool = False):
+    all_rows = []
+    step = 1000
+    offset = 0
+    while True:
+        q = supabase.table(table_name).select(select_cols)
+        if eq_filters:
+            for k, v in eq_filters.items():
+                q = q.eq(k, v)
+        res = q.order(order_col, desc=desc).range(offset, offset + step - 1).execute()
+        chunk = res.data or []
+        all_rows.extend(chunk)
+        if len(chunk) < step:
+            break
+        offset += step
+    return all_rows
+
+
 @app.get("/api/rms/portfolio")
 def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
     try:
         today_dt = datetime.now(IST).date()
 
-        # 1. mg_gold_purity_rates அட்டவணையிலிருந்து ஒவ்வொரு தரத்திற்குமான நேரடி தங்க விலை எடுத்தல்
+        # 1. நேரடி தங்க விலைகள்
         purity_rates_rows = (
             supabase.table("mg_gold_purity_rates")
             .select("*")
@@ -7954,35 +7972,49 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
         drop_val = float(rate_drop_per_gram or 0.0)
         sim_rate = max(base_22ct_rate - drop_val, 100.0)
 
-        # 2. கிளைகள், வாடிக்கையாளர்கள், திட்டங்கள், கடன்கள் & உருப்படிகள் (mg_gold_loan_items)
-        branches = supabase.table("mg_branches").select("*").execute().data or []
-        br_map = {b["id"]: b.get("branch_name", f"Branch #{b['id']}") for b in branches}
+        # 2. அனைத்து கிளைகளையும் (10+ கிளைகள்) சம்மரியில் முதலில் தயார் செய்தல்
+        branches = supabase.table("mg_branches").select("*").order("id", desc=False).execute().data or []
+        br_map = {}
+        br_summary = {}
+        for b in branches:
+            bid_val = b["id"]
+            bname_val = b.get("branch_name", f"Branch #{bid_val}")
+            br_map[bid_val] = bname_val
+            if not branch_id or int(branch_id) == int(bid_val):
+                br_summary[bid_val] = {
+                    "branch_id": bid_val,
+                    "branch_name": bname_val,
+                    "branch_code": b.get("branch_code", ""),
+                    "loan_count": 0,
+                    "total_dues": 0.0,
+                    "total_market_val": 0.0,
+                    "total_melt_val": 0.0,
+                    "critical_count": 0,
+                    "high_risk_count": 0,
+                    "risk_packet_count": 0
+                }
 
-        custs = supabase.table("mg_customers").select("*").execute().data or []
+        custs = _fetch_all_rows_paginated("mg_customers", "id, name, full_name, mobile, phone, address")
         cust_map = {c["id"]: c for c in custs}
 
         schemes = supabase.table("mg_loan_schemes").select("*").execute().data or []
         sch_map = {s.get("scheme_name"): s for s in schemes}
 
-        lq = (
-            supabase.table("mg_gold_loans")
-            .select("*")
-            .eq("status", "ACTIVE")
-            .order("id", desc=True)
-        )
-        if branch_id:
-            lq = lq.eq("branch_id", branch_id)
-        loans = lq.limit(2000).execute().data or []
+        # 3. 1,000 வரம்பு இல்லாமல் அனைத்து ACTIVE கடன்களையும் எடுத்தல்
+        loan_filters = {"status": "ACTIVE"}
+        if branch_id and int(branch_id) > 0:
+            loan_filters["branch_id"] = int(branch_id)
+        loans = _fetch_all_rows_paginated("mg_gold_loans", "*", eq_filters=loan_filters, order_col="id", desc=True)
 
-        # அனைத்து நகை உருப்படிகளையும் (mg_gold_loan_items) எடுத்து கடன் வாரியாகப் பிரித்தல்
-        all_items = supabase.table("mg_gold_loan_items").select("*").order("id", desc=False).limit(10000).execute().data or []
+        # 4. அனைத்து நகை உருப்படிகளையும் (1,000 வரம்பு தாண்டி) எடுத்தல்
+        all_items = _fetch_all_rows_paginated("mg_gold_loan_items", "*", order_col="id", desc=False)
         items_by_loan = {}
         for it in all_items:
             items_by_loan.setdefault(it.get("loan_id"), []).append(it)
 
         ctrls = []
         try:
-            ctrls = supabase.table("mg_rms_loan_controls").select("*").execute().data or []
+            ctrls = _fetch_all_rows_paginated("mg_rms_loan_controls", "*", order_col="id", desc=False)
         except Exception:
             ctrls = []
         ctrl_map = {c["loan_id"]: c for c in ctrls}
@@ -8002,8 +8034,6 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                     pass
 
         loan_rows = []
-        br_summary = {}
-
         for ln in loans:
             lid = ln["id"]
             bid = ln.get("branch_id") or 1
@@ -8049,7 +8079,6 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             penal_int = float(ctrl.get("hq_penal_interest") or 0.0)
             total_dues = round(principal + accrued_int + notice_chg + penal_int, 2)
 
-            # 🏆 உருப்படி வாரியான உண்மையான சந்தை மதிப்பு & தரம் வாரியான எடைக் கணக்கீடு
             purity_wt_map = {}
             item_market_total = 0.0
             total_eff_net_wt = 0.0
@@ -8187,7 +8216,11 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                 "is_low_purity": bool(ctrl.get("is_low_purity", False)),
                 "quality_remarks": ctrl.get("quality_remarks") or "",
                 "call_1_done": bool(ctrl.get("call_1_done", False)),
+                "call_1_notes": ctrl.get("call_1_notes") or "",
+                "call_1_at": ctrl.get("call_1_at"),
                 "call_2_done": bool(ctrl.get("call_2_done", False)),
+                "call_2_notes": ctrl.get("call_2_notes") or "",
+                "call_2_at": ctrl.get("call_2_at"),
                 "notice_history": ctrl.get("notice_history_json") or [],
                 "hold_status": ctrl.get("hold_status") or "NONE",
                 "hold_until_date": ctrl.get("hold_until_date"),
@@ -8593,6 +8626,38 @@ def rms_set_scheduled_auction_date(loan_id: int, data: dict):
             "message": f"🔥 ஏலத் தேதி ({auct_dt_raw}) சேமிக்கப்பட்டது! தற்போதைய நிலை: {new_stage}",
             "scheduled_auction_date": auct_dt_raw,
             "stage": new_stage
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/rms/loans/bulk-set-auction-date")
+def rms_bulk_set_scheduled_auction_date(data: dict):
+    try:
+        loan_ids = data.get("loan_ids") or []
+        auct_dt_raw = str(data.get("scheduled_auction_date") or "").strip()[:10]
+        if not loan_ids or not auct_dt_raw:
+            raise HTTPException(status_code=400, detail="கடன்கள் மற்றும் ஏலத் தேதியை உள்ளிடவும்.")
+
+        today_str = datetime.now(IST).strftime("%Y-%m-%d")
+        now_iso = datetime.now(IST).isoformat()
+        updated_count = 0
+
+        for lid in loan_ids:
+            ctrl = _ensure_rms_ctrl_row(int(lid))
+            new_stage = "AUCTION" if auct_dt_raw <= today_str else (ctrl.get("current_stage") or "READY_FOR_AUCTION")
+            supabase.table("mg_rms_loan_controls").update({
+                "scheduled_auction_date": auct_dt_raw,
+                "current_stage": new_stage,
+                "updated_at": now_iso
+            }).eq("id", ctrl["id"]).execute()
+            updated_count += 1
+
+        return {
+            "status": "success",
+            "message": f"🔥 {updated_count} நகைக்கடன்களுக்கு ஏலத் தேதி ({auct_dt_raw}) வெற்றிகரமாகப் பதியப்பட்டது!",
+            "updated_count": updated_count
         }
     except HTTPException:
         raise

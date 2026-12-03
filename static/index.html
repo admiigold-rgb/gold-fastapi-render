@@ -20792,20 +20792,23 @@
 
     // 1. துடிப்பு (Flicker) இல்லாமல் நிலையான பேட்ஜ் & பொத்தான் பூட்டுதல்
     function syncActiveCardsSteady() {
-      const keys = Object.keys(loanRmsDataMap);
-      if (!keys.length) return;
+      const container = document.getElementById('activeLoansListContainer');
+      if (!container) return;
 
-      const els = document.querySelectorAll('b, strong, span, div');
-      for (const el of els) {
-        if (el.children.length > 0) continue;
-        const lno = (el.textContent || '').trim();
+      // தவறுதலாக 'Active Loans' மெனு பட்டனுக்குள் ஏதேனும் எச்சரிக்கை இருந்தால் நீக்குதல்
+      const qBtn = document.getElementById('qbtn_active_loans');
+      if (qBtn) {
+        qBtn.querySelectorAll('.rms-12hr-charge-banner, .visit-rms-sync-badge').forEach(x => x.remove());
+      }
+
+      const cards = Array.from(container.children);
+      cards.forEach(card => {
+        const noEl = card.querySelector('.font-mono');
+        if (!noEl) return;
+        const lno = (noEl.textContent || '').trim();
         const info = loanRmsDataMap[lno];
-        if (!info) continue;
+        if (!info) return;
 
-        const card = el.closest('.rounded-2xl, .border, .bg-white');
-        if (!card) continue;
-
-        // பழைய இரட்டை பேட்ஜ்கள் இருந்தால் அகற்றுதல்
         card.querySelectorAll('.visit-rms-sync-badge').forEach(x => x.remove());
 
         const st = String(info.stage || 'NORMAL').toUpperCase();
@@ -20833,7 +20836,7 @@
 
         if (!shouldShow) {
           if (box) box.remove();
-          continue;
+          return;
         }
 
         let desiredHtml = '';
@@ -20852,17 +20855,16 @@
           `;
         }
 
-        // உள்ளடக்கம் மாறினால் மட்டுமே DOM-ஐ புதுப்பித்தல் (இதனால் ஒருபோதும் Flicker ஆகாது!)
         if (!box) {
           box = document.createElement('div');
           box.className = 'rms-12hr-charge-banner my-1.5 p-2 rounded-xl text-[10.5px] font-bold space-y-0.5';
-          el.parentElement.insertAdjacentElement('afterend', box);
+          noEl.parentElement.insertAdjacentElement('afterend', box);
         }
         if (box.innerHTML !== desiredHtml) {
           box.style.cssText = desiredStyle;
           box.innerHTML = desiredHtml;
         }
-      }
+      });
     }
 
     // 2. சாரளத்தில் உள்ள 5 Input பெட்டிகளில் பீனல் & நோட்டீஸ் கட்டணத்தைச் சேர்த்துப் பூட்டுதல்
@@ -21872,33 +21874,6 @@
     };
 
     setInterval(applyRmsFastFilterAndPagination, 700);
-  })();
-</script>
-<!-- 🎯 ZERO-FLICKER FIX: HIDE AUCTION LOCK INSIDE 'ACTIVE LOANS' MENU BUTTON ONLY -->
-<script>
-  (function initZeroFlickerActiveLoansMenuFix() {
-    if (window._zeroFlickerActiveLoansMenuReady) return;
-    window._zeroFlickerActiveLoansMenuReady = true;
-
-    function hideMenuCardAuctionAlertSmoothly() {
-      // 'SELECT ACTION' பகுதியில் உள்ள 'Active Loans' மெனு கார்டுக்குள் வரும் எச்சரிக்கையை மட்டும் மறைத்தல்
-      document.querySelectorAll('div, button').forEach(el => {
-        const txt = (el.textContent || '');
-        const isSelectActionMenu = txt.includes('Active Loans') && txt.includes('New Pawn');
-        if (!isSelectActionMenu) return;
-
-        el.querySelectorAll('div, p, span').forEach(sub => {
-          const st = (sub.textContent || '');
-          if (st.includes('RMS நிலை: AUCTION') || st.includes('ஏல பாக்கெட்') || st.includes('HQ Approve பெற்ற பின்னரே')) {
-            if (!sub.querySelector('button') && sub.style.display !== 'none') {
-              sub.style.display = 'none';
-            }
-          }
-        });
-      });
-    }
-
-    setInterval(hideMenuCardAuctionAlertSmoothly, 600);
   })();
 </script>
 </body>

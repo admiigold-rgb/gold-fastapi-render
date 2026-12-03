@@ -7922,6 +7922,9 @@ def _resolve_due_days_stage(due_days: int, reminder_days: int, slabs: list, acti
     return "READY_FOR_AUCTION"
 
 
+from concurrent.futures import ThreadPoolExecutor
+
+
 def _fetch_all_rows_paginated(table_name: str, select_cols: str = "*", eq_filters: dict = None, order_col: str = "id", desc: bool = False):
     all_rows = []
     step = 1000
@@ -7940,26 +7943,108 @@ def _fetch_all_rows_paginated(table_name: str, select_cols: str = "*", eq_filter
     return all_rows
 
 
+def _compute_rms_stage_with_hold_and_auction(ctrl: dict, today_dt, ltv_pct: float, due_days: int, tenure_days: int, reminder_days: int, slabs: list, active_slab_idx: int) -> str:
+    if ctrl.get("current_stage") == "AUCTIONED":
+        return "AUCTIONED"
+
+    # 1. Auction Hold (கடிதத்தில் குறிப்பிட்டுள்ள தேதி வரை READY_FOR_AUCTION, அதன் பின் AUCTION)
+    if ctrl.get("hold_status") == "APPROVED" and ctrl.get("hold_until_date"):
+        try:
+            h_end = datetime.strptime(str(ctrl["hold_until_date"])[:10], "%Y-%m-%d").date()
+            if today_dt <= h_end:
+                return "READY_FOR_AUCTION"
+            else:
+                return "AUCTION"
+        except Exception:
+            pass
+
+    # 2. ஏலத் தேதி (scheduled_auction_date) பதியப்பட்டிருந்தால்:
+    #    இன்றைய தேதிக்குப் பின்பு (> today) எனில் READY_FOR_AUCTION;
+    #    இன்றைய தேதி அல்லது குறைவாக (<= today) எனில் AUCTION
+    auct_raw = str(ctrl.get("scheduled_auction_date") or "").strip()[:10]
+    if auct_raw:
+        try:
+            auct_dt = datetime.strptime(auct_raw, "%Y-%m-%d").date()
+            return "AUCTION" if auct_dt <= today_dt else "READY_FOR_AUCTION"
+        except Exception:
+            return "AUCTION"
+
+    if ctrl.get("current_stage") == "AUCTION":
+        return "AUCTION"
+    if ctrl.get("is_low_purity"):
+        return "RISK_PACKET"
+    if ltv_pct > 95.0:
+        return "MARGIN_CALL"
+    if ctrl.get("final_notice_sent_date") or due_days >= tenure_days:
+        return "READY_FOR_AUCTION"
+
+    return _resolve_due_days_stage(due_days, reminder_days, slabs, active_slab_idx)
+
+
 @app.get("/api/rms/portfolio")
 def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
     try:
         today_dt = datetime.now(IST).date()
+        today_str = str(today_dt)
+        drop_val = float(rate_drop_per_gram or 0.0)
 
-        # 1. நேரடி தங்க விலைகள்
-        purity_rates_rows = []
-        try:
-            purity_rates_rows = (
-                supabase.table("mg_gold_purity_rates")
-                .select("*")
-                .execute()
-                .data or []
-            )
-        except Exception:
-            purity_rates_rows = []
-            
+        # ⚡ அனைத்து அட்டவணைகளையும் ஒரே நேரத்தில் (Parallel) + Base64 படங்கள் இல்லாமல் அதிவேகமாக எடுத்தல்
+        def load_purity():
+            try:
+                return supabase.table("mg_gold_purity_rates").select("purity_code, rate_per_gram, is_active, sort_order").execute().data or []
+            except Exception:
+                return []
+
+        def load_branches():
+            return supabase.table("mg_branches").select("id, branch_name, branch_code").order("id", desc=False).execute().data or []
+
+        def load_schemes():
+            return supabase.table("mg_loan_schemes").select("scheme_name, interest_slabs, min_interest_days, reminder_days, tenure_months").execute().data or []
+
+        def load_customers():
+            # Base64 படங்களைத் தவிர்ப்பதால் 10x வேகம் கிடைக்கும்!
+            return _fetch_all_rows_paginated("mg_customers", "id, name, mobile, address")
+
+        def load_loans():
+            flt = {"status": "ACTIVE"}
+            if branch_id and int(branch_id) > 0:
+                flt["branch_id"] = int(branch_id)
+            cols = "id, loan_no, branch_id, customer_id, scheme_name, transaction_date, last_interest_paid_date, loan_amount, outstanding_principal, total_net_weight, status"
+            return _fetch_all_rows_paginated("mg_gold_loans", cols, eq_filters=flt, order_col="id", desc=True)
+
+        def load_items():
+            cols = "id, loan_id, item_type, item_count, gross_weight, net_weight, purity, audited_net_weight, audited_purity, item_remarks"
+            return _fetch_all_rows_paginated("mg_gold_loan_items", cols, order_col="id", desc=False)
+
+        def load_ctrls():
+            try:
+                return _fetch_all_rows_paginated("mg_rms_loan_controls", "*", order_col="id", desc=False)
+            except Exception:
+                return []
+
+        with ThreadPoolExecutor(max_workers=7) as ex:
+            f_pur = ex.submit(load_purity)
+            f_br = ex.submit(load_branches)
+            f_sch = ex.submit(load_schemes)
+            f_cust = ex.submit(load_customers)
+            f_ln = ex.submit(load_loans)
+            f_it = ex.submit(load_items)
+            f_ct = ex.submit(load_ctrls)
+
+            purity_rates_rows = f_pur.result()
+            branches = f_br.result()
+            schemes = f_sch.result()
+            custs = f_cust.result()
+            loans = f_ln.result()
+            all_items = f_it.result()
+            ctrls = f_ct.result()
+
+        # தங்க விலை வரைபடம்
         purity_rate_map = {}
         base_22ct_rate = 0.0
         for pr in purity_rates_rows:
+            if pr.get("is_active") is False:
+                continue
             p_code = str(pr.get("purity_code") or "").strip().upper()
             r_val = float(pr.get("rate_per_gram") or 0)
             if p_code and r_val > 0:
@@ -7972,11 +8057,9 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
         if base_22ct_rate <= 0:
             base_22ct_rate = 7200.0
 
-        drop_val = float(rate_drop_per_gram or 0.0)
         sim_rate = max(base_22ct_rate - drop_val, 100.0)
 
-        # 2. அனைத்து கிளைகளையும் (10+ கிளைகள்) சம்மரியில் முதலில் தயார் செய்தல்
-        branches = supabase.table("mg_branches").select("*").order("id", desc=False).execute().data or []
+        # கிளை சம்மரி (10+ கிளைகளும் முழுமையாக)
         br_map = {}
         br_summary = {}
         for b in branches:
@@ -7997,39 +8080,23 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                     "risk_packet_count": 0
                 }
 
-        custs = _fetch_all_rows_paginated("mg_customers", "*")
         cust_map = {c["id"]: c for c in custs}
-
-        schemes = supabase.table("mg_loan_schemes").select("*").execute().data or []
         sch_map = {s.get("scheme_name"): s for s in schemes}
-
-        # 3. 1,000 வரம்பு இல்லாமல் அனைத்து ACTIVE கடன்களையும் எடுத்தல்
-        loan_filters = {"status": "ACTIVE"}
-        if branch_id and int(branch_id) > 0:
-            loan_filters["branch_id"] = int(branch_id)
-        loans = _fetch_all_rows_paginated("mg_gold_loans", "*", eq_filters=loan_filters, order_col="id", desc=True)
-
-        # 4. அனைத்து நகை உருப்படிகளையும் (1,000 வரம்பு தாண்டி) எடுத்தல்
-        all_items = _fetch_all_rows_paginated("mg_gold_loan_items", "*", order_col="id", desc=False)
         items_by_loan = {}
         for it in all_items:
             items_by_loan.setdefault(it.get("loan_id"), []).append(it)
 
-        ctrls = []
-        try:
-            ctrls = _fetch_all_rows_paginated("mg_rms_loan_controls", "*", order_col="id", desc=False)
-        except Exception:
-            ctrls = []
         ctrl_map = {c["loan_id"]: c for c in ctrls}
 
-        # Auto-Revert Expired Auction Hold
+        # காலாவதியான Auction Hold-களை தானாகவே AUCTION நிலைக்கு மாற்றுதல்
         for c in ctrls:
             if c.get("hold_status") == "APPROVED" and c.get("hold_until_date"):
                 try:
                     h_end = datetime.strptime(str(c["hold_until_date"])[:10], "%Y-%m-%d").date()
                     if h_end < today_dt:
                         supabase.table("mg_rms_loan_controls").update({
-                            "hold_status": "EXPIRED", "current_stage": "AUCTION"
+                            "hold_status": "EXPIRED",
+                            "current_stage": "AUCTION"
                         }).eq("id", c["id"]).execute()
                         c["hold_status"] = "EXPIRED"
                         c["current_stage"] = "AUCTION"
@@ -8047,7 +8114,7 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             loan_items = items_by_loan.get(lid, [])
 
             principal = float(ln.get("outstanding_principal") if ln.get("outstanding_principal") is not None else ln.get("loan_amount") or 0)
-            ref_date_str = str(ln.get("last_interest_paid_date") or ln.get("transaction_date") or today_dt)[:10]
+            ref_date_str = str(ln.get("last_interest_paid_date") or ln.get("transaction_date") or today_str)[:10]
             try:
                 ref_dt = datetime.strptime(ref_date_str, "%Y-%m-%d").date()
             except Exception:
@@ -8154,22 +8221,10 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             reminder_days = int(sch.get("reminder_days") or 30)
             tenure_days = int(sch.get("tenure_months") or 12) * 30
 
-            if ctrl.get("current_stage") == "AUCTIONED":
-                stage = "AUCTIONED"
-            elif ctrl.get("hold_status") == "APPROVED":
-                stage = "AUCTION_HOLD"
-            elif ctrl.get("is_low_purity"):
-                stage = "RISK_PACKET"
-            elif ltv_pct > 95.0:
-                stage = "MARGIN_CALL"
-            elif ctrl.get("scheduled_auction_date") and str(ctrl["scheduled_auction_date"])[:10] <= str(today_dt):
-                stage = "AUCTION"
-            elif ctrl.get("final_notice_sent_date"):
-                stage = "READY_FOR_AUCTION"
-            elif due_days >= tenure_days:
-                stage = "READY_FOR_AUCTION"
-            else:
-                stage = _resolve_due_days_stage(due_days, reminder_days, slabs, active_slab_idx)
+            # 👇 புதிய விதிகளின்படி Stage கணக்கீடு
+            stage = _compute_rms_stage_with_hold_and_auction(
+                ctrl, today_dt, ltv_pct, due_days, tenure_days, reminder_days, slabs, active_slab_idx
+            )
 
             if bid not in br_summary:
                 br_summary[bid] = {
@@ -8194,10 +8249,9 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                 "loan_no": ln.get("loan_no"),
                 "branch_id": bid,
                 "branch_name": bname,
-                "customer_name": cust.get("name") or cust.get("full_name") or "-",
-                "customer_mobile": cust.get("mobile") or cust.get("phone") or "-",
+                "customer_name": cust.get("name") or "-",
+                "customer_mobile": cust.get("mobile") or "-",
                 "customer_address": cust.get("address") or "-",
-                "ornament_photo": ln.get("ornament_photo") or ln.get("photo_url") or "",
                 "applied_interest_rate": applied_rate,
                 "scheme_name": ln.get("scheme_name"),
                 "due_days": due_days,
@@ -8220,10 +8274,8 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                 "quality_remarks": ctrl.get("quality_remarks") or "",
                 "call_1_done": bool(ctrl.get("call_1_done", False)),
                 "call_1_notes": ctrl.get("call_1_notes") or "",
-                "call_1_at": ctrl.get("call_1_at"),
                 "call_2_done": bool(ctrl.get("call_2_done", False)),
                 "call_2_notes": ctrl.get("call_2_notes") or "",
-                "call_2_at": ctrl.get("call_2_at"),
                 "notice_history": ctrl.get("notice_history_json") or [],
                 "hold_status": ctrl.get("hold_status") or "NONE",
                 "hold_until_date": ctrl.get("hold_until_date"),
@@ -8604,36 +8656,36 @@ def rms_update_individual_items_quality(loan_id: int, data: dict):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-# ==============================================================================
-# 🔥 குறிப்பிட்ட கடன் எண்ணுக்கு நேரடியாக ஏலத் தேதி (scheduled_auction_date) உள்ளிடும் API
-# ==============================================================================
 @app.post("/api/rms/loan/{loan_id}/set-auction-date")
 def rms_set_scheduled_auction_date(loan_id: int, data: dict):
     try:
-        ctrl = _ensure_rms_ctrl_row(loan_id)
         auct_dt_raw = str(data.get("scheduled_auction_date") or "").strip()[:10]
         if not auct_dt_raw:
-            raise HTTPException(status_code=400, detail="ஏலத் தேதியை (scheduled_auction_date) உள்ளிடவும்.")
+            raise HTTPException(status_code=400, detail="ஏலத் தேதியை உள்ளிடவும்.")
 
         today_str = datetime.now(IST).strftime("%Y-%m-%d")
-        new_stage = "AUCTION" if auct_dt_raw <= today_str else (ctrl.get("current_stage") or "READY_FOR_AUCTION")
+        ctrl = _ensure_rms_ctrl_row(loan_id)
+        now_iso = datetime.now(IST).isoformat()
+
+        # இன்றைய தேதி அல்லது குறைவாக (<= today) எனில் AUCTION; பின்பு (> today) எனில் READY_FOR_AUCTION
+        new_stage = "AUCTION" if auct_dt_raw <= today_str else "READY_FOR_AUCTION"
 
         supabase.table("mg_rms_loan_controls").update({
             "scheduled_auction_date": auct_dt_raw,
             "current_stage": new_stage,
-            "updated_at": datetime.now(IST).isoformat()
+            "updated_at": now_iso
         }).eq("id", ctrl["id"]).execute()
 
         return {
             "status": "success",
-            "message": f"🔥 ஏலத் தேதி ({auct_dt_raw}) சேமிக்கப்பட்டது! தற்போதைய நிலை: {new_stage}",
-            "scheduled_auction_date": auct_dt_raw,
+            "message": f"🔥 ஏலத் தேதி ({auct_dt_raw}) பதியப்பட்டு கடன் '{new_stage}' நிலைக்கு மாற்றப்பட்டது!",
             "stage": new_stage
         }
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.post("/api/rms/loans/bulk-set-auction-date")
 def rms_bulk_set_scheduled_auction_date(data: dict):
@@ -8645,11 +8697,11 @@ def rms_bulk_set_scheduled_auction_date(data: dict):
 
         today_str = datetime.now(IST).strftime("%Y-%m-%d")
         now_iso = datetime.now(IST).isoformat()
+        new_stage = "AUCTION" if auct_dt_raw <= today_str else "READY_FOR_AUCTION"
         updated_count = 0
 
         for lid in loan_ids:
             ctrl = _ensure_rms_ctrl_row(int(lid))
-            new_stage = "AUCTION" if auct_dt_raw <= today_str else (ctrl.get("current_stage") or "READY_FOR_AUCTION")
             supabase.table("mg_rms_loan_controls").update({
                 "scheduled_auction_date": auct_dt_raw,
                 "current_stage": new_stage,
@@ -8659,8 +8711,9 @@ def rms_bulk_set_scheduled_auction_date(data: dict):
 
         return {
             "status": "success",
-            "message": f"🔥 {updated_count} நகைக்கடன்களுக்கு ஏலத் தேதி ({auct_dt_raw}) வெற்றிகரமாகப் பதியப்பட்டது!",
-            "updated_count": updated_count
+            "message": f"🔥 {updated_count} நகைக்கடன்களுக்கும் ஏலத் தேதி ({auct_dt_raw}) பதியப்பட்டு '{new_stage}' நிலைக்கு மாற்றப்பட்டது!",
+            "updated_count": updated_count,
+            "stage": new_stage
         }
     except HTTPException:
         raise

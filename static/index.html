@@ -21503,5 +21503,376 @@
     };
   })();
 </script>
+  <!-- 🚀 RMS ENTERPRISE UPGRADE: 2000+ PAGINATION + LOAN SEARCH/SELECT + BULK AUCTION DATE + FULL ACTION TIMELINE -->
+<script>
+  (function initRmsEnterpriseUpgradePack() {
+    if (window._rmsEnterpriseUpgradePackReady) return;
+    window._rmsEnterpriseUpgradePackReady = true;
+
+    let selectedBulkLoanIds = new Set();
+    let rmsSearchQuery = '';
+    let rmsSelectedLoanNoFilter = '';
+    let rmsCurrentPage = 1;
+    const RMS_PAGE_SIZE = 50;
+
+    // 1. RMS தேடல், கடன் எண் தேர்வு, Bulk ஏலத் தேதி பட்டை & 50-50 Pagination பட்டை உருவாக்குதல்
+    function injectRmsToolbarAndControls() {
+      const tbody = document.getElementById('rmsLoansMainTbody');
+      if (!tbody) return;
+      const mainTable = tbody.closest('table');
+      if (!mainTable) return;
+
+      // A. தேடல் & Bulk Auction Date பட்டை (அட்டவணைக்கு நேர் மேலே)
+      if (!document.getElementById('rmsEnhancedControlBar')) {
+        const bar = document.createElement('div');
+        bar.id = 'rmsEnhancedControlBar';
+        bar.className = 'my-2.5 p-3 rounded-2xl bg-purple-50/90 border-2 border-purple-200 space-y-2.5 text-xs';
+        bar.innerHTML = `
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex-1 min-w-[200px]">
+              <input type="text" id="rmsQuickSearchInput" placeholder="🔍 கடன் எண் (KMK/0733), வாடிக்கையாளர் பெயர் அல்லது மொபைல் தேடுக..." class="w-full border-2 border-purple-300 px-3 py-1.5 rounded-xl bg-white font-bold text-slate-800 focus:outline-none">
+            </div>
+            <div class="min-w-[210px]">
+              <select id="rmsSpecificLoanSelect" class="w-full border-2 border-purple-300 px-3 py-1.5 rounded-xl bg-white font-mono font-bold text-brand-violet">
+                <option value="">-- குறிப்பிட்ட கடன் எண் தேர்வு --</option>
+              </select>
+            </div>
+            <button type="button" id="btnRmsClearFilters" class="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl font-bold cursor-pointer">✕ அழி</button>
+          </div>
+
+          <!-- Bulk Auction Date Bar (தேர்வு செய்த கடன்களுக்கு ஒரே நேரத்தில் ஏலத் தேதி இட) -->
+          <div id="rmsBulkAuctionBar" class="hidden p-2.5 rounded-xl bg-rose-50 border-2 border-rose-400 flex flex-wrap items-center justify-between gap-2">
+            <div class="font-black text-rose-900">
+              🔥 தேர்வு செய்த கடன்கள்: <span id="rmsBulkSelectedCount" class="px-2 py-0.5 bg-rose-600 text-white rounded-lg font-mono">0</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="font-bold text-rose-950">ஏலத் தேதி:</label>
+              <input type="date" id="rmsBulkAuctionDateInput" class="border-2 border-rose-300 px-2.5 py-1 rounded-xl bg-white font-mono font-bold">
+              <button type="button" id="btnApplyBulkAuctionDate" style="background-color:#dc2626;color:#fff;" class="px-4 py-1.5 rounded-xl font-black shadow cursor-pointer">
+                🔥 அனைத்திற்கும் ஏலத் தேதி சேமி
+              </button>
+            </div>
+          </div>
+        `;
+        mainTable.parentElement.insertBefore(bar, mainTable);
+
+        document.getElementById('rmsQuickSearchInput').addEventListener('input', function() {
+          rmsSearchQuery = (this.value || '').trim().toLowerCase();
+          rmsCurrentPage = 1;
+          applyRmsFastFilterAndPagination();
+        });
+
+        document.getElementById('rmsSpecificLoanSelect').addEventListener('change', function() {
+          rmsSelectedLoanNoFilter = (this.value || '').trim();
+          rmsCurrentPage = 1;
+          applyRmsFastFilterAndPagination();
+        });
+
+        document.getElementById('btnRmsClearFilters').addEventListener('click', function() {
+          rmsSearchQuery = '';
+          rmsSelectedLoanNoFilter = '';
+          rmsCurrentPage = 1;
+          document.getElementById('rmsQuickSearchInput').value = '';
+          document.getElementById('rmsSpecificLoanSelect').value = '';
+          applyRmsFastFilterAndPagination();
+        });
+
+        document.getElementById('btnApplyBulkAuctionDate').addEventListener('click', async function() {
+          const ids = Array.from(selectedBulkLoanIds);
+          const dt = document.getElementById('rmsBulkAuctionDateInput')?.value || '';
+          if (!ids.length) return alert("முதலில் கடன்களைத் தேர்வு செய்யவும்.");
+          if (!dt) return alert("ஏலத் தேதியைத் தேர்வு செய்யவும்.");
+          if (!confirm(`தேர்வு செய்த ${ids.length} நகைக்கடன்களுக்கும் ஏலத் தேதியை (${dt}) நிர்ணயிக்கவா?`)) return;
+
+          const res = await fetch('/api/rms/loans/bulk-set-auction-date', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ loan_ids: ids, scheduled_auction_date: dt })
+          });
+          const out = await res.json();
+          alert(res.ok ? out.message : ("❌ " + (out.detail || "பிழை")));
+          if (res.ok) {
+            selectedBulkLoanIds.clear();
+            updateBulkSelectionBar();
+            if (typeof window.loadRmsLiveData === 'function') await window.loadRmsLiveData();
+          }
+        });
+      }
+
+      // B. அட்டவணை தலைப்பில் Select All Checkbox சேர்த்தல்
+      const theadTr = mainTable.querySelector('thead tr');
+      if (theadTr && !theadTr.querySelector('.rms-bulk-th')) {
+        const th = document.createElement('th');
+        th.className = 'p-2.5 text-center rms-bulk-th';
+        th.innerHTML = `<input type="checkbox" id="rmsBulkSelectAllChk" title="இந்தப் பக்கத்தில் உள்ள அனைத்தையும் தேர்வு செய்">`;
+        theadTr.insertBefore(th, theadTr.firstChild);
+
+        document.getElementById('rmsBulkSelectAllChk').addEventListener('change', function() {
+          const checked = this.checked;
+          tbody.querySelectorAll('tr').forEach(tr => {
+            if (tr.style.display !== 'none') {
+              const chk = tr.querySelector('.rms-row-bulk-chk');
+              if (chk) {
+                chk.checked = checked;
+                const lid = Number(chk.value);
+                if (checked) selectedBulkLoanIds.add(lid);
+                else selectedBulkLoanIds.delete(lid);
+              }
+            }
+          });
+          updateBulkSelectionBar();
+        });
+      }
+
+      // C. கீழே 50-50 பக்கம் நகர்த்தும் பட்டை
+      if (!document.getElementById('rmsPaginationFooter')) {
+        const pFooter = document.createElement('div');
+        pFooter.id = 'rmsPaginationFooter';
+        pFooter.className = 'mt-2.5 p-2.5 rounded-2xl bg-purple-50 border border-purple-200 flex flex-wrap justify-between items-center gap-2 text-xs';
+        pFooter.innerHTML = `
+          <span id="rmsPageStatusText" class="font-bold text-slate-700">மொத்தம்: 0 கடன்கள்</span>
+          <div class="flex items-center gap-2">
+            <button type="button" id="btnRmsPrevPg" class="px-3 py-1 bg-white border border-purple-300 rounded-xl font-black text-brand-violet disabled:opacity-40 cursor-pointer">⬅ முந்தைய 50</button>
+            <span id="rmsPageBadgeText" class="px-3 py-1 bg-brand-violet text-white font-black rounded-xl">பக்கம் 1</span>
+            <button type="button" id="btnRmsNextPg" class="px-3 py-1 bg-white border border-purple-300 rounded-xl font-black text-brand-violet disabled:opacity-40 cursor-pointer">அடுத்த 50 ➡</button>
+          </div>
+        `;
+        mainTable.parentElement.appendChild(pFooter);
+
+        document.getElementById('btnRmsPrevPg').onclick = () => {
+          if (rmsCurrentPage > 1) { rmsCurrentPage--; applyRmsFastFilterAndPagination(); }
+        };
+        document.getElementById('btnRmsNextPg').onclick = () => {
+          rmsCurrentPage++;
+          applyRmsFastFilterAndPagination();
+        };
+      }
+    }
+
+    function populateSpecificLoanDropdown() {
+      const sel = document.getElementById('rmsSpecificLoanSelect');
+      const loans = window._rmsLatestLoans || [];
+      if (!sel || !loans.length) return;
+
+      const curHash = `${loans.length}_${loans[0]?.loan_no}_${loans[loans.length - 1]?.loan_no}`;
+      if (sel.dataset.lastHash === curHash) return;
+      sel.dataset.lastHash = curHash;
+
+      const prev = rmsSelectedLoanNoFilter;
+      sel.innerHTML = `<option value="">-- குறிப்பிட்ட கடன் எண் தேர்வு (${loans.length}) --</option>` +
+        loans.map(l => `<option value="${l.loan_no}">${l.loan_no} — ${l.customer_name} (${l.stage})</option>`).join('');
+      if (prev) sel.value = prev;
+    }
+
+    function updateBulkSelectionBar() {
+      const bar = document.getElementById('rmsBulkAuctionBar');
+      const cntEl = document.getElementById('rmsBulkSelectedCount');
+      if (!bar || !cntEl) return;
+      const count = selectedBulkLoanIds.size;
+      cntEl.innerText = count;
+      bar.classList.toggle('hidden', count === 0);
+    }
+
+    // 2. ஒவ்வொரு வரிக்கும் Checkbox + வரலாறு பொத்தான் + 50-50 வேகமான Pagination
+    function applyRmsFastFilterAndPagination() {
+      injectRmsToolbarAndControls();
+      populateSpecificLoanDropdown();
+
+      const tbody = document.getElementById('rmsLoansMainTbody');
+      const loans = window._rmsLatestLoans || [];
+      if (!tbody) return;
+
+      const loanByNo = {};
+      loans.forEach(l => { if (l.loan_no) loanByNo[String(l.loan_no).trim()] = l; });
+
+      const allRows = Array.from(tbody.querySelectorAll('tr'));
+      const matchedRows = [];
+
+      allRows.forEach(tr => {
+        // வரியின் கடன் எண்ணைக் கண்டறிதல்
+        const rowTxt = (tr.innerText || '');
+        const m = rowTxt.match(/\b[A-Z]{2,6}\/\d+\b/i);
+        const lno = m ? m[0].trim() : '';
+        const lnObj = loanByNo[lno];
+
+        // இடதுபுற Checkbox இணைத்தல்
+        if (!tr.querySelector('.rms-bulk-td')) {
+          const td = document.createElement('td');
+          td.className = 'p-2.5 text-center rms-bulk-td';
+          if (lnObj) {
+            const isChk = selectedBulkLoanIds.has(Number(lnObj.loan_id));
+            td.innerHTML = `<input type="checkbox" class="rms-row-bulk-chk" value="${lnObj.loan_id}" ${isChk ? 'checked' : ''}>`;
+            td.querySelector('input').addEventListener('change', function() {
+              const idNum = Number(this.value);
+              if (this.checked) selectedBulkLoanIds.add(idNum);
+              else selectedBulkLoanIds.delete(idNum);
+              updateBulkSelectionBar();
+            });
+          }
+          tr.insertBefore(td, tr.firstChild);
+        }
+
+        // கடைசி பத்தியில் '📜 விபரம் / வரலாறு' பொத்தான் இணைத்தல்
+        const lastCell = tr.cells[tr.cells.length - 1];
+        if (lastCell && lnObj && !lastCell.querySelector('.rms-history-view-btn')) {
+          const hBtn = document.createElement('button');
+          hBtn.type = 'button';
+          hBtn.className = 'rms-history-view-btn mt-1 px-2 py-0.5 bg-indigo-100 hover:bg-indigo-200 text-indigo-950 border border-indigo-300 rounded-lg text-[10px] font-black block mx-auto cursor-pointer';
+          hBtn.innerText = '📜 வரலாறு & பதிவுகள்';
+          hBtn.onclick = () => window.openRmsFullActionHistoryModal(lnObj.loan_id);
+          lastCell.appendChild(hBtn);
+        }
+
+        // தேடல் & குறிப்பிட்ட கடன் எண் வடிகட்டி
+        let visible = true;
+        if (rmsSelectedLoanNoFilter && lno !== rmsSelectedLoanNoFilter) {
+          visible = false;
+        }
+        if (visible && rmsSearchQuery) {
+          if (!rowTxt.toLowerCase().includes(rmsSearchQuery)) visible = false;
+        }
+
+        if (visible) {
+          matchedRows.push(tr);
+        } else {
+          tr.style.display = 'none';
+        }
+      });
+
+      // 50-50 Pagination கணக்கீடு
+      const totalMatched = matchedRows.length;
+      const totalPages = Math.max(1, Math.ceil(totalMatched / RMS_PAGE_SIZE));
+      if (rmsCurrentPage > totalPages) rmsCurrentPage = totalPages;
+
+      const startIdx = (rmsCurrentPage - 1) * RMS_PAGE_SIZE;
+      const endIdx = startIdx + RMS_PAGE_SIZE;
+
+      matchedRows.forEach((tr, idx) => {
+        tr.style.display = (idx >= startIdx && idx < endIdx) ? '' : 'none';
+      });
+
+      const statusEl = document.getElementById('rmsPageStatusText');
+      if (statusEl) {
+        statusEl.innerText = totalMatched === 0
+          ? 'கடன்கள் எதுவும் இல்லை'
+          : `காட்டப்படுபவை: ${startIdx + 1} - ${Math.min(endIdx, totalMatched)} / மொத்தம் ${totalMatched} கடன்கள்`;
+      }
+      const badgeEl = document.getElementById('rmsPageBadgeText');
+      if (badgeEl) badgeEl.innerText = `பக்கம் ${rmsCurrentPage} / ${totalPages}`;
+      const btnP = document.getElementById('btnRmsPrevPg');
+      const btnN = document.getElementById('btnRmsNextPg');
+      if (btnP) btnP.disabled = rmsCurrentPage <= 1;
+      if (btnN) btnN.disabled = rmsCurrentPage >= totalPages;
+    }
+
+    // 3. மேற்கொள்ளப்பட்ட அனைத்து நடவடிக்கைகள் (Call, Margin/Interest/1st/Final Notice, RPAD, Hold, Auction Date) முழு வரலாறு சாளரம்
+    window.openRmsFullActionHistoryModal = function(loanId) {
+      const ln = (window._rmsLatestLoans || []).find(x => Number(x.loan_id) === Number(loanId));
+      if (!ln) return;
+
+      let modal = document.getElementById('rmsFullHistoryTimelineModal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'rmsFullHistoryTimelineModal';
+        modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.78); z-index:999999; display:flex; align-items:center; justify-content:center; padding:16px;';
+        document.body.appendChild(modal);
+      }
+
+      const stageLabels = {
+        '1ST_CALL': '📞 1st Call (முதல் அழைப்பு)',
+        '2ND_CALL': '📞 2nd Call (இரண்டாம் அழைப்பு)',
+        'MARGIN_CALL': '⚠️ Margin Call தபால் / நோட்டீஸ்',
+        'INTEREST_REMINDER': '💰 வட்டி நினைவூட்டல் தபால் (Interest Reminder)',
+        'AUCTION_REMINDER': '📢 முதல் ஏல நினைவூட்டல் (1st Auction Reminder)',
+        'READY_FOR_AUCTION': '🚨 கடைசி ஏல நினைவூட்டல் (Final Auction Notice)',
+        'FINAL_AUCTION': '🚨 கடைசி ஏல நினைவூட்டல் (Final Auction Notice)'
+      };
+
+      const histList = Array.isArray(ln.notice_history) ? ln.notice_history : [];
+      let itemsHtml = '';
+
+      // A. ஏலத் தேதி பதிவு
+      if (ln.scheduled_auction_date) {
+        itemsHtml += `
+          <div class="p-3 rounded-xl bg-rose-50 border-l-4 border-rose-600">
+            <div class="font-black text-rose-900">🔥 ஏலத் தேதி நிர்ணயம் (Scheduled Auction Date)</div>
+            <div class="text-xs font-bold text-slate-800 mt-0.5">நிர்ணயிக்கப்பட்ட ஏலத் தேதி: <span class="font-mono text-rose-700">${String(ln.scheduled_auction_date).slice(0, 10)}</span></div>
+          </div>
+        `;
+      }
+
+      // B. Auction Hold வேண்டுகோள் & நிலை
+      if (ln.hold_status && ln.hold_status !== 'NONE') {
+        itemsHtml += `
+          <div class="p-3 rounded-xl bg-amber-50 border-l-4 border-amber-500 space-y-1">
+            <div class="font-black text-amber-950">⏸️ Auction Hold விபரம் — நிலை: <span class="px-2 py-0.5 bg-amber-200 rounded">${ln.hold_status}</span></div>
+            <div class="text-xs text-slate-700">முடியும் தேதி: <b>${ln.hold_until_date || '-'}</b> | காரணம்: <b>${ln.hold_reason || '-'}</b></div>
+            ${ln.hold_letter_url ? `<button type="button" onclick="previewDocImage('${ln.hold_letter_url}')" class="text-blue-700 font-bold underline text-[11px] cursor-pointer">📄 வேண்டுகோள் கடிதம் பார்</button>` : ''}
+          </div>
+        `;
+      }
+
+      // C. 1st Call / 2nd Call / தபால் / RPAD / Ack Card பதிவுகள்
+      if (histList.length > 0) {
+        histList.slice().reverse().forEach(h => {
+          const title = stageLabels[h.stage] || h.stage || 'நடவடிக்கை';
+          const dt = h.call_date || h.sent_date || '-';
+          itemsHtml += `
+            <div class="p-3 rounded-xl bg-purple-50/70 border-l-4 border-brand-violet space-y-1">
+              <div class="flex justify-between items-center">
+                <b class="text-brand-violet">${title}</b>
+                <span class="font-mono text-[11px] font-bold text-slate-600">📅 ${dt}</span>
+              </div>
+              ${h.rpad_no ? `<div class="text-xs">📮 RPAD / Speed Post எண்: <b class="font-mono">${h.rpad_no}</b> (${h.delivery_status || 'SENT'})</div>` : ''}
+              <div class="text-xs text-slate-700">📝 விபரம் / பதில்: <b>${h.notes || '-'}</b></div>
+              <div class="flex flex-wrap gap-2 pt-1">
+                ${h.call_screenshot_url ? `<button type="button" onclick="previewDocImage('${h.call_screenshot_url}')" class="px-2 py-0.5 bg-emerald-100 text-emerald-900 rounded font-bold text-[10px] cursor-pointer">📞 Call ஸ்கிரீன்ஷாட்</button>` : ''}
+                ${h.message_screenshot_url ? `<button type="button" onclick="previewDocImage('${h.message_screenshot_url}')" class="px-2 py-0.5 bg-blue-100 text-blue-900 rounded font-bold text-[10px] cursor-pointer">💬 Message ஸ்கிரீன்ஷாட்</button>` : ''}
+                ${h.proof_url ? `<button type="button" onclick="previewDocImage('${h.proof_url}')" class="px-2 py-0.5 bg-amber-100 text-amber-900 rounded font-bold text-[10px] cursor-pointer">📮 Ack Card / தபால் படம்</button>` : ''}
+              </div>
+            </div>
+          `;
+        });
+      } else {
+        if (ln.call_1_done) itemsHtml += `<div class="p-2.5 rounded-xl bg-slate-50 border">📞 <b>1st Call முடிந்தது:</b> ${ln.call_1_notes || '-'}</div>`;
+        if (ln.call_2_done) itemsHtml += `<div class="p-2.5 rounded-xl bg-slate-50 border">📞 <b>2nd Call முடிந்தது:</b> ${ln.call_2_notes || '-'}</div>`;
+      }
+
+      if (!itemsHtml) {
+        itemsHtml = `<p class="p-6 text-center text-slate-400 font-bold">இந்தக் கடனுக்கு இதுவரை Call, தபால், Hold அல்லது ஏலத் தேதி பதிவுகள் எதுவும் செய்யப்படவில்லை.</p>`;
+      }
+
+      modal.style.display = 'flex';
+      modal.innerHTML = `
+        <div style="background:#fff; border:2px solid #723a91; max-width:620px; width:100%;" class="rounded-3xl p-5 shadow-2xl space-y-3 max-h-[88vh] overflow-y-auto text-xs">
+          <div class="flex justify-between items-center border-b border-purple-100 pb-2.5">
+            <div>
+              <div class="font-black text-brand-violet text-sm">📜 மேற்கொண்ட நடவடிக்கைகள் & முழு வரலாறு — ${ln.loan_no}</div>
+              <div class="text-[11px] text-slate-600">${ln.customer_name} (${ln.customer_mobile}) | கிளை: <b>${ln.branch_name}</b> | நிலை: <b>${ln.stage}</b></div>
+            </div>
+            <button type="button" onclick="document.getElementById('rmsFullHistoryTimelineModal').style.display='none'" class="px-3 py-1 bg-slate-200 rounded-xl font-black cursor-pointer">✕ மூடு</button>
+          </div>
+          <div class="space-y-2.5">${itemsHtml}</div>
+        </div>
+      `;
+    };
+
+    // நடவடிக்கை சாரளம் திறக்கும்போதும் உள்ளேயே வரலாறு சுருக்கத்தைக் காட்டுதல்
+    const origOpenModal = window.openRmsLoanActionModal;
+    window.openRmsLoanActionModal = function(loanId) {
+      if (typeof origOpenModal === 'function') origOpenModal(loanId);
+      const body = document.getElementById('rmsActionModalBody');
+      if (body && !document.getElementById('rmsModalTopHistoryBtn')) {
+        const topBtn = document.createElement('div');
+        topBtn.id = 'rmsModalTopHistoryBtn';
+        topBtn.className = 'flex justify-end';
+        topBtn.innerHTML = `<button type="button" onclick="window.openRmsFullActionHistoryModal(${loanId})" style="background-color:#4f46e5;color:#fff;" class="px-3.5 py-1.5 rounded-xl font-black text-xs shadow cursor-pointer">📜 இதுவரை செய்த Call / தபால் / Hold / ஏலத் தேதி விபரம் பார்</button>`;
+        body.prepend(topBtn);
+      }
+    };
+
+    setInterval(applyRmsFastFilterAndPagination, 700);
+  })();
+</script>
 </body>
 </html>

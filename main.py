@@ -1962,11 +1962,14 @@ def settle_with_otp(data: SettleWithOtpPayload):
                                 try:
                                     v_cur = supabase.table("mg_customer_visits").select("actions_summary").eq("id", target_visit_id).execute().data
                                     cur_sum = (v_cur[0].get("actions_summary") or "") if v_cur else ""
-                                    upd_sum = re.sub(r"நகைக்கடன்\s*\(\s*புதிய அடகு #\d+\s*\)", f"நகைக்கடன் ({l_no})", cur_sum, count=1)
-                                    if upd_sum == cur_sum:
-                                        upd_sum = re.sub(r"புதிய அடகு #\d+", l_no, cur_sum, count=1)
-                                    if upd_sum == cur_sum:
+                                    if "புதிய அடகு #" in cur_sum:
+                                        upd_sum = re.sub(r"நகைக்கடன்\s*\(\s*புதிய அடகு #\d+\s*\)", f"நகைக்கடன் ({l_no})", cur_sum, count=1)
+                                        if upd_sum == cur_sum:
+                                            upd_sum = re.sub(r"புதிய அடகு #\d+", l_no, cur_sum, count=1)
+                                    elif f"நகைக்கடன் ({l_no})" not in cur_sum:
                                         upd_sum = f"{cur_sum}, நகைக்கடன் ({l_no})".strip(", ")
+                                    else:
+                                        upd_sum = cur_sum
                                     supabase.table("mg_customer_visits").update({"actions_summary": upd_sum}).eq("id", target_visit_id).execute()
                                 except Exception:
                                     pass

@@ -21874,31 +21874,31 @@
     setInterval(applyRmsFastFilterAndPagination, 700);
   })();
 </script>
-  <!-- 🎯 FIX: HIDE AUCTION LOCK WARNING INSIDE 'ACTIVE LOANS' MENU CARD; SHOW ONLY ON ACTUAL AUCTION LOAN CARD -->
+<!-- 🎯 ZERO-FLICKER FIX: HIDE AUCTION LOCK INSIDE 'ACTIVE LOANS' MENU BUTTON ONLY -->
 <script>
-  (function fixActiveLoansMenuCardAuctionWarning() {
-    if (window._fixActiveLoansMenuCardReady) return;
-    window._fixActiveLoansMenuCardReady = true;
+  (function initZeroFlickerActiveLoansMenuFix() {
+    if (window._zeroFlickerActiveLoansMenuReady) return;
+    window._zeroFlickerActiveLoansMenuReady = true;
 
-    function cleanActiveLoansMenuCard() {
-      // 'Active Loans' மெனு கார்டுக்குள் தவறுதலாக வரும் RMS AUCTION பூட்டு எச்சரிக்கையை நீக்குதல்
-      document.querySelectorAll('div, button, section').forEach(el => {
+    function hideMenuCardAuctionAlertSmoothly() {
+      // 'SELECT ACTION' பகுதியில் உள்ள 'Active Loans' மெனு கார்டுக்குள் வரும் எச்சரிக்கையை மட்டும் மறைத்தல்
+      document.querySelectorAll('div, button').forEach(el => {
         const txt = (el.textContent || '');
-        const hasActiveLoansTitle = txt.includes('Active Loans') && txt.includes('New Pawn');
-        if (hasActiveLoansTitle) {
-          el.querySelectorAll('div, p, span').forEach(sub => {
-            const st = (sub.textContent || '');
-            if (st.includes('RMS நிலை: AUCTION') || st.includes('ஏல பாக்கெட்') || st.includes('HQ Approve பெற்ற பின்னரே')) {
-              if (!sub.querySelector('button')) {
-                sub.remove();
-              }
+        const isSelectActionMenu = txt.includes('Active Loans') && txt.includes('New Pawn');
+        if (!isSelectActionMenu) return;
+
+        el.querySelectorAll('div, p, span').forEach(sub => {
+          const st = (sub.textContent || '');
+          if (st.includes('RMS நிலை: AUCTION') || st.includes('ஏல பாக்கெட்') || st.includes('HQ Approve பெற்ற பின்னரே')) {
+            if (!sub.querySelector('button') && sub.style.display !== 'none') {
+              sub.style.display = 'none';
             }
-          });
-        }
+          }
+        });
       });
     }
 
-    setInterval(cleanActiveLoansMenuCard, 500);
+    setInterval(hideMenuCardAuctionAlertSmoothly, 600);
   })();
 </script>
 </body>

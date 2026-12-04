@@ -4,3 +4,6 @@ supabase
 pydantic
 requests
 python-dotenv
+fastapi>=0.115.0
+opentelemetry-api>=1.27.0
+opentelemetry-sdk>=1.27.0

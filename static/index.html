@@ -7137,7 +7137,7 @@
       const badgeEl = document.getElementById('rep_min_day_badge');
       if (badgeEl) badgeEl.innerText = minDayNote;
 
-      let annualRate = 12.0;
+      let annualRate = 36.0;
       if (schemeObj && Array.isArray(schemeObj.interest_slabs) && schemeObj.interest_slabs.length > 0) {
         // அடுக்குகளை to_days அடிப்படையில் சிறியதிலிருந்து பெரியதாக வரிசைப்படுத்துதல்
         const sortedSlabs = [...schemeObj.interest_slabs].sort((a, b) => parseInt(a.to_days) - parseInt(b.to_days));
@@ -7388,7 +7388,7 @@
               other_charges: otherChg,
               auction_charges: auctionChg,
               days_calculated: currentRepayLoanObj?._calcDays || 0,
-              rate_applied: currentRepayLoanObj?._annualRate || 12
+              rate_applied: currentRepayLoanObj?._annualRate || 36
             }
           });
           renderCart();
@@ -7422,7 +7422,7 @@
           other_charges: otherChg,
           auction_charges: auctionChg,
           days_calculated: currentRepayLoanObj?._calcDays || 0,
-          rate_applied: currentRepayLoanObj?._annualRate || 12
+          rate_applied: currentRepayLoanObj?._annualRate || 36
         }
       });
 

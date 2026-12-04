@@ -672,15 +672,24 @@ def serve_ui():
 def health_check():
     return {"status": "active", "service": "Enterprise API v6.6"}
 
-# 1. Staff Login
+# 1. Staff Login (With Device Security Lock & Full Permissions)
 @app.post("/api/auth/staff-login")
-def staff_unified_login(data: LoginRequest):
+def staff_unified_login(data: dict):
     try:
+        username = str(data.get("username") or "").strip()
+        password = str(data.get("password") or "").strip()
+        device_token = str(data.get("device_token") or "").strip()
+        device_label = str(data.get("device_label") or "").strip()
+        user_agent = str(data.get("user_agent") or "").strip()[:250]
+
+        if not username or not password:
+            raise HTTPException(status_code=400, detail="பயனர் பெயர் மற்றும் கடவுச்சொல் தேவை.")
+
         res = (
             supabase.table("mg_staff_users")
             .select("*, mg_branches(branch_name, branch_code)")
-            .eq("username", data.username.strip())
-            .eq("password", data.password.strip())
+            .eq("username", username)
+            .eq("password", password)
             .execute()
         )
         if not res.data:
@@ -692,7 +701,43 @@ def staff_unified_login(data: LoginRequest):
 
         branch_info = user.get("mg_branches") or {}
         role = user.get("role_key", "BRANCH_STAFF")
-        is_admin_role = (role in ["HQ_ADMIN", "ADMIN"])
+        is_admin_role = (role in ["HQ_ADMIN", "ADMIN"] or user.get("can_manage_users") is True)
+
+        # 🔒 HQ_ADMIN தவிர மற்ற அனைத்துப் பணியாளர்களுக்கும் அங்கீகரிக்கப்பட்ட சிஸ்டம் (Device Lock) கட்டாயம்
+        if not is_admin_role:
+            if not device_token:
+                raise HTTPException(status_code=403, detail="கணினி அடையாளம் (Device ID) கிடைக்கவில்லை. பக்கத்தை Refresh செய்து மீண்டும் முயலவும்.")
+
+            dev_res = supabase.table("mg_approved_devices").select("*").eq("device_token", device_token).execute().data or []
+            if not dev_res:
+                b_name = branch_info.get("branch_name") or f"Branch #{user.get('branch_id')}"
+                auto_label = device_label or f"{b_name} - PC ({username})"
+                supabase.table("mg_approved_devices").insert({
+                    "device_token": device_token,
+                    "device_label": auto_label,
+                    "branch_id": user.get("branch_id") or 1,
+                    "requested_by_username": username,
+                    "requested_by_name": user.get("full_name") or username,
+                    "user_agent": user_agent,
+                    "status": "PENDING"
+                }).execute()
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"🔒 இந்தக் கணினிக்கு இன்னும் HQ Admin அனுமதி அளிக்கப்படவில்லை!\n\nDevice ID: {device_token[:12]}...\nதலைமையக அட்மின் Approve செய்த பிறகே இந்தக் கணினியில் உள்நுழைய முடியும்."
+                )
+
+            dev_row = dev_res[0]
+            dev_status = str(dev_row.get("status") or "PENDING").upper()
+            if dev_status == "PENDING":
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"⏳ இந்தக் கணினி ({dev_row.get('device_label')}) தலைமையக ஒப்புதலுக்காகக் காத்திருக்கிறது (Pending HQ Approval)."
+                )
+            elif dev_status != "APPROVED":
+                raise HTTPException(
+                    status_code=403,
+                    detail="🚫 இந்தக் கணினிக்கான அனுமதி ரத்து செய்யப்பட்டுள்ளது (Blocked). நிர்வாகத்தைத் தொடர்பு கொள்ளவும்."
+                )
 
         user_profile = {
             "id": user["id"],
@@ -766,6 +811,47 @@ def staff_unified_login(data: LoginRequest):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"உள்நுழைவு பிழை: {str(e)}")
+
+
+@app.get("/api/admin/devices")
+def get_admin_registered_devices():
+    try:
+        rows = supabase.table("mg_approved_devices").select("*").order("id", desc=True).execute().data or []
+        branches = supabase.table("mg_branches").select("id, branch_name").execute().data or []
+        b_map = {b["id"]: b["branch_name"] for b in branches}
+        for r in rows:
+            r["branch_name"] = b_map.get(r.get("branch_id"), "Head Office")
+        return {"status": "success", "data": rows}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/admin/device/{device_id}/action")
+def admin_process_device_approval(device_id: int, data: dict):
+    try:
+        action = str(data.get("action") or "").upper()  # APPROVE | BLOCK | DELETE
+        label = str(data.get("device_label") or "").strip()
+        admin_id = int(data.get("admin_id") or 1)
+
+        if action == "DELETE":
+            supabase.table("mg_approved_devices").delete().eq("id", device_id).execute()
+            return {"status": "success", "message": "🗑️ கணினிப் பதிவு நீக்கப்பட்டது."}
+
+        upd = {
+            "status": "APPROVED" if action == "APPROVE" else "BLOCKED",
+            "approved_by": admin_id,
+            "approved_at": datetime.now(IST).isoformat()
+        }
+        if label:
+            upd["device_label"] = label
+
+        supabase.table("mg_approved_devices").update(upd).eq("id", device_id).execute()
+        return {
+            "status": "success",
+            "message": "✅ கணினிக்கு அனுமதி அளிக்கப்பட்டது!" if action == "APPROVE" else "🚫 கணினி முடக்கப்பட்டது!"
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 # 2. Customer Search
 @app.get("/api/customer/search")

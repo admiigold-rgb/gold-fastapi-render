@@ -7076,26 +7076,41 @@
         }
       }
 
-      // 2. கடன் ஆரம்பத் தேதி & கடைசி வட்டி தேதி கணக்கீடு
+     // 2. கடன் ஆரம்பத் தேதி & கடைசி வட்டி தேதி கணக்கீடு
       const txnDateStr = document.getElementById('txn_date')?.value || new Date().toISOString().split('T')[0];
-      const origLoanDateStr = loan.transaction_date || (loan.created_at ? loan.created_at.split('T')[0] : txnDateStr);
-      
-      /// வரலாறு அல்லது மைக்ரேஷன் வழியாக ஏற்றப்பட்ட last_interest_paid_date உள்ளதா எனச் சரிபார்த்தல்
-      const migratedPaidDate = loan.last_interest_paid_date ? String(loan.last_interest_paid_date).split('T')[0] : null;
-      const hasMigratedInterestDate = Boolean(migratedPaidDate && migratedPaidDate > origLoanDateStr);
-      const isFirstTimePayment = (historyList.length === 0 && !hasMigratedInterestDate);
+      const origLoanDateStr = String(
+        loan.transaction_date || (loan.created_at ? loan.created_at.split('T')[0] : txnDateStr)
+      ).slice(0, 10);
+
+      // வரலாறு அல்லது மைக்ரேஷன் வழியாக ஏற்றப்பட்ட last_interest_paid_date உள்ளதா எனச் சரிபார்த்தல்
+      const rawMigratedDate =
+        loan.last_interest_paid_date ||
+        loan.interest_paid_upto ||
+        loan.last_paid_date ||
+        null;
+      const migratedPaidDate = rawMigratedDate ? String(rawMigratedDate).slice(0, 10) : null;
 
       let lastPaidDate = migratedPaidDate;
       if (historyList.length > 0) {
-        const lastRec = historyList[historyList.length - 1];
-        const histDate = lastRec.payment_date || lastRec.transaction_date || (lastRec.created_at ? lastRec.created_at.split('T')[0] : null);
-        if (histDate && (!lastPaidDate || histDate > lastPaidDate)) {
-          lastPaidDate = histDate;
+        for (const rec of historyList) {
+          const recDateRaw =
+            rec.interest_paid_upto ||
+            rec.paid_upto_date ||
+            rec.payment_date ||
+            rec.transaction_date ||
+            (rec.created_at ? rec.created_at.split('T')[0] : null);
+          const recDate = recDateRaw ? String(recDateRaw).slice(0, 10) : null;
+          if (recDate && (!lastPaidDate || recDate > lastPaidDate)) {
+            lastPaidDate = recDate;
+          }
         }
       }
 
-      const lastDateStr = lastPaidDate || origLoanDateStr;
-      
+      // கடைசியாக வட்டி கட்டிய தேதி அடகுத் தேதியை விடப் பின்பு இருந்தால், அந்தத் தேதியிலிருந்தே நாட்களைக் கணக்கிடுதல்
+      const hasPaidAfterLoanDate = Boolean(lastPaidDate && lastPaidDate > origLoanDateStr);
+      const isFirstTimePayment = (historyList.length === 0 && !hasPaidAfterLoanDate);
+      const lastDateStr = hasPaidAfterLoanDate ? lastPaidDate : origLoanDateStr;
+
       // தேதி வித்தியாசத்தைத் துல்லியமாக (UTC நாட்கள் அடிப்படையில்) கணக்கிடுதல்
       const d1 = new Date(lastDateStr + 'T00:00:00Z');
       const d2 = new Date(txnDateStr + 'T00:00:00Z');
@@ -7103,13 +7118,18 @@
       const diffDays = Math.max(0, rawDiffDays);
 
       // கடன் தொடங்கியதிலிருந்து மொத்த நாட்கள்
-      const totalLoanDays = Math.max(0, Math.floor((d2 - new Date(origLoanDateStr + 'T00:00:00Z')) / (1000 * 60 * 60 * 24)));
+      const totalLoanDays = Math.max(
+        0,
+        Math.floor((d2 - new Date(origLoanDateStr + 'T00:00:00Z')) / (1000 * 60 * 60 * 24))
+      );
 
       const schemeObj = schemesCache.find(s => s.scheme_name === loan.scheme_name);
       const minDays = schemeObj?.min_interest_days || 7;
 
       let calcDays = diffDays;
-      let minDayNote = `Actual: ${diffDays} நாள்`;
+      let minDayNote = hasPaidAfterLoanDate
+        ? `கடைசி வட்டி (${lastDateStr}) முதல்: ${diffDays} நாள்`
+        : `Actual: ${diffDays} நாள்`;
 
       if (isFirstTimePayment) {
         // இதுவரை ஒரு முறை கூட வட்டி கட்டவில்லை (முதல் பரிவர்த்தனை)
@@ -7121,16 +7141,18 @@
           minDayNote = `Actual: ${diffDays} நாள்`;
         }
       } else {
-        // ஏற்கனவே வட்டி அல்லது பகுதி அசல் கட்டப்பட்டுள்ளது -> Actual Days மட்டுமே
+        // ஏற்கனவே வட்டி அல்லது பகுதி அசல் கட்டப்பட்டுள்ளது -> கடைசி வட்டி தேதிக்குப் பின் உள்ள Actual Days மட்டுமே
         if (diffDays === 0) {
           calcDays = 0;
-          minDayNote = `இன்று வட்டி செலுத்தப்பட்டது (0 நாள்)`;
+          minDayNote = `${lastDateStr} வரை வட்டி செலுத்தப்பட்டது (0 நாள்)`;
           if (actionType === 'INTEREST') {
-            alert(`ℹ️ கடன் எண் ${loan.loan_no}-க்கு இன்றைய தேதி (${txnDateStr}) வரை வட்டி ஏற்கனவே செலுத்தப்பட்டுவிட்டது!`);
+            alert(`ℹ️ கடன் எண் ${loan.loan_no}-க்கு ${lastDateStr} வரை வட்டி ஏற்கனவே செலுத்தப்பட்டுவிட்டது!`);
           }
         } else {
           calcDays = diffDays;
-          minDayNote = `Actual: ${diffDays} நாள்`;
+          minDayNote = hasPaidAfterLoanDate
+            ? `${lastDateStr} முதல்: ${diffDays} நாள்`
+            : `Actual: ${diffDays} நாள்`;
         }
       }
 

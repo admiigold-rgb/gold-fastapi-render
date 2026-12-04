@@ -8132,7 +8132,7 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                 except Exception:
                     slabs = []
 
-            applied_rate = 18.0
+            applied_rate = 36.0
             active_slab_idx = 1
             for idx, sl in enumerate(slabs, start=1):
                 d_from = int(sl.get("from_days") or sl.get("min_days") or 0)

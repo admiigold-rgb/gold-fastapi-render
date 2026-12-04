@@ -4498,6 +4498,10 @@
         return alert("❌ தேர்வு செய்யப்பட்ட நாள் ஏற்கனவே பூட்டப்பட்டுவிட்டது (CLOSED). இதில் புதிய அடகு வைக்க முடியாது!");
       }
       const scheme = document.getElementById('scheme_name').value;
+      const chosenSchemeObj = (schemesCache || []).find(s => s.scheme_name === scheme);
+      if (chosenSchemeObj && chosenSchemeObj.is_active === false) {
+        return alert("⚠️ இந்த நகைக்கடன் திட்டம் Deactivate செய்யப்பட்டுவிட்டது. இதில் புதிய நகைக்கடன் வைக்க முடியாது!");
+      }
       const loanAmt = parseFloat(document.getElementById('loan_amount').value) || 0;
       const chgAmt = parseFloat(document.getElementById('charges_amount').value) || 0;
 
@@ -5536,15 +5540,18 @@
     }
 
     async function loadSchemesDropdown() {
-      const res = await fetch('/api/admin/schemes');
+      const res = await fetch('/api/admin/schemes?t=' + Date.now());
       const data = await res.json();
+      // அனைத்துத் திட்டங்களையும் (Active & Deactive) caches-ல் வைத்துக் கொள்வோம் — நடப்புக் கடன்களின் வட்டி கணக்கீட்டிற்கு இது தேவை
       schemesCache = data.data || [];
+
       const sSelect = document.getElementById('scheme_name');
+      if (!sSelect) return;
       sSelect.innerHTML = '';
-      
-      // Active ஆக உள்ள திட்டங்களை மட்டும் வடிகட்டி டிராப்-டவுன் மெனுவில் காட்டுதல்
+
+      // புதிய நகைக்கடன் டிராப் மெனுவில் Active ஆக உள்ள திட்டங்களை மட்டுமே காட்டுதல்
       const activeSchemes = schemesCache.filter(s => s.is_active !== false);
-      
+
       activeSchemes.forEach(s => {
         const opt = document.createElement('option');
         opt.value = s.scheme_name;

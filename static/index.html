@@ -21620,5 +21620,150 @@
     };
   })();
 </script>
+  <!-- 🔒 DEVICE LOCK & ADMIN APPROVED SYSTEMS MANAGER -->
+<script>
+  (function initDeviceSecurityLock() {
+    if (window._deviceSecurityLockReady) return;
+    window._deviceSecurityLockReady = true;
+
+    // 1. ஒவ்வொரு கம்ப்யூட்டருக்கும் நிலையான தனித்துவ Device ID உருவாக்குதல்
+    function getOrCreateBrowserDeviceToken() {
+      let token = localStorage.getItem('muthusise_trusted_device_id');
+      if (!token) {
+        const rand = (window.crypto && crypto.randomUUID)
+          ? crypto.randomUUID()
+          : ('DEV-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10));
+        token = 'MSG-PC-' + rand.toUpperCase();
+        localStorage.setItem('muthusise_trusted_device_id', token);
+      }
+      return token;
+    }
+
+    const myDeviceToken = getOrCreateBrowserDeviceToken();
+
+    // 2. லாகின் கோரிக்கையுடன் Device ID-ஐ தானாக இணைத்தல்
+    const origFetch = window.fetch;
+    window.fetch = async function(resource, config = {}) {
+      const urlStr = typeof resource === 'string' ? resource : (resource?.url || '');
+      if (urlStr.includes('/api/auth/staff-login') && config?.body) {
+        try {
+          const bodyObj = JSON.parse(config.body);
+          bodyObj.device_token = myDeviceToken;
+          bodyObj.user_agent = navigator.userAgent || '';
+          config = { ...config, body: JSON.stringify(bodyObj) };
+        } catch (e) {}
+      }
+      return origFetch.apply(this, arguments);
+    };
+
+    // 3. Admin பகுதியில் "அங்கீகரிக்கப்பட்ட கணினிகள் (Approved Systems)" பெட்டியை உருவாக்குதல்
+    function injectAdminDeviceManagerBox() {
+      const adminTab = document.getElementById('adminPanelTab');
+      if (!adminTab || document.getElementById('adminApprovedDevicesSection')) return;
+
+      const box = document.createElement('div');
+      box.id = 'adminApprovedDevicesSection';
+      box.className = 'bg-white p-5 rounded-2xl shadow-sm border-2 border-rose-300 space-y-3 mt-4';
+      box.innerHTML = `
+        <div class="flex flex-wrap justify-between items-center gap-2 border-b border-rose-100 pb-2">
+          <div>
+            <h3 class="text-sm font-extrabold text-brand-violet">💻 அங்கீகரிக்கப்பட்ட கணினிகள் கட்டுப்பாடு (Authorized Systems / Device Lock)</h3>
+            <p class="text-[11px] text-slate-600">இங்கே <b>APPROVED</b> நிலையில் உள்ள கம்ப்யூட்டர்களில் மட்டுமே கிளைப் பணியாளர்கள் உள்நுழைய முடியும்</p>
+          </div>
+          <button type="button" onclick="window.loadAdminDevicesList()" class="px-3 py-1 bg-rose-100 hover:bg-rose-200 text-rose-900 rounded-xl text-xs font-black cursor-pointer">🔄 புதுப்பி</button>
+        </div>
+        <div class="overflow-x-auto border border-rose-200 rounded-xl">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-rose-50 text-rose-950 border-b border-rose-200">
+              <tr>
+                <th class="p-2.5 font-bold">கணினி பெயர் (Label)</th>
+                <th class="p-2.5 font-bold">கிளை</th>
+                <th class="p-2.5 font-bold">முயன்ற பணியாளர்</th>
+                <th class="p-2.5 font-bold">Device ID</th>
+                <th class="p-2.5 font-bold">நிலை</th>
+                <th class="p-2.5 text-center font-bold">செயல்</th>
+              </tr>
+            </thead>
+            <tbody id="adminDevicesTbody" class="divide-y divide-rose-100 text-slate-700">
+              <tr><td colspan="6" class="p-4 text-center text-slate-400">ஏற்றப்படுகிறது...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      `;
+      adminTab.prepend(box);
+      window.loadAdminDevicesList();
+    }
+
+    window.loadAdminDevicesList = async function() {
+      const tbody = document.getElementById('adminDevicesTbody');
+      if (!tbody) return;
+      try {
+        const res = await origFetch('/api/admin/devices?t=' + Date.now());
+        const out = await res.json();
+        const rows = out.data || [];
+        if (!rows.length) {
+          tbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-slate-400 font-bold">இன்னும் எந்தக் கணினியும் பதிவு செய்யப்படவில்லை</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = rows.map(d => {
+          const st = String(d.status || 'PENDING').toUpperCase();
+          const badge = st === 'APPROVED'
+            ? `<span class="px-2 py-0.5 bg-emerald-100 text-emerald-900 rounded font-black text-[10px]">✅ APPROVED</span>`
+            : (st === 'PENDING'
+              ? `<span class="px-2 py-0.5 bg-amber-100 text-amber-950 rounded font-black text-[10px]">⏳ PENDING</span>`
+              : `<span class="px-2 py-0.5 bg-rose-100 text-rose-900 rounded font-black text-[10px]">🚫 BLOCKED</span>`);
+
+          return `
+            <tr>
+              <td class="p-2.5 font-bold text-slate-900">${d.device_label || '-'}</td>
+              <td class="p-2.5 font-bold text-brand-violet">${d.branch_name || '-'}</td>
+              <td class="p-2.5">${d.requested_by_name || '-'} (${d.requested_by_username || '-'})</td>
+              <td class="p-2.5 font-mono text-[10.5px] text-slate-600">${(d.device_token || '').slice(0, 18)}...</td>
+              <td class="p-2.5">${badge}</td>
+              <td class="p-2.5 text-center space-x-1 whitespace-nowrap">
+                ${st !== 'APPROVED' ? `<button type="button" onclick="window.handleAdminDeviceAction(${d.id}, 'APPROVE', '${(d.device_label || '').replace(/'/g, '')}')" style="background-color:#059669;color:#fff;" class="px-2.5 py-1 rounded-lg font-bold text-[11px] cursor-pointer">✓ அனுமதி</button>` : ''}
+                ${st === 'APPROVED' ? `<button type="button" onclick="window.handleAdminDeviceAction(${d.id}, 'BLOCK', '')" style="background-color:#d97706;color:#fff;" class="px-2.5 py-1 rounded-lg font-bold text-[11px] cursor-pointer">🚫 முடக்கு</button>` : ''}
+                <button type="button" onclick="window.handleAdminDeviceAction(${d.id}, 'DELETE', '')" class="px-2 py-1 bg-rose-100 text-rose-800 rounded-lg font-bold text-[11px] cursor-pointer">நீக்கு</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      } catch (e) {}
+    };
+
+    window.handleAdminDeviceAction = async function(deviceId, action, currentLabel) {
+      let newLabel = '';
+      if (action === 'APPROVE') {
+        const lbl = prompt("இந்தக் கணினிக்கு அடையாளப் பெயர் கொடுக்கவும் (எ.கா: நாகர்கோவில் கவுண்டர் PC-1):", currentLabel || "Branch PC");
+        if (lbl === null) return;
+        newLabel = lbl.trim();
+      } else if (!confirm("உறுதி செய்கிறீர்களா?")) {
+        return;
+      }
+
+      const u = window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || '{}');
+      const res = await origFetch(`/api/admin/device/${deviceId}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: action, device_label: newLabel, admin_id: u.id || 1 })
+      });
+      const out = await res.json();
+      alert(out.message || "நிறைவேற்றப்பட்டது");
+      window.loadAdminDevicesList();
+    };
+
+    const origSwitch = window.switchTab;
+    if (typeof origSwitch === 'function') {
+      window.switchTab = function(tabId) {
+        const r = origSwitch.apply(this, arguments);
+        if (tabId === 'adminPanelTab') {
+          setTimeout(injectAdminDeviceManagerBox, 50);
+        }
+        return r;
+      };
+    }
+    setTimeout(injectAdminDeviceManagerBox, 800);
+  })();
+</script>
 </body>
 </html>

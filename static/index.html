@@ -21533,5 +21533,63 @@
     };
   })();
 </script>
+  <!-- ⚡ RESILIENT AUTO-RETRY FOR ERRNO 11 + CLEAN LOADER DISMISS -->
+<script>
+  (function initResilientFetchAndLoaderFix() {
+    if (window._resilientFetchAndLoaderFixReady) return;
+    window._resilientFetchAndLoaderFixReady = true;
+
+    function forceHideGlobalLoader() {
+      const ov = document.getElementById('globalLoadingOverlay');
+      if (ov) ov.style.display = 'none';
+      if (typeof window._userActionLoading !== 'undefined') {
+        window._userActionLoading = false;
+      }
+    }
+
+    // Alert வந்தாலே லோடிங் திரையை உடனடியாக மறைத்தல்
+    const origAlert = window.alert.bind(window);
+    window.alert = function(msg) {
+      forceHideGlobalLoader();
+      return origAlert(msg);
+    };
+
+    const prevFetch = window.fetch;
+    window.fetch = async function(resource, config) {
+      const urlStr = typeof resource === 'string' ? resource : (resource?.url || '');
+      const method = String(config?.method || 'GET').toUpperCase();
+      const shouldRetry = method === 'POST' || method === 'PUT' || method === 'PATCH' || urlStr.includes('/api/rms/');
+
+      if (!shouldRetry) {
+        return prevFetch.apply(this, arguments);
+      }
+
+      let lastResp = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const resp = await prevFetch.apply(this, arguments);
+          lastResp = resp;
+          if (resp.ok) return resp;
+
+          const txt = await resp.clone().text().catch(() => '');
+          const low = txt.toLowerCase();
+          if ((low.includes('errno 11') || low.includes('temporarily unavailable') || resp.status >= 502) && attempt < 2) {
+            await new Promise(r => setTimeout(r, 600 * (attempt + 1)));
+            continue;
+          }
+          return resp;
+        } catch (err) {
+          if (attempt < 2) {
+            await new Promise(r => setTimeout(r, 600 * (attempt + 1)));
+            continue;
+          }
+          forceHideGlobalLoader();
+          throw err;
+        }
+      }
+      return lastResp;
+    };
+  })();
+</script>
 </body>
 </html>

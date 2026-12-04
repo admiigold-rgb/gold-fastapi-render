@@ -8656,6 +8656,24 @@ def rms_update_individual_items_quality(loan_id: int, data: dict):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+import time
+
+
+def _run_with_errno11_retry(fn, retries: int = 4, base_delay: float = 0.25):
+    last_err = None
+    for attempt in range(retries):
+        try:
+            return fn()
+        except Exception as e:
+            last_err = e
+            msg = str(e).lower()
+            if ("errno 11" in msg or "temporarily unavailable" in msg or "resource" in msg or "connection" in msg or "timeout" in msg) and attempt < retries - 1:
+                time.sleep(base_delay * (attempt + 1))
+                continue
+            raise
+    raise last_err
+
+
 @app.post("/api/rms/loan/{loan_id}/set-auction-date")
 def rms_set_scheduled_auction_date(loan_id: int, data: dict):
     try:
@@ -8664,17 +8682,17 @@ def rms_set_scheduled_auction_date(loan_id: int, data: dict):
             raise HTTPException(status_code=400, detail="ஏலத் தேதியை உள்ளிடவும்.")
 
         today_str = datetime.now(IST).strftime("%Y-%m-%d")
-        ctrl = _ensure_rms_ctrl_row(loan_id)
+        ctrl = _run_with_errno11_retry(lambda: _ensure_rms_ctrl_row(loan_id))
         now_iso = datetime.now(IST).isoformat()
-
-        # இன்றைய தேதி அல்லது குறைவாக (<= today) எனில் AUCTION; பின்பு (> today) எனில் READY_FOR_AUCTION
         new_stage = "AUCTION" if auct_dt_raw <= today_str else "READY_FOR_AUCTION"
 
-        supabase.table("mg_rms_loan_controls").update({
-            "scheduled_auction_date": auct_dt_raw,
-            "current_stage": new_stage,
-            "updated_at": now_iso
-        }).eq("id", ctrl["id"]).execute()
+        _run_with_errno11_retry(
+            lambda: supabase.table("mg_rms_loan_controls").update({
+                "scheduled_auction_date": auct_dt_raw,
+                "current_stage": new_stage,
+                "updated_at": now_iso
+            }).eq("id", ctrl["id"]).execute()
+        )
 
         return {
             "status": "success",
@@ -8684,13 +8702,13 @@ def rms_set_scheduled_auction_date(loan_id: int, data: dict):
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=503, detail=f"[Errno 11 / DB] ஏலத் தேதி சேமிப்புப் பிழை: {str(e)}")
 
 
 @app.post("/api/rms/loans/bulk-set-auction-date")
 def rms_bulk_set_scheduled_auction_date(data: dict):
     try:
-        loan_ids = data.get("loan_ids") or []
+        loan_ids = [int(x) for x in (data.get("loan_ids") or []) if str(x).strip().isdigit()]
         auct_dt_raw = str(data.get("scheduled_auction_date") or "").strip()[:10]
         if not loan_ids or not auct_dt_raw:
             raise HTTPException(status_code=400, detail="கடன்கள் மற்றும் ஏலத் தேதியை உள்ளிடவும்.")
@@ -8698,16 +8716,46 @@ def rms_bulk_set_scheduled_auction_date(data: dict):
         today_str = datetime.now(IST).strftime("%Y-%m-%d")
         now_iso = datetime.now(IST).isoformat()
         new_stage = "AUCTION" if auct_dt_raw <= today_str else "READY_FOR_AUCTION"
-        updated_count = 0
 
+        # 1. ஏற்கனவே உள்ள control rows-ஐ ஒரே அழைப்பில் எடுத்துக் கொள்ளல்
+        existing_ctrls = _run_with_errno11_retry(
+            lambda: supabase.table("mg_rms_loan_controls").select("id, loan_id").in_("loan_id", loan_ids).execute().data or []
+        )
+        ctrl_by_loan = {int(c["loan_id"]): c["id"] for c in existing_ctrls if c.get("loan_id") is not None}
+
+        # 2. இல்லாத கடன்களுக்கு மட்டும் loan விவரம் எடுத்து insert செய்தல்
+        missing_ids = [lid for lid in loan_ids if lid not in ctrl_by_loan]
+        if missing_ids:
+            ln_rows = _run_with_errno11_retry(
+                lambda: supabase.table("mg_gold_loans").select("id, loan_no, branch_id").in_("id", missing_ids).execute().data or []
+            )
+            for lr in ln_rows:
+                lid_val = int(lr["id"])
+                ins = _run_with_errno11_retry(
+                    lambda lr=lr: supabase.table("mg_rms_loan_controls").insert({
+                        "loan_id": lr["id"],
+                        "loan_no": lr.get("loan_no") or "",
+                        "branch_id": lr.get("branch_id") or 1
+                    }).execute()
+                )
+                if ins.data:
+                    ctrl_by_loan[lid_val] = ins.data[0]["id"]
+
+        # 3. சிறிய இடைவெளியுடன் (80ms) பாதுகாப்பாக அப்டேட் செய்தல்
+        updated_count = 0
         for lid in loan_ids:
-            ctrl = _ensure_rms_ctrl_row(int(lid))
-            supabase.table("mg_rms_loan_controls").update({
-                "scheduled_auction_date": auct_dt_raw,
-                "current_stage": new_stage,
-                "updated_at": now_iso
-            }).eq("id", ctrl["id"]).execute()
+            cid = ctrl_by_loan.get(lid)
+            if not cid:
+                continue
+            _run_with_errno11_retry(
+                lambda cid=cid: supabase.table("mg_rms_loan_controls").update({
+                    "scheduled_auction_date": auct_dt_raw,
+                    "current_stage": new_stage,
+                    "updated_at": now_iso
+                }).eq("id", cid).execute()
+            )
             updated_count += 1
+            time.sleep(0.06)
 
         return {
             "status": "success",
@@ -8718,4 +8766,4 @@ def rms_bulk_set_scheduled_auction_date(data: dict):
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=503, detail=f"[Errno 11 / DB] Bulk ஏலத் தேதி பிழை: {str(e)}")

@@ -8041,7 +8041,8 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
 
         # தங்க விலை வரைபடம்
         purity_rate_map = {}
-        base_22ct_rate = 0.0
+        rate_916 = 0.0
+        rate_22ct = 0.0
         for pr in purity_rates_rows:
             if pr.get("is_active") is False:
                 continue
@@ -8049,14 +8050,17 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             r_val = float(pr.get("rate_per_gram") or 0)
             if p_code and r_val > 0:
                 purity_rate_map[p_code] = r_val
-                if p_code in ["22CT", "916", "22K"] and base_22ct_rate == 0.0:
-                    base_22ct_rate = r_val
+                if p_code == "916" and rate_916 == 0.0:
+                    rate_916 = r_val
+                elif p_code in ["22CT", "22K"] and rate_22ct == 0.0:
+                    rate_22ct = r_val
 
-        if base_22ct_rate <= 0 and purity_rate_map:
-            base_22ct_rate = list(purity_rate_map.values())[0]
-        if base_22ct_rate <= 0:
-            base_22ct_rate = 7200.0
-
+        # நகைகளில் உள்ள தரம் '916' எனில் 916 ரேட்டையே முதன்மையாகக் காட்டும்
+        base_22ct_rate = rate_916 if rate_916 > 0 else (rate_22ct if rate_22ct > 0 else 7200.0)
+        if rate_916 > 0 and "916" not in purity_rate_map:
+            purity_rate_map["916"] = rate_916
+        if rate_22ct > 0 and "22CT" not in purity_rate_map:
+            purity_rate_map["22CT"] = rate_22ct
         sim_rate = max(base_22ct_rate - drop_val, 100.0)
 
         # கிளை சம்மரி (10+ கிளைகளும் முழுமையாக)
@@ -8162,11 +8166,12 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                     it_count = int(it.get("item_count") or 1)
                     it_type = str(it.get("item_type") or "Gold").strip()
 
-                    if it_purity in purity_rate_map:
+                    if it_purity == "916" and "916" in purity_rate_map:
+                        it_rate = max(purity_rate_map["916"] - drop_val, 100.0)
+                    elif it_purity in purity_rate_map:
                         it_rate = max(purity_rate_map[it_purity] - drop_val, 100.0)
-                    elif it_purity in ["916", "22CT", "22K"] and ("916" in purity_rate_map or "22CT" in purity_rate_map):
-                        base_r = purity_rate_map.get("916") or purity_rate_map.get("22CT")
-                        it_rate = max(base_r - drop_val, 100.0)
+                    elif it_purity in ["22CT", "22K"] and "22CT" in purity_rate_map:
+                        it_rate = max(purity_rate_map["22CT"] - drop_val, 100.0)
                     else:
                         it_rate = round(sim_rate * _purity_to_factor(it_purity), 2)
 

@@ -3227,7 +3227,7 @@ def approve_rd_benefit(data: dict):
 # Schemes, Banks, Gold Rate, Branches, Staff
 @app.get("/api/admin/schemes")
 def get_loan_schemes():
-    res = supabase.table("mg_loan_schemes").select("*").eq("is_active", True).order("id", desc=True).execute()
+    res = supabase.table("mg_loan_schemes").select("*").order("id", desc=True).execute()
     return {"status": "success", "data": res.data or []}
 
 @app.post("/api/admin/scheme/create")

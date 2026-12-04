@@ -21765,5 +21765,477 @@
     setTimeout(injectAdminDeviceManagerBox, 800);
   })();
 </script>
+  <!-- 🔥 BULK AUCTION UPDATE + A4 AUCTION NOTICE + A4 ADDRESS STICKER SHEET (12 PER PAGE) -->
+<script>
+  (function initBulkAuctionNoticeAndStickerSuite() {
+    if (window._bulkAuctionNoticeSuiteReady) return;
+    window._bulkAuctionNoticeSuiteReady = true;
+
+    const COMPANY_PRIMARY = "INDIAN GOLD FINANCE";
+    const COMPANY_ALIAS = "Muthusise Gold Product Private Limited";
+    const COMPANY_CIN = "CIN: U47912TN2024PTC171143";
+    const HQ_ADDRESS = "435, 2nd Floor, KP Road, Chettikulam Junction, Nagercoil, Kanyakumari Dist, Tamil Nadu - 629001";
+
+    function formatDisplayDate(isoStr) {
+      if (!isoStr) return "-";
+      const p = String(isoStr).slice(0, 10).split("-");
+      return p.length === 3 ? `${p[2]}-${p[1]}-${p[0]}` : isoStr;
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // RMS பக்கத்தில் Bulk Notice & Sticker கட்டுப்பாட்டுப் பட்டையை இணைத்தல்
+    function injectBulkAuctionToolbar() {
+      const rmsTab = document.getElementById("rmsDashboardTab") || document.querySelector("[id*='rms']");
+      if (!rmsTab || document.getElementById("bulkAuctionNoticeMasterBar")) return;
+
+      const anchor = document.getElementById("rmsLoansTableBody")?.closest("div.overflow-x-auto")
+        || document.getElementById("rmsLoansTableBody")?.parentElement;
+      if (!anchor) return;
+
+      const bar = document.createElement("div");
+      bar.id = "bulkAuctionNoticeMasterBar";
+      bar.className = "mb-3 p-3.5 rounded-2xl border-2 border-purple-300 bg-gradient-to-r from-purple-50 via-amber-50 to-rose-50 shadow-sm space-y-2.5";
+      bar.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-1 rounded-lg text-xs font-black text-white" style="background:#723a91;">🔥 மொத்த ஏல நடவடிக்கை & A4 பிரிண்ட்</span>
+            <span id="bulkAuctionSelectedBadge" class="text-xs font-extrabold text-purple-900 bg-white px-2.5 py-1 rounded-lg border border-purple-200">தேர்வு செய்த கடன்கள்: 0</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <button type="button" onclick="window.toggleSelectAllVisibleRmsLoans(true)" class="px-2.5 py-1 bg-white hover:bg-purple-100 text-purple-900 border border-purple-300 rounded-lg font-bold cursor-pointer">☑️ தெரிபவை அனைத்தும் தேர்வு</button>
+            <button type="button" onclick="window.toggleSelectAllVisibleRmsLoans(false)" class="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg font-bold cursor-pointer">✖️ தேர்வு நீக்கு</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+          <div class="md:col-span-3">
+            <label class="block text-[11px] font-extrabold text-purple-950 mb-1">📅 ஏலத் தேதி (Auction Date) *</label>
+            <input type="date" id="bulkAuctionDateInput" class="w-full px-3 py-1.5 rounded-xl border-2 border-purple-300 bg-white text-xs font-bold text-slate-900 focus:outline-none">
+          </div>
+          <div class="md:col-span-3">
+            <label class="block text-[11px] font-extrabold text-purple-950 mb-1">📍 ஏல இடம் & நேரம்</label>
+            <input type="text" id="bulkAuctionVenueInput" value="தலைமையகம், நாகர்கோவில் - காலை 11:00 மணி" class="w-full px-3 py-1.5 rounded-xl border border-purple-300 bg-white text-xs font-semibold text-slate-800">
+          </div>
+          <div class="md:col-span-6 flex flex-wrap gap-2">
+            <button type="button" onclick="window.executeBulkAuctionUpdateAndPrint('NOTICE')" style="background:#723a91;color:#fff;" class="flex-1 min-w-[175px] px-3 py-2 rounded-xl text-xs font-black shadow hover:opacity-95 cursor-pointer">
+              📄 அப்டேட் + A4 நோட்டீஸ் மட்டும் பிரிண்ட்
+            </button>
+            <button type="button" onclick="window.executeBulkAuctionUpdateAndPrint('STICKER')" style="background:#b45309;color:#fff;" class="flex-1 min-w-[175px] px-3 py-2 rounded-xl text-xs font-black shadow hover:opacity-95 cursor-pointer">
+              🏷️ A4 முகவரி ஸ்டிக்கர் மட்டும் பிரிண்ட்
+            </button>
+          </div>
+        </div>
+      `;
+      anchor.parentNode.insertBefore(bar, anchor);
+
+      // இயல்புநிலையாக இன்றைய தேதியிலிருந்து 15 நாட்கள் கழித்து அல்லது இன்றைய தேதி அமைத்தல்
+      const dtInput = document.getElementById("bulkAuctionDateInput");
+      if (dtInput && !dtInput.value) {
+        dtInput.value = new Date().toISOString().split("T")[0];
+      }
+    }
+
+    function getSelectedRmsLoanIds() {
+      const checked = Array.from(document.querySelectorAll("#rmsLoansTableBody input[type='checkbox']:checked"));
+      const ids = [];
+      checked.forEach(cb => {
+        const val = cb.value || cb.getAttribute("data-loan-id") || cb.closest("tr")?.getAttribute("data-loan-id");
+        if (val && !isNaN(Number(val))) {
+          ids.push(Number(val));
+        } else {
+          // tr உள்ளே உள்ள loan_no மூலம் தேடுதல்
+          const rowText = cb.closest("tr")?.innerText || "";
+          const allLoans = window._rmsCachedLoans || window.rmsLoansList || [];
+          const found = allLoans.find(l => l.loan_no && rowText.includes(l.loan_no));
+          if (found) ids.push(Number(found.loan_id));
+        }
+      });
+      return [...new Set(ids)];
+    }
+
+    function updateSelectedCountBadge() {
+      const badge = document.getElementById("bulkAuctionSelectedBadge");
+      if (badge) {
+        const cnt = getSelectedRmsLoanIds().length;
+        badge.innerText = `தேர்வு செய்த கடன்கள்: ${cnt}`;
+      }
+    }
+
+    document.addEventListener("change", function(e) {
+      if (e.target && e.target.closest("#rmsLoansTableBody") && e.target.type === "checkbox") {
+        updateSelectedCountBadge();
+      }
+    });
+
+    window.toggleSelectAllVisibleRmsLoans = function(selectAll) {
+      const boxes = document.querySelectorAll("#rmsLoansTableBody input[type='checkbox']");
+      boxes.forEach(cb => { cb.checked = !!selectAll; });
+      updateSelectedCountBadge();
+    };
+
+    // RMS portfolio தரவை கேச் செய்து வைத்துக் கொள்ளல்
+    const origFetch = window.fetch;
+    window.fetch = async function(resource, config) {
+      const resp = await origFetch.apply(this, arguments);
+      const urlStr = typeof resource === "string" ? resource : (resource?.url || "");
+      if (urlStr.includes("/api/rms/portfolio")) {
+        resp.clone().json().then(d => {
+          if (d && Array.isArray(d.loans)) {
+            window._rmsCachedLoans = d.loans;
+            setTimeout(() => {
+              injectBulkAuctionToolbar();
+              updateSelectedCountBadge();
+            }, 150);
+          }
+        }).catch(() => {});
+      }
+      return resp;
+    };
+
+    // முதன்மைச் செயல்பாடு: Bulk Auction அப்டேட் + A4 Notice அல்லது A4 Address Sticker பிரிண்ட்
+    window.executeBulkAuctionUpdateAndPrint = async function(printMode) {
+      const selectedIds = getSelectedRmsLoanIds();
+      if (!selectedIds.length) {
+        return alert("⚠️ முதலில் அட்டவணையில் உள்ள தேர்வுப் பெட்டிகள் (Checkbox) மூலம் குறைந்தது ஒரு நகைக்கடனையாவது தேர்வு செய்யவும்!");
+      }
+
+      const auctDate = (document.getElementById("bulkAuctionDateInput")?.value || "").trim();
+      const auctVenue = (document.getElementById("bulkAuctionVenueInput")?.value || "தலைமையகம், நாகர்கோவில் - காலை 11:00 மணி").trim();
+
+      if (!auctDate) {
+        return alert("⚠️ தயவுசெய்து ஏலத் தேதியை (Auction Date) தேர்வு செய்யவும்!");
+      }
+
+      const allLoans = window._rmsCachedLoans || [];
+      const selectedLoans = selectedIds
+        .map(id => allLoans.find(l => Number(l.loan_id) === Number(id)))
+        .filter(Boolean);
+
+      if (!selectedLoans.length) {
+        return alert("⚠️ தேர்வு செய்த கடன்களின் விவரங்கள் கிடைக்கவில்லை. பக்கத்தை Refresh செய்து மீண்டும் முயலவும்.");
+      }
+
+      // 1. NOTICE பிரிண்ட் செய்யும்போது (அல்லது அப்டேட் தேவைப்படும்போது) API மூலம் AUCTION நிலைக்கு மாற்றுதல்
+      if (printMode === "NOTICE") {
+        const ok = confirm(
+          `தேர்வு செய்த ${selectedLoans.length} நகைக்கடன்களுக்கும்:\n` +
+          `• ஏலத் தேதி: ${formatDisplayDate(auctDate)}\n` +
+          `• நிலை: AUCTION என மாற்றப்பட்டு\n` +
+          `• A4 அளவில் தனித்தனி ஏல நோட்டீஸ் உருவாக்கப்படும்.\n\nதொடரலாமா?`
+        );
+        if (!ok) return;
+
+        try {
+          const res = await origFetch("/api/rms/loans/bulk-set-auction-date", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              loan_ids: selectedIds,
+              scheduled_auction_date: auctDate,
+              auction_venue: auctVenue,
+              record_notice_history: true
+            })
+          });
+          const out = await res.json();
+          if (!res.ok) {
+            return alert("❌ பிழை: " + (out.detail || "சேமிக்க முடியவில்லை"));
+          }
+          // பின்னணியில் RMS பட்டியலைப் புதுப்பித்தல்
+          if (typeof window.loadRmsPortfolio === "function") {
+            window.loadRmsPortfolio();
+          }
+        } catch (err) {
+          return alert("❌ இணையத் தொடர்புப் பிழை: " + err.message);
+        }
+
+        openA4AuctionNoticesPrintWindow(selectedLoans, auctDate, auctVenue);
+      } else if (printMode === "STICKER") {
+        // 2. A4 Address Sticker Sheet (2 Columns x 6 Rows = 12 Stickers per A4 Page)
+        openA4AddressStickersPrintWindow(selectedLoans);
+      }
+    };
+
+    // 📄 A4 ஏல நோட்டீஸ் பிரிண்ட் சாரளம் (ஒவ்வொரு கடனுக்கும் 1 முழு A4 பக்கம்)
+    function openA4AuctionNoticesPrintWindow(loansList, auctDate, auctVenue) {
+      const todayFmt = formatDisplayDate(new Date().toISOString().split("T")[0]);
+      const auctDateFmt = formatDisplayDate(auctDate);
+
+      const pagesHtml = loansList.map((ln, idx) => {
+        const principal = Number(ln.principal || 0).toLocaleString("en-IN");
+        const interest = Number(ln.accrued_interest || 0).toLocaleString("en-IN");
+        const totalDues = Number(ln.total_dues || 0).toLocaleString("en-IN");
+
+        return `
+          <div class="a4-notice-page">
+            <!-- ஊதா & தங்க நிற நிறுவனத் தலைப்பு -->
+            <div class="brand-banner">
+              <div class="brand-title">${COMPANY_PRIMARY}</div>
+              <div class="brand-alias">(Alias: ${COMPANY_ALIAS} | ${COMPANY_CIN})</div>
+              <div class="brand-hq">தலைமையகம்: ${HQ_ADDRESS}</div>
+              <div class="brand-branch">கிளை அலுவலகம்: <b>${escapeHtml(ln.branch_name || "-")} கிளை</b> | வாடிக்கையாளர் சேவை மையம்</div>
+            </div>
+
+            <div class="notice-badge-row">
+              <span>பதிவு அஞ்சல் (RPAD) / இறுதி ஏல அறிவிப்பு</span>
+              <span>தேதி: <b>${todayFmt}</b></span>
+            </div>
+
+            <div class="doc-heading">நகைக்கடன் இறுதி ஏல அறிவிப்பு நோட்டீஸ் (FINAL AUCTION NOTICE)</div>
+
+            <div class="to-box">
+              <div class="to-label">பெறுநர் (To):</div>
+              <div class="to-name">திரு / திருமதி. ${escapeHtml(ln.customer_name || "-")}</div>
+              <div class="to-addr">${escapeHtml(ln.customer_address || "-")}</div>
+              <div class="to-mob">தொலைபேசி எண்: <b>${escapeHtml(ln.customer_mobile || "-")}</b></div>
+            </div>
+
+            <p class="salutation">அன்புடையீர்,</p>
+            <p class="body-para">
+              தாங்கள் எமது <b>${COMPANY_PRIMARY} (${COMPANY_ALIAS})</b> நிறுவனத்தின் <b>${escapeHtml(ln.branch_name || "-")}</b> கிளையில் கீழ்க்கண்ட விவரப்படி தங்க நகைகளை அடகு வைத்து நகைக்கடன் பெற்றுள்ளீர்கள். பலமுறை நினைவூட்டல்கள் அனுப்பியும் தாங்கள் இதுவரை அசல் மற்றும் வட்டித் தொகையைச் செலுத்தி நகையை மீட்கவோ அல்லது புதுப்பிக்கவோ இல்லை.
+            </p>
+
+            <table class="loan-info-table">
+              <tr>
+                <th>நகைக்கடன் எண் (Loan No)</th>
+                <td><b>${escapeHtml(ln.loan_no || "-")}</b></td>
+                <th>கடன் திட்டம் & நிலுவை நாட்கள்</th>
+                <td>${escapeHtml(ln.scheme_name || "-")} (${ln.due_days || 0} நாட்கள்)</td>
+              </tr>
+              <tr>
+                <th>அடகு வைத்த நகை விவரம்</th>
+                <td colspan="3"><b>${escapeHtml(ln.ornaments_text || "-")}</b> (நிகர எடை: <b>${Number(ln.net_weight || 0).toFixed(3)} கிராம்</b> | தரம்: ${escapeHtml(ln.purity || "-")})</td>
+              </tr>
+              <tr>
+                <th>நிலுவை அசல் (Principal)</th>
+                <td>₹ ${principal}/-</td>
+                <th>நிலுவை வட்டி & கட்டணங்கள்</th>
+                <td>₹ ${interest}/-</td>
+              </tr>
+              <tr class="total-row">
+                <th colspan="2">இன்றைய தேதி வரை செலுத்த வேண்டிய மொத்த நிலுவைத் தொகை</th>
+                <td colspan="2"><b>₹ ${totalDues}/-</b> (மேலும் ஏல நாள் வரையிலான வட்டி & ஏலச் செலவுகள் தனி)</td>
+              </tr>
+            </table>
+
+            <div class="auction-highlight-box">
+              <div class="ah-title">⚠️ இறுதி ஏல எச்சரிக்கை (PUBLIC AUCTION SCHEDULE)</div>
+              <p>
+                இந்த அறிவிப்பு கண்ட <b>7 நாட்களுக்குள்</b> தாங்கள் மேற்குறிப்பிட்ட மொத்த நிலுவைத் தொகையையும் வட்டியையும் கிளையில் செலுத்தி தங்களது நகைகளை மீட்டுக் கொள்ளுமாறு இறுதியாக அறிவுறுத்தப்படுகிறீர்கள். தவறும் பட்சத்தில், எவ்வித முன்னறிவிப்புமின்றி கீழ்க்கண்ட தேதி மற்றும் இடத்தில் தங்களது நகைகள் <b>பொது ஏலத்தில் (Public Auction)</b> விற்பனை செய்யப்படும் என்பதை இதன் மூலம் உறுதியாகத் தெரிவித்துக் கொள்கிறோம்.
+              </p>
+              <div class="ah-grid">
+                <div>📅 <b>ஏலத் தேதி:</b> ${auctDateFmt}</div>
+                <div>📍 <b>ஏல இடம் & நேரம்:</b> ${escapeHtml(auctVenue)}</div>
+              </div>
+            </div>
+
+            <div class="sign-footer">
+              <div class="note-left">
+                * குறிப்பு: ஏல விற்பனையில் வரும் தொகை கடன் நிலுவைக்குப் போதாமல் இருந்தால், மீதத் தொகையைச் சட்டப்படி வசூலிக்க நிறுவனத்திற்கு முழு உரிமை உண்டு.
+              </div>
+              <div class="sign-right">
+                <div>இப்படிக்கு,</div>
+                <div class="sign-comp">${COMPANY_PRIMARY}</div>
+                <div class="sign-alias">(${COMPANY_ALIAS})</div>
+                <div class="sign-line">அங்கீகரிக்கப்பட்ட கையொப்பம் / கிளை மேலாளர்</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      const win = window.open("", "_blank", "width=950,height=780");
+      win.document.write(`
+        <!DOCTYPE html>
+        <html lang="ta">
+        <head>
+          <meta charset="UTF-8">
+          <title>A4 Auction Notices (${loansList.length}) - ${COMPANY_PRIMARY}</title>
+          <style>
+            @page { size: A4 portrait; margin: 10mm; }
+            * { box-sizing: border-box; }
+            body { margin: 0; padding: 0; font-family: 'Noto Sans Tamil', Arial, sans-serif; color: #1e293b; background: #f1f5f9; }
+            .no-print-bar {
+              position: sticky; top: 0; z-index: 99; background: #1e1b4b; color: #fff;
+              padding: 10px 18px; display: flex; justify-content: space-between; align-items: center;
+            }
+            .print-btn {
+              background: #d4af37; color: #1e1b4b; border: none; padding: 8px 18px;
+              font-weight: 900; border-radius: 8px; cursor: pointer; font-size: 14px;
+            }
+            .a4-notice-page {
+              width: 190mm; min-height: 274mm; margin: 12px auto; background: #fff;
+              border: 2px solid #723a91; padding: 12mm; page-break-after: always;
+              display: flex; flex-direction: column; justify-content: space-between;
+            }
+            .a4-notice-page:last-child { page-break-after: auto; }
+            .brand-banner {
+              background: linear-gradient(135deg, #723a91 0%, #581c87 100%);
+              color: #fff; padding: 12px 14px; border-radius: 8px; text-align: center;
+              border-bottom: 4px solid #d4af37;
+            }
+            .brand-title { font-size: 21px; font-weight: 900; letter-spacing: 0.8px; color: #fde047; }
+            .brand-alias { font-size: 11.5px; font-weight: 700; color: #fff; margin-top: 2px; }
+            .brand-hq { font-size: 10.5px; color: #f3e8ff; margin-top: 3px; }
+            .brand-branch { font-size: 11px; color: #fef08a; margin-top: 2px; }
+            .notice-badge-row {
+              display: flex; justify-content: space-between; font-size: 12px;
+              margin-top: 10px; padding-bottom: 6px; border-bottom: 1px dashed #cbd5e1;
+            }
+            .doc-heading {
+              text-align: center; font-size: 15px; font-weight: 900; color: #991b1b;
+              background: #fef2f2; border: 1.5px solid #fecaca; padding: 7px; margin: 10px 0; border-radius: 6px;
+            }
+            .to-box {
+              border: 1px solid #cbd5e1; background: #f8fafc; padding: 10px 12px; border-radius: 6px; margin-bottom: 10px;
+            }
+            .to-label { font-size: 11px; font-weight: 700; color: #64748b; }
+            .to-name { font-size: 14px; font-weight: 900; color: #0f172a; margin-top: 2px; }
+            .to-addr { font-size: 12px; color: #334155; margin-top: 2px; line-height: 1.45; }
+            .to-mob { font-size: 12px; color: #0f172a; margin-top: 3px; }
+            .salutation { font-size: 12.5px; font-weight: 700; margin: 6px 0 4px; }
+            .body-para { font-size: 12.2px; line-height: 1.65; text-align: justify; margin: 0 0 10px; }
+            .loan-info-table { width: 100%; border-collapse: collapse; font-size: 11.8px; margin-bottom: 12px; }
+            .loan-info-table th, .loan-info-table td { border: 1px solid #94a3b8; padding: 7px 8px; text-align: left; }
+            .loan-info-table th { background: #f3e8ff; color: #4c1d95; font-weight: 800; width: 23%; }
+            .loan-info-table .total-row th, .loan-info-table .total-row td { background: #fffbeb; color: #92400e; font-size: 12.5px; }
+            .auction-highlight-box {
+              border: 2px solid #dc2626; background: #fff1f2; padding: 10px 12px; border-radius: 8px; margin-bottom: 14px;
+            }
+            .ah-title { font-size: 13px; font-weight: 900; color: #b91c1c; margin-bottom: 5px; }
+            .auction-highlight-box p { font-size: 12px; line-height: 1.6; margin: 0 0 8px; text-align: justify; }
+            .ah-grid {
+              display: flex; justify-content: space-between; background: #fff; border: 1px solid #fda4af;
+              padding: 7px 10px; border-radius: 6px; font-size: 12.5px; color: #881337;
+            }
+            .sign-footer { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 14px; padding-top: 10px; border-top: 1px solid #cbd5e1; }
+            .note-left { width: 56%; font-size: 10.5px; color: #475569; line-height: 1.45; }
+            .sign-right { width: 40%; text-align: right; font-size: 12px; }
+            .sign-comp { font-weight: 900; color: #723a91; font-size: 13px; margin-top: 2px; }
+            .sign-alias { font-size: 10.5px; color: #475569; }
+            .sign-line { margin-top: 32px; border-top: 1px solid #334155; display: inline-block; padding-top: 4px; font-weight: 700; font-size: 11px; }
+            @media print {
+              body { background: #fff; }
+              .no-print-bar { display: none !important; }
+              .a4-notice-page { margin: 0; border: 2px solid #723a91; }
+            }
+          </style>
+        </head>
+        <body>
+          <div class="no-print-bar">
+            <div>📄 <b>A4 ஏல நோட்டீஸ் தயார்:</b> மொத்தம் ${loansList.length} கடன் நோட்டீஸ்கள் (1 கடன் = 1 A4 பக்கம்)</div>
+            <button class="print-btn" onclick="window.print()">🖨️ இப்போதே A4 நோட்டீஸ் பிரிண்ட் செய்</button>
+          </div>
+          ${pagesHtml}
+        </body>
+        </html>
+      `);
+      win.document.close();
+    }
+
+    // 🏷️ A4 முகவரி ஸ்டிக்கர் ஷீட் (1 பக்கத்திற்கு 12 லேபிள்கள்: 2 Columns x 6 Rows + Cut Marks)
+    function openA4AddressStickersPrintWindow(loansList) {
+      const perPage = 12; // 2 Columns x 6 Rows
+      const sheetChunks = [];
+      for (let i = 0; i < loansList.length; i += perPage) {
+        sheetChunks.push(loansList.slice(i, i + perPage));
+      }
+
+      const sheetsHtml = sheetChunks.map((chunk) => {
+        const cards = chunk.map(ln => `
+          <div class="sticker-cell">
+            <div class="sticker-top">
+              <span class="st-to-tag">TO (RPAD / POST):</span>
+              <span class="st-loan-tag">Loan: ${escapeHtml(ln.loan_no || "-")}</span>
+            </div>
+            <div class="st-cust-name">திரு / திருமதி. ${escapeHtml(ln.customer_name || "-")}</div>
+            <div class="st-cust-addr">${escapeHtml(ln.customer_address || "-")}</div>
+            <div class="st-cust-mob">📞 <b>${escapeHtml(ln.customer_mobile || "-")}</b> &nbsp;|&nbsp; கிளை: ${escapeHtml(ln.branch_name || "-")}</div>
+            <div class="st-from-bar">
+              <b>From:</b> ${COMPANY_PRIMARY} (${COMPANY_ALIAS}) - ${escapeHtml(ln.branch_name || "Nagercoil")}
+            </div>
+          </div>
+        `).join("");
+
+        return `<div class="a4-sticker-sheet">${cards}</div>`;
+      }).join("");
+
+      const win = window.open("", "_blank", "width=950,height=780");
+      win.document.write(`
+        <!DOCTYPE html>
+        <html lang="ta">
+        <head>
+          <meta charset="UTF-8">
+          <title>A4 Address Sticker Sheet (${loansList.length}) - ${COMPANY_PRIMARY}</title>
+          <style>
+            @page { size: A4 portrait; margin: 6mm; }
+            * { box-sizing: border-box; }
+            body { margin: 0; padding: 0; font-family: 'Noto Sans Tamil', Arial, sans-serif; background: #f1f5f9; color: #0f172a; }
+            .no-print-bar {
+              position: sticky; top: 0; z-index: 99; background: #78350f; color: #fff;
+              padding: 10px 18px; display: flex; justify-content: space-between; align-items: center;
+            }
+            .print-btn {
+              background: #fde047; color: #451a03; border: none; padding: 8px 18px;
+              font-weight: 900; border-radius: 8px; cursor: pointer; font-size: 14px;
+            }
+            .a4-sticker-sheet {
+              width: 198mm; height: 284mm; margin: 10px auto; background: #fff;
+              display: grid; grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(6, 1fr);
+              gap: 2mm; padding: 2mm; page-break-after: always;
+            }
+            .a4-sticker-sheet:last-child { page-break-after: auto; }
+            .sticker-cell {
+              border: 1.5px dashed #64748b; border-radius: 6px; padding: 7px 10px;
+              display: flex; flex-direction: column; justify-content: space-between;
+              background: #fff; overflow: hidden;
+            }
+            .sticker-top {
+              display: flex; justify-content: space-between; align-items: center;
+              border-bottom: 1px solid #e2e8f0; padding-bottom: 3px;
+            }
+            .st-to-tag { font-size: 9.5px; font-weight: 800; color: #64748b; }
+            .st-loan-tag {
+              font-size: 10.5px; font-weight: 900; color: #723a91;
+              background: #f3e8ff; border: 1px solid #d8b4fe; padding: 1px 6px; border-radius: 4px;
+            }
+            .st-cust-name { font-size: 12.5px; font-weight: 900; color: #0f172a; margin-top: 2px; }
+            .st-cust-addr {
+              font-size: 10.8px; color: #1e293b; line-height: 1.35;
+              display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+            }
+            .st-cust-mob { font-size: 10.5px; color: #0f172a; }
+            .st-from-bar {
+              font-size: 8.8px; color: #475569; background: #f8fafc;
+              border-top: 1px solid #e2e8f0; padding-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+            }
+            @media print {
+              body { background: #fff; }
+              .no-print-bar { display: none !important; }
+              .a4-sticker-sheet { margin: 0; }
+            }
+          </style>
+        </head>
+        <body>
+          <div class="no-print-bar">
+            <div>🏷️ <b>A4 ஸ்டிக்கர் ஷீட் தயார்:</b> மொத்தம் ${loansList.length} முகவரிகள் (${sheetChunks.length} A4 ஷீட்கள் - பக்கத்திற்கு 12 ஸ்டிக்கர்கள்)</div>
+            <button class="print-btn" onclick="window.print()">🖨️ A4 ஸ்டிக்கர் ஷீட் பிரிண்ட் செய்</button>
+          </div>
+          ${sheetsHtml}
+        </body>
+        </html>
+      `);
+      win.document.close();
+    }
+
+    setTimeout(injectBulkAuctionToolbar, 900);
+  })();
+</script>
 </body>
 </html>

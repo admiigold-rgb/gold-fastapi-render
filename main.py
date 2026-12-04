@@ -8801,20 +8801,20 @@ def rms_bulk_set_scheduled_auction_date(data: dict):
     try:
         loan_ids = [int(x) for x in (data.get("loan_ids") or []) if str(x).strip().isdigit()]
         auct_dt_raw = str(data.get("scheduled_auction_date") or "").strip()[:10]
+        auct_venue = str(data.get("auction_venue") or "தலைமையகம் / கிளை அலுவலகம்").strip()
+        mark_notice = bool(data.get("record_notice_history", True))
+
         if not loan_ids or not auct_dt_raw:
             raise HTTPException(status_code=400, detail="கடன்கள் மற்றும் ஏலத் தேதியை உள்ளிடவும்.")
 
         today_str = datetime.now(IST).strftime("%Y-%m-%d")
         now_iso = datetime.now(IST).isoformat()
-        new_stage = "AUCTION" if auct_dt_raw <= today_str else "READY_FOR_AUCTION"
 
-        # 1. ஏற்கனவே உள்ள control rows-ஐ ஒரே அழைப்பில் எடுத்துக் கொள்ளல்
         existing_ctrls = _run_with_errno11_retry(
-            lambda: supabase.table("mg_rms_loan_controls").select("id, loan_id").in_("loan_id", loan_ids).execute().data or []
+            lambda: supabase.table("mg_rms_loan_controls").select("id, loan_id, notice_history_json").in_("loan_id", loan_ids).execute().data or []
         )
-        ctrl_by_loan = {int(c["loan_id"]): c["id"] for c in existing_ctrls if c.get("loan_id") is not None}
+        ctrl_by_loan = {int(c["loan_id"]): c for c in existing_ctrls if c.get("loan_id") is not None}
 
-        # 2. இல்லாத கடன்களுக்கு மட்டும் loan விவரம் எடுத்து insert செய்தல்
         missing_ids = [lid for lid in loan_ids if lid not in ctrl_by_loan]
         if missing_ids:
             ln_rows = _run_with_errno11_retry(
@@ -8830,29 +8830,49 @@ def rms_bulk_set_scheduled_auction_date(data: dict):
                     }).execute()
                 )
                 if ins.data:
-                    ctrl_by_loan[lid_val] = ins.data[0]["id"]
+                    ctrl_by_loan[lid_val] = ins.data[0]
 
-        # 3. சிறிய இடைவெளியுடன் (80ms) பாதுகாப்பாக அப்டேட் செய்தல்
         updated_count = 0
         for lid in loan_ids:
-            cid = ctrl_by_loan.get(lid)
-            if not cid:
+            c_obj = ctrl_by_loan.get(lid)
+            if not c_obj:
                 continue
+            cid = c_obj["id"]
+            hist = c_obj.get("notice_history_json") or []
+            if isinstance(hist, str):
+                try:
+                    hist = json.loads(hist)
+                except Exception:
+                    hist = []
+            if not isinstance(hist, list):
+                hist = []
+
+            if mark_notice:
+                hist.append({
+                    "stage": "AUCTION",
+                    "sent_date": today_str,
+                    "rpad_no": "",
+                    "delivery_status": "PRINTED",
+                    "notes": f"Bulk Auction Notice Printed | ஏலத் தேதி: {auct_dt_raw} ({auct_venue})"
+                })
+
             _run_with_errno11_retry(
-                lambda cid=cid: supabase.table("mg_rms_loan_controls").update({
+                lambda cid=cid, hist=hist: supabase.table("mg_rms_loan_controls").update({
                     "scheduled_auction_date": auct_dt_raw,
-                    "current_stage": new_stage,
+                    "current_stage": "AUCTION",
+                    "final_notice_sent_date": today_str,
+                    "notice_history_json": hist,
                     "updated_at": now_iso
                 }).eq("id", cid).execute()
             )
             updated_count += 1
-            time.sleep(0.06)
+            time.sleep(0.05)
 
         return {
             "status": "success",
-            "message": f"🔥 {updated_count} நகைக்கடன்களுக்கும் ஏலத் தேதி ({auct_dt_raw}) பதியப்பட்டு '{new_stage}' நிலைக்கு மாற்றப்பட்டது!",
+            "message": f"🔥 {updated_count} நகைக்கடன்களுக்கும் ஏலத் தேதி ({auct_dt_raw}) பதியப்பட்டு 'AUCTION' நிலைக்கு மாற்றப்பட்டது!",
             "updated_count": updated_count,
-            "stage": new_stage
+            "stage": "AUCTION"
         }
     except HTTPException:
         raise

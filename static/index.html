@@ -22409,5 +22409,158 @@
     }, 700);
   })();
 </script>
+  <!-- ⚡ HQ 15-QUEUE LIVE MONITOR & INSTANT AUTO-REFRESH (NO LOGOUT NEEDED) -->
+<script>
+  (function initHq15LiveMonitor() {
+    if (window._hq15LiveMonitorReady) return;
+    window._hq15LiveMonitorReady = true;
+
+    const nativeFetch = window.fetch.bind(window);
+
+    // 1. Browser பழைய தரவை Cache செய்யாமல் எப்போதும் புதிய தரவை எடுத்தல்
+    window.fetch = async function(resource, config = {}) {
+      let urlStr = typeof resource === "string" ? resource : (resource?.url || "");
+      const method = String(config?.method || "GET").toUpperCase();
+      if (urlStr.includes("/api/") && method === "GET") {
+        const sep = urlStr.includes("?") ? "&" : "?";
+        const freshUrl = `${urlStr}${sep}_nc=${Date.now()}`;
+        config = {
+          ...config,
+          cache: "no-store",
+          headers: { ...(config.headers || {}), "Cache-Control": "no-cache", "Pragma": "no-cache" }
+        };
+        if (typeof resource === "string") resource = freshUrl;
+      }
+      return nativeFetch(resource, config);
+    };
+
+    function getLoggedUser() {
+      try {
+        return window.currentUser || JSON.parse(localStorage.getItem("gold_app_user") || "{}");
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function isHqApprover() {
+      const u = getLoggedUser();
+      if (!u || !u.id) return false;
+      const r = String(u.role_key || u.role || "").toUpperCase();
+      const p = u.permissions || u;
+      return (
+        ["HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO", "AUDITOR"].includes(r) ||
+        p.can_approve_loan_deviation || p.can_approve_rebate ||
+        p.can_approve_otp_exempt || p.can_approve_packet_otp_exempt ||
+        p.can_approve_kyc || p.can_approve_updates ||
+        p.can_approve_expenses || p.can_manage_treasury ||
+        p.can_manage_gp_stock || p.can_approve_gss_benefit ||
+        p.can_approve_si || p.can_rms_admin
+      );
+    }
+
+    function playNotificationBeep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        gain.gain.setValueAtTime(0.08, ctx.currentTime);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.18);
+      } catch (e) {}
+    }
+
+    function createFloatingHqWidget() {
+      if (!isHqApprover() || document.getElementById("hqLive15Box")) return;
+
+      const box = document.createElement("div");
+      box.id = "hqLive15Box";
+      box.style.cssText = "position:fixed;bottom:14px;right:14px;z-index:9999;max-width:360px;font-family:sans-serif;";
+      box.innerHTML = `
+        <div id="hqLive15Drawer" style="display:none;background:#fff;border:2px solid #723a91;border-radius:14px;padding:12px;margin-bottom:8px;box-shadow:0 10px 28px rgba(0,0,0,0.25);font-size:12px;">
+          <div style="font-weight:900;color:#4c1d95;border-bottom:1px solid #e9d5ff;padding-bottom:6px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
+            <span>📋 நிலுவையில் உள்ள 15 வகை HQ ஒப்புதல்கள்</span>
+            <button type="button" onclick="document.getElementById('hqLive15Drawer').style.display='none'" style="border:none;background:none;font-weight:900;cursor:pointer;font-size:14px;">✖</button>
+          </div>
+          <div id="hqLive15Rows" style="max-height:260px;overflow-y:auto;line-height:1.7;color:#1e293b;"></div>
+        </div>
+        <div style="background:linear-gradient(135deg,#723a91,#4c1d95);color:#fff;padding:8px 14px;border-radius:999px;border:2px solid #d4af37;box-shadow:0 4px 16px rgba(0,0,0,0.3);display:flex;align-items:center;gap:10px;font-size:12px;font-weight:800;">
+          <span style="width:9px;height:9px;border-radius:50%;background:#34d399;display:inline-block;"></span>
+          <span id="hqLive15CountText" onclick="const d=document.getElementById('hqLive15Drawer');d.style.display=d.style.display==='none'?'block':'none';" style="cursor:pointer;">
+            🔔 HQ ஒப்புதல்கள்: இணைக்கப்படுகிறது...
+          </span>
+          <button type="button" onclick="window.refreshAllHqScreensNow()" style="background:#d4af37;color:#1e1b4b;border:none;padding:3px 10px;border-radius:999px;font-weight:900;font-size:11px;cursor:pointer;">
+            ⚡ புதுப்பி
+          </button>
+        </div>
+      `;
+      document.body.appendChild(box);
+    }
+
+    // Logout செய்யாமலேயே திரையில் உள்ள அனைத்து ஒப்புதல் பட்டியல்களையும் உடனே புதுப்பித்தல்
+    window.refreshAllHqScreensNow = function() {
+      Object.keys(window).forEach(fnName => {
+        if (
+          typeof window[fnName] === "function" &&
+          /^(load|fetch|refresh|get).*(Approval|Pending|Kyc|Deviation|Rebate|Otp|Expense|Treasury|Stock|Benefit|Si|Rd|Gss|Rms|Queue)/i.test(fnName)
+        ) {
+          try { window[fnName](); } catch (e) {}
+        }
+      });
+
+      document.querySelectorAll("button").forEach(btn => {
+        const t = (btn.innerText || "").trim();
+        if (btn.offsetParent !== null && (t.includes("புதுப்பி") || t.includes("Refresh"))) {
+          try { btn.click(); } catch (e) {}
+        }
+      });
+    };
+
+    let lastTotal = null;
+
+    async function checkHq15Queues() {
+      if (!isHqApprover() || document.hidden) return;
+      createFloatingHqWidget();
+
+      try {
+        const res = await nativeFetch(`/api/hq/live-pending-pulse?_nc=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const total = Number(data.total_pending || 0);
+        const active = data.active_queues || {};
+
+        const countEl = document.getElementById("hqLive15CountText");
+        if (countEl) {
+          countEl.innerText = `🔔 நிலுவை ஒப்புதல்கள்: ${total} (${data.server_time || ""})`;
+        }
+
+        const rowsEl = document.getElementById("hqLive15Rows");
+        if (rowsEl) {
+          const keys = Object.keys(active);
+          rowsEl.innerHTML = keys.length
+            ? keys.map(k => `<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px dashed #e2e8f0;"><span>${k}</span><b style="color:#b91c1c;background:#fef2f2;padding:0 7px;border-radius:6px;">${active[k]}</b></div>`).join("")
+            : `<div style="color:#059669;font-weight:700;padding:6px 0;">✅ இப்போது நிலுவை வேண்டுகோள்கள் எதுவும் இல்லை</div>`;
+        }
+
+        if (lastTotal !== null && total > lastTotal) {
+          playNotificationBeep();
+          const drawer = document.getElementById("hqLive15Drawer");
+          if (drawer) drawer.style.display = "block";
+          window.refreshAllHqScreensNow();
+        }
+        lastTotal = total;
+      } catch (e) {}
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) checkHq15Queues();
+    });
+    setInterval(checkHq15Queues, 8000);
+    setTimeout(checkHq15Queues, 1500);
+  })();
+</script>
 </body>
 </html>

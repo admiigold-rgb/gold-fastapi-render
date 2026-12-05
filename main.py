@@ -4,7 +4,7 @@ import random
 import requests
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List, Dict, Any
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -19,6 +19,15 @@ app = FastAPI(
     title="Muthusise Gold Loan Management - Enterprise Core",
     version="6.6.0"
 )
+
+@app.middleware("http")
+async def disable_api_cache_middleware(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
 
 app.add_middleware(
     CORSMiddleware,
@@ -803,7 +812,8 @@ def staff_unified_login(data: dict):
                 "can_rms_auction_mark": True if is_admin_role else bool(user.get("can_rms_auction_mark", False)),
                 "can_rms_release_request": True if is_admin_role else bool(user.get("can_rms_release_request", False)),
                 "can_rms_release_approve": True if is_admin_role else bool(user.get("can_rms_release_approve", False)),
-                "can_rms_print_notice": True if is_admin_role else bool(user.get("can_rms_print_notice", False))
+                "can_rms_print_notice": True if is_admin_role else bool(user.get("can_rms_print_notice", False)),
+                "can_rms_bulk_auction": True if is_admin_role else bool(user.get("can_rms_bulk_auction", False)),
             }
         }
         return {"status": "success", "message": "உள்நுழைவு முடிந்தது!", "user": user_profile}
@@ -8814,6 +8824,7 @@ def rms_bulk_set_scheduled_auction_date(data: dict):
                 role_up = str(st_user.get("role_key") or "").upper()
                 has_perm = (
                     bool(st_user.get("can_rms_bulk_auction"))
+                    or bool(st_user.get("can_rms_admin"))
                     or role_up in ("HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO")
                 )
                 if not has_perm:
@@ -8930,4 +8941,51 @@ def toggle_rms_bulk_auction_permission(target_staff_id: int, data: dict):
     return {
         "status": "success",
         "message": "✅ மொத்த ஏல நடவடிக்கை & A4 பிரிண்ட் அனுமதி வழங்கப்பட்டது!" if allowed else "🚫 மொத்த ஏல நடவடிக்கை அனுமதி நீக்கப்பட்டது!"
+    }
+
+# ==============================================================================
+# ⚡ 15 HEADQUARTERS APPROVAL QUEUES - INSTANT REALTIME PULSE API
+# ==============================================================================
+@app.get("/api/hq/live-pending-pulse")
+def get_hq_live_pending_pulse():
+    """15 வகை HQ ஒப்புதல் வேண்டுகோள்களையும் ஒரே நொடியில் சரிபார்க்கும் API"""
+    def _count_rows(tbl: str, filters: dict):
+        try:
+            q = supabase.table(tbl).select("id", count="exact")
+            for col, val in filters.items():
+                if isinstance(val, list):
+                    q = q.in_(col, val)
+                else:
+                    q = q.eq(col, val)
+            res = q.limit(1).execute()
+            return int(res.count or len(res.data or []))
+        except Exception:
+            return 0
+
+    queues = {
+        "1. கூடுதல் கடன் தொகை (LTV Deviation)": _count_rows("mg_loan_deviation_approvals", {"status": "PENDING"}),
+        "2. வட்டி தள்ளுபடி (Interest Rebate)": _count_rows("mg_rebate_approvals", {"status": "PENDING"}),
+        "3. அவசர OTP விலக்கு (Counter OTP)": _count_rows("mg_customer_visits", {"otp_exemption_status": "REQUESTED"}),
+        "4. பாக்கெட் OTP விலக்கு (Packet Handover)": _count_rows("mg_gold_packets", {"handover_otp_exempt_status": "REQUESTED"}),
+        "5. வங்கி மூலம் பணம் அளிப்பு (Bank Payout)": _count_rows("mg_bank_transfers", {"direction": "PAYOUT", "status": "PENDING"}),
+        "6. வாடிக்கையாளர் வங்கி வரவு (Bank Receipt)": _count_rows("mg_bank_transfers", {"direction": "RECEIPT", "status": "PENDING"}),
+        "7. கிளை கவுண்டர் வருகை (Counter Visits)": _count_rows("mg_customer_visits", {"status": "PENDING_HQ"}),
+        "8. புதிய வாடிக்கையாளர் KYC": _count_rows("mg_customers", {"kyc_status": "PENDING"}),
+        "9. சுயவிவர மாற்றம் (Profile Update)": _count_rows("mg_customer_update_requests", {"status": "PENDING"}),
+        "10. தினசரி செலவுகள் (Expenses Hub)": _count_rows("mg_branch_expenses", {"status": "PENDING"}),
+        "11. உள்-பணப் பரிமாற்றம் (Treasury Hub)": _count_rows("mg_treasury_transfers", {"status": "PENDING"}),
+        "12. HQ நகை இருப்பு & ஒதுக்கீடு (GP Stock)": _count_rows("mg_gold_purchase_items", {"stock_status": "SENT_TO_HQ"}),
+        "13. GSS மெச்சியுரிட்டி பெனிபிட்": _count_rows("mg_customer_savings_accounts", {"benefit_approval_status": "PENDING"}),
+        "14. RD மெச்சியுரிட்டி பெனிபிட்": _count_rows("mg_rd_accounts", {"benefit_approval_status": "PENDING"}),
+        "15. SI முதிர்வு / ப்ரீ-குளோஸ்": _count_rows("mg_si_accounts", {"approval_status": "PENDING"}),
+    }
+
+    active_queues = {k: v for k, v in queues.items() if v > 0}
+    total_pending = sum(queues.values())
+
+    return {
+        "status": "success",
+        "server_time": datetime.now(IST).strftime("%I:%M:%S %p"),
+        "total_pending": total_pending,
+        "active_queues": active_queues
     }

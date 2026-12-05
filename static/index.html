@@ -21796,16 +21796,32 @@
     setTimeout(injectAdminDeviceManagerBox, 700);
   })();
 </script>
-<!-- 🔥 BULK AUCTION UPDATE + A4 AUCTION NOTICE + A4 ADDRESS STICKER SHEET (UNIVERSAL DOM DETECTOR) -->
+<!-- 🔥 PERMISSION-CONTROLLED BULK AUCTION UPDATE + A4 NOTICE & STICKER SUITE (mg_staff_users) -->
 <script>
-  (function initUniversalBulkAuctionSuite() {
-    if (window._universalBulkAuctionReady) return;
-    window._universalBulkAuctionReady = true;
+  (function initPermissionControlledBulkAuctionSuiteV2() {
+    if (window._permControlledBulkAuctionV2Ready) return;
+    window._permControlledBulkAuctionV2Ready = true;
 
     const COMPANY_PRIMARY = "INDIAN GOLD FINANCE";
     const COMPANY_ALIAS = "Muthusise Gold Product Private Limited";
     const COMPANY_CIN = "CIN: U47912TN2024PTC171143";
     const HQ_ADDRESS = "435, 2nd Floor, KP Road, Chettikulam Junction, Nagercoil, Kanyakumari Dist, Tamil Nadu - 629001";
+
+    function getLoggedInStaff() {
+      try {
+        return window.currentUser || JSON.parse(localStorage.getItem("gold_app_user") || "{}");
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function hasBulkAuctionAccess() {
+      const u = getLoggedInStaff();
+      if (!u || !u.id) return false;
+      const role = String(u.role_key || u.role || "").toUpperCase();
+      if (["HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO"].includes(role)) return true;
+      return u.can_rms_bulk_auction === true || String(u.can_rms_bulk_auction).toLowerCase() === "true";
+    }
 
     function formatDisplayDate(isoStr) {
       if (!isoStr) return "-";
@@ -21821,7 +21837,6 @@
         .replace(/"/g, "&quot;");
     }
 
-    // திரைக்காட்சியில் உள்ள 'கடன் எண் & கிளை' அட்டவணையைத் துல்லியமாகக் கண்டறிதல்
     function findRmsLoansTable() {
       const tables = Array.from(document.querySelectorAll("table"));
       return tables.find(t => {
@@ -21831,9 +21846,14 @@
     }
 
     function injectBulkAuctionToolbar() {
+      const existingBar = document.getElementById("bulkAuctionNoticeMasterBar");
+      if (!hasBulkAuctionAccess()) {
+        if (existingBar) existingBar.remove();
+        return;
+      }
+
       const tbl = findRmsLoansTable();
-      if (!tbl) return;
-      if (document.getElementById("bulkAuctionNoticeMasterBar")) return;
+      if (!tbl || existingBar) return;
 
       const anchor = tbl.closest("div.overflow-x-auto") || tbl.parentElement;
       if (!anchor) return;
@@ -21844,7 +21864,7 @@
       bar.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
-            <span class="px-2.5 py-1 rounded-lg text-xs font-black text-white" style="background:#723a91;">🔥 மொத்த ஏல நடவடிக்கை & A4 பிரிண்ட்</span>
+            <span class="px-2.5 py-1 rounded-lg text-xs font-black text-white" style="background:#723a91;">🔥 மொத்த ஏல நடவடிக்கை & A4 பிரிண்ட் (Authorized Access)</span>
             <span id="bulkAuctionSelectedBadge" class="text-xs font-extrabold text-purple-900 bg-white px-2.5 py-1 rounded-lg border border-purple-200">தேர்வு செய்த கடன்கள்: 0</span>
           </div>
           <div class="flex flex-wrap items-center gap-2 text-xs">
@@ -21883,6 +21903,93 @@
       }
       updateSelectedCountBadge();
     }
+
+    function injectAdminBulkAuctionPermBox() {
+      const adminTab = document.getElementById("adminPanelTab");
+      if (!adminTab || document.getElementById("adminRmsBulkAuctionPermBox")) return;
+
+      const box = document.createElement("div");
+      box.id = "adminRmsBulkAuctionPermBox";
+      box.className = "bg-white p-5 rounded-2xl shadow-sm border-2 border-purple-300 space-y-3 mt-4";
+      box.innerHTML = `
+        <div class="flex flex-wrap justify-between items-center gap-2 border-b border-purple-100 pb-2">
+          <div>
+            <h3 class="text-sm font-extrabold text-purple-900">🔥 RMS மொத்த ஏல நடவடிக்கை & A4 பிரிண்ட் பயனர் அனுமதி (Bulk Auction Access Control)</h3>
+            <p class="text-[11px] text-slate-600">இங்கே அனுமதி வழங்கப்பட்ட பயனர்கள் மற்றும் HQ Admin-க்கு மட்டுமே RMS-ல் மொத்த ஏல நடவடிக்கை & A4 நோட்டீஸ்/ஸ்டிக்கர் பிரிண்ட் தெரியும்.</p>
+          </div>
+          <button type="button" onclick="window.loadRmsBulkAuctionPermList()" class="px-3 py-1 bg-purple-100 hover:bg-purple-200 text-purple-900 rounded-xl text-xs font-black cursor-pointer">🔄 புதுப்பி</button>
+        </div>
+        <div class="overflow-x-auto max-h-72 border border-purple-200 rounded-xl">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-purple-50 text-purple-950 border-b border-purple-200 sticky top-0">
+              <tr>
+                <th class="p-2.5 font-bold">பணியாளர் பெயர்</th>
+                <th class="p-2.5 font-bold">பயனர் ID</th>
+                <th class="p-2.5 font-bold">பதவி (Role Key)</th>
+                <th class="p-2.5 font-bold">கிளை</th>
+                <th class="p-2.5 text-center font-bold">RMS Bulk Auction & A4 Print அனுமதி</th>
+              </tr>
+            </thead>
+            <tbody id="adminRmsBulkAuctionPermTbody" class="divide-y divide-purple-100 text-slate-700">
+              <tr><td colspan="5" class="p-4 text-center text-slate-400">ஏற்றப்படுகிறது...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      `;
+      adminTab.prepend(box);
+      window.loadRmsBulkAuctionPermList();
+    }
+
+    const origFetch = window.fetch.bind(window);
+
+    window.loadRmsBulkAuctionPermList = async function() {
+      const tbody = document.getElementById("adminRmsBulkAuctionPermTbody");
+      if (!tbody) return;
+      try {
+        const res = await origFetch("/api/admin/rms-auction-permissions?t=" + Date.now());
+        const out = await res.json();
+        const rows = out.data || [];
+        tbody.innerHTML = rows.map(st => {
+          const roleUp = String(st.role_key || "").toUpperCase();
+          const isHqAdmin = ["HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO"].includes(roleUp);
+          const isAllowed = isHqAdmin || !!st.can_rms_bulk_auction;
+
+          return `
+            <tr>
+              <td class="p-2.5 font-bold text-slate-900">${escapeHtml(st.full_name || "-")}</td>
+              <td class="p-2.5 font-mono text-slate-600">${escapeHtml(st.username || "-")}</td>
+              <td class="p-2.5 font-bold text-purple-900">${escapeHtml(st.role_key || "-")}</td>
+              <td class="p-2.5">${escapeHtml(st.branch_name || "-")}</td>
+              <td class="p-2.5 text-center">
+                ${isHqAdmin
+                  ? `<span class="px-2.5 py-1 bg-purple-100 text-purple-900 rounded-lg font-black text-[11px]">👑 HQ ADMIN (இயல்புநிலை அனுமதி)</span>`
+                  : `<button type="button" onclick="window.toggleStaffRmsBulkAuctionPerm(${st.id}, ${!isAllowed})"
+                      style="background:${isAllowed ? '#059669' : '#e2e8f0'};color:${isAllowed ? '#fff' : '#334155'};"
+                      class="px-3 py-1 rounded-lg font-black text-[11px] cursor-pointer shadow-sm">
+                      ${isAllowed ? '✅ அனுமதி உள்ளது (Click to Revoke)' : '🚫 அனுமதி இல்லை (Click to Allow)'}
+                    </button>`
+                }
+              </td>
+            </tr>
+          `;
+        }).join("");
+      } catch (e) {}
+    };
+
+    window.toggleStaffRmsBulkAuctionPerm = async function(staffId, allowFlag) {
+      try {
+        const res = await origFetch(`/api/admin/rms-auction-permissions/${staffId}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ can_rms_bulk_auction: allowFlag })
+        });
+        const out = await res.json();
+        alert(out.message || "மாற்றப்பட்டது");
+        window.loadRmsBulkAuctionPermList();
+      } catch (e) {
+        alert("❌ பிழை: " + e.message);
+      }
+    };
 
     function getSelectedRmsLoansFromTable() {
       const tbl = findRmsLoansTable();
@@ -21929,6 +22036,7 @@
     });
 
     window.toggleSelectAllVisibleRmsLoans = function(selectAll) {
+      if (!hasBulkAuctionAccess()) return;
       const tbl = findRmsLoansTable();
       const tbody = tbl?.querySelector("tbody");
       if (!tbody) return;
@@ -21938,8 +22046,6 @@
       updateSelectedCountBadge();
     };
 
-    // /api/rms/portfolio பதிலிலிருந்து அனைத்துக் கடன்களின் விவரங்களையும் சேமித்தல்
-    const origFetch = window.fetch;
     window.fetch = async function(resource, config) {
       const resp = await origFetch.apply(this, arguments);
       const urlStr = typeof resource === "string" ? resource : (resource?.url || "");
@@ -21954,10 +22060,10 @@
       return resp;
     };
 
-    // அட்டவணைத் திரையில் தோன்றியவுடன் பட்டையைத் தானாக இணைக்கும் Observer
     const domObs = new MutationObserver(() => {
-      if (!document.getElementById("bulkAuctionNoticeMasterBar") && findRmsLoansTable()) {
-        injectBulkAuctionToolbar();
+      if (findRmsLoansTable()) injectBulkAuctionToolbar();
+      if (document.getElementById("adminPanelTab") && !document.getElementById("adminRmsBulkAuctionPermBox")) {
+        injectAdminBulkAuctionPermBox();
       }
     });
     domObs.observe(document.body, { childList: true, subtree: true });
@@ -21973,11 +22079,16 @@
     }
 
     window.executeBulkAuctionUpdateAndPrint = async function(printMode) {
+      if (!hasBulkAuctionAccess()) {
+        return alert("⛔ உங்களுக்கு மொத்த ஏல நடவடிக்கை & A4 பிரிண்ட் அனுமதி இல்லை!");
+      }
+
       const selectedLoans = getSelectedRmsLoansFromTable();
       if (!selectedLoans.length) {
         return alert("⚠️ முதலில் அட்டவணையில் உள்ள தேர்வுப் பெட்டிகள் (Checkbox) மூலம் நகைக்கடன்களைத் தேர்வு செய்யவும்!");
       }
 
+      const u = getLoggedInStaff();
       const selectedIds = selectedLoans.map(l => Number(l.loan_id));
       const auctDate = (document.getElementById("bulkAuctionDateInput")?.value || "").trim();
       const auctVenue = (document.getElementById("bulkAuctionVenueInput")?.value || "தலைமையகம், நாகர்கோவில் - காலை 11:00 மணி").trim();
@@ -21997,6 +22108,7 @@
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
+              staff_id: u.id,
               loan_ids: selectedIds,
               scheduled_auction_date: auctDate,
               auction_venue: auctVenue,
@@ -22199,7 +22311,7 @@
     }
 
     function renderA4AddressStickersIntoWindow(win, loansList) {
-      const perPage = 12; // 2 Columns x 6 Rows
+      const perPage = 12;
       const sheetChunks = [];
       for (let i = 0; i < loansList.length; i += perPage) {
         sheetChunks.push(loansList.slice(i, i + perPage));
@@ -22291,7 +22403,10 @@
       win.document.close();
     }
 
-    setTimeout(injectBulkAuctionToolbar, 600);
+    setTimeout(() => {
+      injectBulkAuctionToolbar();
+      injectAdminBulkAuctionPermBox();
+    }, 700);
   })();
 </script>
 </body>

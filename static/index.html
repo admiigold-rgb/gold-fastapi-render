@@ -22562,5 +22562,223 @@
     setTimeout(checkHq15Queues, 1500);
   })();
 </script>
+  <!-- 🔐 EXTERNAL STORAGE MANAGEMENT (ESM) DEDICATED MENU & DETACH ENGINE -->
+<script>
+  (function initExternalStorageManagementModule() {
+    if (window._esmModuleReady) return;
+    window._esmModuleReady = true;
+
+    function getStaffUser() {
+      try {
+        return window.currentUser || JSON.parse(localStorage.getItem("gold_app_user") || "{}");
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function hasEsmAccess() {
+      const u = getStaffUser();
+      if (!u || !u.id) return false;
+      const role = String(u.role_key || u.role || "").toUpperCase();
+      const perms = u.permissions || u;
+      return (
+        ["HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO"].includes(role) ||
+        perms.can_access_hq_packets === true ||
+        perms.can_approve_hq_packets === true ||
+        perms.can_manage_users === true
+      );
+    }
+
+    // 1. ஏற்கனவே உள்ள டேப்களில் இருந்து HQ பாக்கெட் & வங்கி லாக்கர் பகுதிகளை அடையாளம் கண்டு ESM-க்குள் மாற்றுதல்
+    const ESM_TARGET_KEYWORDS = [
+      "HQ பாக்கெட் & வங்கி லாக்கர்",
+      "வங்கி லாக்கர் மேலாண்மை",
+      "பாக்கெட் சிறப்பு ஒப்புதல்கள்",
+      "2-வது வங்கி லாக்கர் சரிபார்ப்பு"
+    ];
+
+    function findMatchingEsmSections() {
+      const foundCards = [];
+      const headings = Array.from(document.querySelectorAll("h1, h2, h3, h4, h5, div.font-bold, div.font-extrabold, summary"));
+
+      headings.forEach(h => {
+        const txt = (h.textContent || "").trim();
+        if (!txt || txt.length > 140) return;
+        const matched = ESM_TARGET_KEYWORDS.some(kw => txt.includes(kw));
+        if (!matched) return;
+
+        // அந்தத் தலைப்பு அடங்கிய முழு Card / Section பெட்டியை எடுத்தல்
+        let card = h.closest("div.bg-white, div.rounded-2xl, div.rounded-xl, section, details");
+        if (!card) card = h.parentElement;
+
+        // முழுப் பக்கத்தையும் (Tab container) தவறாகத் தேர்வு செய்வதைத் தவிர்த்தல்
+        if (card && card.id !== "esmWorkspaceContainer" && !card.querySelector("#esmWorkspaceContainer")) {
+          if (!foundCards.includes(card) && !foundCards.some(existing => existing.contains(card))) {
+            foundCards.push(card);
+          }
+        }
+      });
+
+      return foundCards;
+    }
+
+    // 2. மேல் பட்டையில் "External Storage Management - ESM" பொத்தானைச் சேர்த்தல்
+    function injectEsmTopMenuButton() {
+      if (!hasEsmAccess()) return;
+      if (document.getElementById("topMenuBtnESM")) return;
+
+      // மேல் பட்டையில் உள்ள மற்ற மெனு பொத்தான்களைக் கண்டறிதல் (எ.கா: RMS, Admin, HQ Approval)
+      const allBtns = Array.from(document.querySelectorAll("button"));
+      const anchorBtn = allBtns.find(b => {
+        const t = (b.innerText || "").trim();
+        return b.offsetParent !== null && (t.includes("RMS") || t.includes("HQ") || t.includes("Admin"));
+      });
+
+      if (!anchorBtn || !anchorBtn.parentElement) return;
+
+      const esmBtn = document.createElement("button");
+      esmBtn.type = "button";
+      esmBtn.id = "topMenuBtnESM";
+      esmBtn.className = anchorBtn.className;
+      esmBtn.style.cssText = "background:linear-gradient(135deg,#723a91,#4c1d95);color:#fde047;border:1.5px solid #d4af37;font-weight:900;cursor:pointer;";
+      esmBtn.innerHTML = "🔐 External Storage Management - ESM";
+      esmBtn.onclick = function() {
+        window.openExternalStorageManagementTab();
+      };
+
+      anchorBtn.parentElement.appendChild(esmBtn);
+    }
+
+    // 3. ESM பிரத்யேகத் திரையை உருவாக்குதல் மற்றும் பழைய இடங்களிலிருந்து விடுவித்தல்
+    function ensureEsmWorkspaceAndMigrate() {
+      if (!hasEsmAccess()) return;
+
+      const cardsToMove = findMatchingEsmSections();
+      if (!cardsToMove.length) return;
+
+      let esmContainer = document.getElementById("esmWorkspaceContainer");
+      if (!esmContainer) {
+        const firstCard = cardsToMove[0];
+        const mainParent = firstCard.closest("main") || firstCard.parentElement?.parentElement || document.body;
+
+        esmContainer = document.createElement("div");
+        esmContainer.id = "esmWorkspaceContainer";
+        esmContainer.style.display = "none";
+        esmContainer.className = "max-w-7xl mx-auto px-3 sm:px-6 py-4 space-y-4";
+        esmContainer.innerHTML = `
+          <div class="p-4 rounded-2xl shadow-md border-2 flex flex-wrap items-center justify-between gap-3" style="background:linear-gradient(135deg,#723a91 0%,#4c1d95 100%);border-color:#d4af37;color:#fff;">
+            <div>
+              <div class="text-base sm:text-lg font-black tracking-wide" style="color:#fde047;">
+                🔐 External Storage Management - ESM
+              </div>
+              <div class="text-xs text-purple-100 mt-0.5">
+                HQ பாக்கெட் & வங்கி லாக்கர் மேலாண்மை (Vault Access) • பாக்கெட் சிறப்பு ஒப்புதல்கள் • 2-வது வங்கி லாக்கர் சரிபார்ப்பு
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="window.filterEsmSubSection('ALL')" class="px-3 py-1.5 rounded-xl text-xs font-black bg-white text-purple-950 shadow cursor-pointer">
+                📦 அனைத்தும் (All ESM)
+              </button>
+              <button type="button" onclick="window.filterEsmSubSection('VAULT')" class="px-3 py-1.5 rounded-xl text-xs font-black bg-purple-900/70 hover:bg-purple-800 text-amber-200 border border-amber-400/50 cursor-pointer">
+                🏦 HQ பாக்கெட் & வங்கி லாக்கர் (Vault Access)
+              </button>
+              <button type="button" onclick="window.filterEsmSubSection('APPROVAL')" class="px-3 py-1.5 rounded-xl text-xs font-black bg-purple-900/70 hover:bg-purple-800 text-amber-200 border border-amber-400/50 cursor-pointer">
+                ✅ சிறப்பு ஒப்புதல்கள் & 2-வது சரிபார்ப்பு
+              </button>
+            </div>
+          </div>
+          <div id="esmCardsHost" class="space-y-4"></div>
+        `;
+        mainParent.appendChild(esmContainer);
+      }
+
+      const host = document.getElementById("esmCardsHost");
+      if (!host) return;
+
+      // ஏற்கனவே உள்ள பழைய இடங்களிலிருந்து இந்தப் பகுதிகளை முழுமையாக விடுவித்து ESM-க்குள் நகர்த்துதல்
+      cardsToMove.forEach(card => {
+        if (card.parentElement !== host) {
+          const headingTxt = (card.innerText || "").slice(0, 220);
+          if (headingTxt.includes("சிறப்பு ஒப்புதல்கள்") || headingTxt.includes("2-வது வங்கி லாக்கர்")) {
+            card.setAttribute("data-esm-group", "APPROVAL");
+          } else {
+            card.setAttribute("data-esm-group", "VAULT");
+          }
+          host.appendChild(card);
+        }
+      });
+    }
+
+    // 4. ESM உள்-பிரிவு வடிகட்டி
+    window.filterEsmSubSection = function(group) {
+      const host = document.getElementById("esmCardsHost");
+      if (!host) return;
+      Array.from(host.children).forEach(el => {
+        if (group === "ALL") {
+          el.style.display = "";
+        } else {
+          el.style.display = (el.getAttribute("data-esm-group") === group) ? "" : "none";
+        }
+      });
+    };
+
+    // 5. மேல் பட்டையில் ESM அழுத்தும்போது மற்ற டேப்களை மறைத்து ESM-ஐ மட்டும் திறத்தல்
+    window.openExternalStorageManagementTab = function() {
+      ensureEsmWorkspaceAndMigrate();
+      const esmContainer = document.getElementById("esmWorkspaceContainer");
+      if (!esmContainer) {
+        return alert("⚠️ இந்தப் பயனருக்கு External Storage Management (ESM) அணுகல் இல்லை.");
+      }
+
+      // மற்ற டேப் கண்டெய்னர்களை மறைத்தல்
+      const parent = esmContainer.parentElement;
+      if (parent) {
+        Array.from(parent.children).forEach(child => {
+          if (child.id === "esmWorkspaceContainer") return;
+          // மேல் மெனு பட்டையைத் தவிர மற்ற உள்ளடக்கப் பகுதிகளை மறைத்தல்
+          if (!child.querySelector("#topMenuBtnESM") && child.tagName !== "HEADER" && child.tagName !== "NAV") {
+            child.style.display = "none";
+          }
+        });
+      }
+
+      esmContainer.style.display = "block";
+      window.filterEsmSubSection("ALL");
+
+      // HQ பாக்கெட் தரவுகளை உடனே புதுப்பித்தல்
+      if (typeof window.loadHqPackets === "function") {
+        try { window.loadHqPackets(); } catch (e) {}
+      }
+      if (typeof window.loadPendingApprovals === "function") {
+        try { window.loadPendingApprovals(); } catch (e) {}
+      }
+    };
+
+    // 6. மேல் பட்டையில் உள்ள மற்ற மெனு பொத்தான்களை அழுத்தினால் ESM திரையை மூடி இயல்பாக மாறுதல்
+    document.addEventListener("click", function(e) {
+      const btn = e.target.closest("button");
+      if (!btn || btn.id === "topMenuBtnESM") return;
+      const esmContainer = document.getElementById("esmWorkspaceContainer");
+      if (!esmContainer || esmContainer.style.display === "none") return;
+
+      // மேல் மெனு பட்டையில் உள்ள வேறு பொத்தான் அழுத்தப்பட்டால் ESM-ஐ மறைத்தல்
+      const topBar = document.getElementById("topMenuBtnESM")?.parentElement;
+      if (topBar && topBar.contains(btn)) {
+        esmContainer.style.display = "none";
+      }
+    }, true);
+
+    const obs = new MutationObserver(() => {
+      injectEsmTopMenuButton();
+      ensureEsmWorkspaceAndMigrate();
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+
+    setTimeout(() => {
+      injectEsmTopMenuButton();
+      ensureEsmWorkspaceAndMigrate();
+    }, 600);
+  })();
+</script>
 </body>
 </html>

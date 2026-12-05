@@ -21620,11 +21620,13 @@
     };
   })();
 </script>
-<!-- 🔒 DEVICE LOCK & ADMIN APPROVED SYSTEMS MANAGER (FETCH + XHR HOOK) -->
+<!-- 🔒 DEVICE LOCK & ADMIN APPROVED SYSTEMS MANAGER (V3 - INSTANT APPROVE) -->
 <script>
-  (function initDeviceSecurityLockV2() {
-    if (window._deviceSecurityLockV2Ready) return;
-    window._deviceSecurityLockV2Ready = true;
+  (function initDeviceSecurityLockV3() {
+    if (window._deviceSecurityLockV3Ready) return;
+    window._deviceSecurityLockV3Ready = true;
+
+    const baseFetch = window.fetch.bind(window);
 
     function getOrCreateBrowserDeviceToken() {
       let token = localStorage.getItem('muthusise_trusted_device_id');
@@ -21653,17 +21655,14 @@
       return bodyStr;
     }
 
-    // 1. Fetch Hook
-    const nativeFetch = window.fetch.bind(window);
     window.fetch = async function(resource, config = {}) {
       const urlStr = typeof resource === 'string' ? resource : (resource?.url || '');
       if (urlStr.includes('/api/auth/staff-login') && config && config.body) {
         config = { ...config, body: attachDevicePayload(config.body) };
       }
-      return nativeFetch(resource, config);
+      return baseFetch(resource, config);
     };
 
-    // 2. XMLHttpRequest Hook (ஒருவேளை login XHR வழியாக நடந்தாலும் Device ID சேரும்)
     const origXhrOpen = XMLHttpRequest.prototype.open;
     const origXhrSend = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.open = function(method, url) {
@@ -21677,7 +21676,6 @@
       return origXhrSend.call(this, body);
     };
 
-    // 3. Admin பகுதியில் "அங்கீகரிக்கப்பட்ட கணினிகள் (Approved Systems)" பெட்டியை உருவாக்குதல்
     function injectAdminDeviceManagerBox() {
       const adminTab = document.getElementById('adminPanelTab');
       if (!adminTab || document.getElementById('adminApprovedDevicesSection')) return;
@@ -21689,9 +21687,9 @@
         <div class="flex flex-wrap justify-between items-center gap-2 border-b border-rose-100 pb-2">
           <div>
             <h3 class="text-sm font-extrabold text-brand-violet">💻 அங்கீகரிக்கப்பட்ட கணினிகள் கட்டுப்பாடு (Authorized Systems / Device Lock)</h3>
-            <p class="text-[11px] text-slate-600">இங்கே <b>APPROVED</b> நிலையில் உள்ள கம்ப்யூட்டர்களில் மட்டுமே கிளைப் பணியாளர்கள் உள்நுழைய முடியும் (Current PC ID: <span class="font-mono font-bold text-purple-900">${myDeviceToken.slice(0, 18)}...</span>)</p>
+            <p class="text-[11px] text-slate-600">இங்கே <b>APPROVED</b> நிலையில் உள்ள கம்ப்யூட்டர்களில் மட்டுமே கிளைப் பணியாளர்கள் உள்நுழைய முடியும்</p>
           </div>
-          <button type="button" onclick="window.loadAdminDevicesList()" class="px-3 py-1 bg-rose-100 hover:bg-rose-200 text-rose-900 rounded-xl text-xs font-black cursor-pointer">🔄 புதுப்பி</button>
+          <button type="button" onclick="window.loadAdminDevicesList()" class="px-3 py-1 bg-rose-100 hover:bg-rose-200 text-rose-900 rounded-xl text-xs font-black cursor-pointer">🔄 Refresh</button>
         </div>
         <div class="overflow-x-auto border border-rose-200 rounded-xl">
           <table class="w-full text-xs text-left">
@@ -21719,9 +21717,10 @@
       const tbody = document.getElementById('adminDevicesTbody');
       if (!tbody) return;
       try {
-        const res = await nativeFetch('/api/admin/devices?t=' + Date.now());
+        const res = await baseFetch('/api/admin/devices?t=' + Date.now());
         const out = await res.json();
         const rows = out.data || [];
+        window._adminDeviceRows = rows;
         if (!rows.length) {
           tbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-slate-400 font-bold">இன்னும் எந்தக் கணினியும் பதிவு செய்யப்படவில்லை</td></tr>`;
           return;
@@ -21735,42 +21734,57 @@
               : `<span class="px-2 py-0.5 bg-rose-100 text-rose-900 rounded font-black text-[10px]">🚫 BLOCKED</span>`);
 
           return `
-            <tr>
-              <td class="p-2.5 font-bold text-slate-900">${d.device_label || '-'}</td>
+            <tr data-dev-row-id="${d.id}">
+              <td class="p-2.5 font-bold text-slate-900 dev-label-cell">${d.device_label || '-'}</td>
               <td class="p-2.5 font-bold text-brand-violet">${d.branch_name || '-'}</td>
               <td class="p-2.5">${d.requested_by_name || '-'} (${d.requested_by_username || '-'})</td>
               <td class="p-2.5 font-mono text-[10.5px] text-slate-600">${(d.device_token || '').slice(0, 18)}...</td>
-              <td class="p-2.5">${badge}</td>
+              <td class="p-2.5 dev-status-cell">${badge}</td>
               <td class="p-2.5 text-center space-x-1 whitespace-nowrap">
-                ${st !== 'APPROVED' ? `<button type="button" onclick="window.handleAdminDeviceAction(${d.id}, 'APPROVE', '${(d.device_label || '').replace(/'/g, '')}')" style="background-color:#059669;color:#fff;" class="px-2.5 py-1 rounded-lg font-bold text-[11px] cursor-pointer">✓ அனுமதி</button>` : ''}
-                ${st === 'APPROVED' ? `<button type="button" onclick="window.handleAdminDeviceAction(${d.id}, 'BLOCK', '')" style="background-color:#d97706;color:#fff;" class="px-2.5 py-1 rounded-lg font-bold text-[11px] cursor-pointer">🚫 முடக்கு</button>` : ''}
-                <button type="button" onclick="window.handleAdminDeviceAction(${d.id}, 'DELETE', '')" class="px-2.5 py-1 bg-rose-100 text-rose-800 rounded-lg font-bold text-[11px] cursor-pointer">நீக்கு</button>
+                ${st !== 'APPROVED' ? `<button type="button" onclick="window.handleAdminDeviceAction(${d.id}, 'APPROVE')" style="background-color:#059669;color:#fff;" class="px-2.5 py-1 rounded-lg font-bold text-[11px] cursor-pointer">✓ Approve</button>` : ''}
+                ${st === 'APPROVED' ? `<button type="button" onclick="window.handleAdminDeviceAction(${d.id}, 'BLOCK')" style="background-color:#d97706;color:#fff;" class="px-2.5 py-1 rounded-lg font-bold text-[11px] cursor-pointer">🚫 Block</button>` : ''}
+                <button type="button" onclick="window.handleAdminDeviceAction(${d.id}, 'DELETE')" class="px-2.5 py-1 bg-rose-100 text-rose-800 rounded-lg font-bold text-[11px] cursor-pointer">Remove</button>
               </td>
             </tr>
           `;
         }).join('');
-      } catch (e) {}
+      } catch (e) {
+        console.error("Load devices error:", e);
+      }
     };
 
-    window.handleAdminDeviceAction = async function(deviceId, action, currentLabel) {
-      let newLabel = '';
+    window.handleAdminDeviceAction = async function(deviceId, action) {
+      const existing = (window._adminDeviceRows || []).find(x => Number(x.id) === Number(deviceId)) || {};
+      let newLabel = existing.device_label || '';
+
       if (action === 'APPROVE') {
-        const lbl = prompt("இந்தக் கணினிக்கு அடையாளப் பெயர் கொடுக்கவும் (எ.கா: கிளை கவுண்டர் PC-1):", currentLabel || "Branch PC");
+        const lbl = prompt("இந்தக் கணினிக்கு அடையாளப் பெயர் கொடுக்கவும் (எ.கா: நாகர்கோவில் கவுண்டர் PC-1):", newLabel || "Branch PC");
         if (lbl === null) return;
-        newLabel = lbl.trim();
+        newLabel = (lbl.trim() || newLabel || "Branch PC");
       } else if (!confirm("உறுதி செய்கிறீர்களா?")) {
         return;
       }
 
-      const u = window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || '{}');
-      const res = await nativeFetch(`/api/admin/device/${deviceId}/action`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: action, device_label: newLabel, admin_id: u.id || 1 })
-      });
-      const out = await res.json();
-      alert(out.message || "நிறைவேற்றப்பட்டது");
-      window.loadAdminDevicesList();
+      try {
+        const u = window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || '{}');
+        const res = await baseFetch(`/api/admin/device/${deviceId}/action`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: action,
+            device_label: newLabel,
+            admin_id: u.id || 1
+          })
+        });
+        const out = await res.json();
+        if (!res.ok) {
+          return alert("❌ பிழை: " + (out.detail || out.message || "அனுமதி அளிக்க முடியவில்லை"));
+        }
+        alert(out.message || "✅ நிறைவேற்றப்பட்டது!");
+        await window.loadAdminDevicesList();
+      } catch (err) {
+        alert("❌ சர்வர் தொடர்புப் பிழை: " + err.message);
+      }
     };
 
     const obs = new MutationObserver(() => {

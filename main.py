@@ -8799,6 +8799,28 @@ def rms_set_scheduled_auction_date(loan_id: int, data: dict):
 @app.post("/api/rms/loans/bulk-set-auction-date")
 def rms_bulk_set_scheduled_auction_date(data: dict):
     try:
+        staff_id = data.get("staff_id")
+        if staff_id:
+            st_res = _run_with_errno11_retry(
+                lambda: supabase.table("mg_staff_users")
+                .select("id, role_key, can_rms_bulk_auction, can_rms_admin")
+                .eq("id", int(staff_id))
+                .limit(1)
+                .execute()
+                .data or []
+            )
+            if st_res:
+                st_user = st_res[0]
+                role_up = str(st_user.get("role_key") or "").upper()
+                has_perm = (
+                    bool(st_user.get("can_rms_bulk_auction"))
+                    or role_up in ("HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO")
+                )
+                if not has_perm:
+                    raise HTTPException(status_code=403, detail="⛔ உங்களுக்கு மொத்த ஏல நடவடிக்கை & A4 பிரிண்ட் அனுமதி இல்லை!")
+        else:
+            raise HTTPException(status_code=403, detail="⛔ அங்கீகரிக்கப்பட்ட பயனர் விவரம் தேவை!")
+
         loan_ids = [int(x) for x in (data.get("loan_ids") or []) if str(x).strip().isdigit()]
         auct_dt_raw = str(data.get("scheduled_auction_date") or "").strip()[:10]
         auct_venue = str(data.get("auction_venue") or "தலைமையகம் / கிளை அலுவலகம்").strip()
@@ -8878,3 +8900,34 @@ def rms_bulk_set_scheduled_auction_date(data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"[Errno 11 / DB] Bulk ஏலத் தேதி பிழை: {str(e)}")
+
+
+@app.get("/api/admin/rms-auction-permissions")
+def get_rms_bulk_auction_permissions():
+    rows = _run_with_errno11_retry(
+        lambda: supabase.table("mg_staff_users")
+        .select("id, full_name, username, role_key, branch_id, is_active, can_rms_bulk_auction")
+        .eq("is_active", True)
+        .order("full_name")
+        .execute()
+        .data or []
+    )
+    branches = _run_with_errno11_retry(
+        lambda: supabase.table("mg_branches").select("id, branch_name").execute().data or []
+    )
+    b_map = {b["id"]: b.get("branch_name", "-") for b in branches}
+    for r in rows:
+        r["branch_name"] = b_map.get(r.get("branch_id"), "Head Office")
+    return {"status": "success", "data": rows}
+
+
+@app.post("/api/admin/rms-auction-permissions/{target_staff_id}")
+def toggle_rms_bulk_auction_permission(target_staff_id: int, data: dict):
+    allowed = bool(data.get("can_rms_bulk_auction", False))
+    _run_with_errno11_retry(
+        lambda: supabase.table("mg_staff_users").update({"can_rms_bulk_auction": allowed}).eq("id", target_staff_id).execute()
+    )
+    return {
+        "status": "success",
+        "message": "✅ மொத்த ஏல நடவடிக்கை & A4 பிரிண்ட் அனுமதி வழங்கப்பட்டது!" if allowed else "🚫 மொத்த ஏல நடவடிக்கை அனுமதி நீக்கப்பட்டது!"
+    }

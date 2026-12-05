@@ -21620,16 +21620,15 @@
     };
   })();
 </script>
-  <!-- 🔒 DEVICE LOCK & ADMIN APPROVED SYSTEMS MANAGER -->
+<!-- 🔒 DEVICE LOCK & ADMIN APPROVED SYSTEMS MANAGER (FETCH + XHR HOOK) -->
 <script>
-  (function initDeviceSecurityLock() {
-    if (window._deviceSecurityLockReady) return;
-    window._deviceSecurityLockReady = true;
+  (function initDeviceSecurityLockV2() {
+    if (window._deviceSecurityLockV2Ready) return;
+    window._deviceSecurityLockV2Ready = true;
 
-    // 1. ஒவ்வொரு கம்ப்யூட்டருக்கும் நிலையான தனித்துவ Device ID உருவாக்குதல்
     function getOrCreateBrowserDeviceToken() {
       let token = localStorage.getItem('muthusise_trusted_device_id');
-      if (!token) {
+      if (!token || !token.startsWith('MSG-PC-')) {
         const rand = (window.crypto && crypto.randomUUID)
           ? crypto.randomUUID()
           : ('DEV-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10));
@@ -21641,19 +21640,41 @@
 
     const myDeviceToken = getOrCreateBrowserDeviceToken();
 
-    // 2. லாகின் கோரிக்கையுடன் Device ID-ஐ தானாக இணைத்தல்
-    const origFetch = window.fetch;
+    function attachDevicePayload(bodyStr) {
+      if (!bodyStr) return bodyStr;
+      try {
+        const obj = typeof bodyStr === 'string' ? JSON.parse(bodyStr) : bodyStr;
+        if (obj && typeof obj === 'object') {
+          obj.device_token = obj.device_token || myDeviceToken;
+          obj.user_agent = obj.user_agent || (navigator.userAgent || '');
+          return JSON.stringify(obj);
+        }
+      } catch (e) {}
+      return bodyStr;
+    }
+
+    // 1. Fetch Hook
+    const nativeFetch = window.fetch.bind(window);
     window.fetch = async function(resource, config = {}) {
       const urlStr = typeof resource === 'string' ? resource : (resource?.url || '');
-      if (urlStr.includes('/api/auth/staff-login') && config?.body) {
-        try {
-          const bodyObj = JSON.parse(config.body);
-          bodyObj.device_token = myDeviceToken;
-          bodyObj.user_agent = navigator.userAgent || '';
-          config = { ...config, body: JSON.stringify(bodyObj) };
-        } catch (e) {}
+      if (urlStr.includes('/api/auth/staff-login') && config && config.body) {
+        config = { ...config, body: attachDevicePayload(config.body) };
       }
-      return origFetch.apply(this, arguments);
+      return nativeFetch(resource, config);
+    };
+
+    // 2. XMLHttpRequest Hook (ஒருவேளை login XHR வழியாக நடந்தாலும் Device ID சேரும்)
+    const origXhrOpen = XMLHttpRequest.prototype.open;
+    const origXhrSend = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function(method, url) {
+      this._reqUrl = String(url || '');
+      return origXhrOpen.apply(this, arguments);
+    };
+    XMLHttpRequest.prototype.send = function(body) {
+      if (this._reqUrl && this._reqUrl.includes('/api/auth/staff-login') && body) {
+        body = attachDevicePayload(body);
+      }
+      return origXhrSend.call(this, body);
     };
 
     // 3. Admin பகுதியில் "அங்கீகரிக்கப்பட்ட கணினிகள் (Approved Systems)" பெட்டியை உருவாக்குதல்
@@ -21668,7 +21689,7 @@
         <div class="flex flex-wrap justify-between items-center gap-2 border-b border-rose-100 pb-2">
           <div>
             <h3 class="text-sm font-extrabold text-brand-violet">💻 அங்கீகரிக்கப்பட்ட கணினிகள் கட்டுப்பாடு (Authorized Systems / Device Lock)</h3>
-            <p class="text-[11px] text-slate-600">இங்கே <b>APPROVED</b> நிலையில் உள்ள கம்ப்யூட்டர்களில் மட்டுமே கிளைப் பணியாளர்கள் உள்நுழைய முடியும்</p>
+            <p class="text-[11px] text-slate-600">இங்கே <b>APPROVED</b> நிலையில் உள்ள கம்ப்யூட்டர்களில் மட்டுமே கிளைப் பணியாளர்கள் உள்நுழைய முடியும் (Current PC ID: <span class="font-mono font-bold text-purple-900">${myDeviceToken.slice(0, 18)}...</span>)</p>
           </div>
           <button type="button" onclick="window.loadAdminDevicesList()" class="px-3 py-1 bg-rose-100 hover:bg-rose-200 text-rose-900 rounded-xl text-xs font-black cursor-pointer">🔄 புதுப்பி</button>
         </div>
@@ -21698,7 +21719,7 @@
       const tbody = document.getElementById('adminDevicesTbody');
       if (!tbody) return;
       try {
-        const res = await origFetch('/api/admin/devices?t=' + Date.now());
+        const res = await nativeFetch('/api/admin/devices?t=' + Date.now());
         const out = await res.json();
         const rows = out.data || [];
         if (!rows.length) {
@@ -21723,7 +21744,7 @@
               <td class="p-2.5 text-center space-x-1 whitespace-nowrap">
                 ${st !== 'APPROVED' ? `<button type="button" onclick="window.handleAdminDeviceAction(${d.id}, 'APPROVE', '${(d.device_label || '').replace(/'/g, '')}')" style="background-color:#059669;color:#fff;" class="px-2.5 py-1 rounded-lg font-bold text-[11px] cursor-pointer">✓ அனுமதி</button>` : ''}
                 ${st === 'APPROVED' ? `<button type="button" onclick="window.handleAdminDeviceAction(${d.id}, 'BLOCK', '')" style="background-color:#d97706;color:#fff;" class="px-2.5 py-1 rounded-lg font-bold text-[11px] cursor-pointer">🚫 முடக்கு</button>` : ''}
-                <button type="button" onclick="window.handleAdminDeviceAction(${d.id}, 'DELETE', '')" class="px-2 py-1 bg-rose-100 text-rose-800 rounded-lg font-bold text-[11px] cursor-pointer">நீக்கு</button>
+                <button type="button" onclick="window.handleAdminDeviceAction(${d.id}, 'DELETE', '')" class="px-2.5 py-1 bg-rose-100 text-rose-800 rounded-lg font-bold text-[11px] cursor-pointer">நீக்கு</button>
               </td>
             </tr>
           `;
@@ -21734,7 +21755,7 @@
     window.handleAdminDeviceAction = async function(deviceId, action, currentLabel) {
       let newLabel = '';
       if (action === 'APPROVE') {
-        const lbl = prompt("இந்தக் கணினிக்கு அடையாளப் பெயர் கொடுக்கவும் (எ.கா: நாகர்கோவில் கவுண்டர் PC-1):", currentLabel || "Branch PC");
+        const lbl = prompt("இந்தக் கணினிக்கு அடையாளப் பெயர் கொடுக்கவும் (எ.கா: கிளை கவுண்டர் PC-1):", currentLabel || "Branch PC");
         if (lbl === null) return;
         newLabel = lbl.trim();
       } else if (!confirm("உறுதி செய்கிறீர்களா?")) {
@@ -21742,7 +21763,7 @@
       }
 
       const u = window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || '{}');
-      const res = await origFetch(`/api/admin/device/${deviceId}/action`, {
+      const res = await nativeFetch(`/api/admin/device/${deviceId}/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: action, device_label: newLabel, admin_id: u.id || 1 })
@@ -21752,17 +21773,13 @@
       window.loadAdminDevicesList();
     };
 
-    const origSwitch = window.switchTab;
-    if (typeof origSwitch === 'function') {
-      window.switchTab = function(tabId) {
-        const r = origSwitch.apply(this, arguments);
-        if (tabId === 'adminPanelTab') {
-          setTimeout(injectAdminDeviceManagerBox, 50);
-        }
-        return r;
-      };
-    }
-    setTimeout(injectAdminDeviceManagerBox, 800);
+    const obs = new MutationObserver(() => {
+      if (document.getElementById('adminPanelTab') && !document.getElementById('adminApprovedDevicesSection')) {
+        injectAdminDeviceManagerBox();
+      }
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+    setTimeout(injectAdminDeviceManagerBox, 700);
   })();
 </script>
 <!-- 🔥 BULK AUCTION UPDATE + A4 AUCTION NOTICE + A4 ADDRESS STICKER SHEET (UNIVERSAL DOM DETECTOR) -->

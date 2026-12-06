@@ -22667,20 +22667,22 @@
     setTimeout(syncEsmMenuAndHideOldButtons, 400);
   })();
 </script>
-  <!-- 📊 MIS SPLIT ACCESS CONTROL: 17A (REMINDER MONITORING) & 17B (INCENTIVE & POINTS) -->
+  <!-- 📊 MIS SPLIT ACCESS CONTROL V2: EXACT CARD + TAB + SAVE SYNC -->
 <script>
-  (function initMisSplitPermissionEngine() {
-    if (window._misSplitPermReady) return;
-    window._misSplitPermReady = true;
+  (function initMisSplitPermissionEngineV2() {
+    if (window._misSplitPermV2Ready) return;
+    window._misSplitPermV2Ready = true;
+
+    let cachedStaffRows = [];
 
     function getLoggedInUser() {
       try {
         if (window.currentUser && window.currentUser.id) return window.currentUser;
-        for (const k of ["gold_app_user", "currentUser", "user", "staff_user"]) {
+        for (const k of ["gold_app_user", "currentUser", "user", "staff_user", "mg_user"]) {
           const raw = localStorage.getItem(k);
           if (raw) {
             const parsed = JSON.parse(raw);
-            if (parsed && (parsed.id || parsed.role_key)) return parsed;
+            if (parsed && (parsed.id || parsed.role_key || parsed.username)) return parsed;
           }
         }
       } catch (e) {}
@@ -22691,10 +22693,17 @@
       const u = getLoggedInUser();
       const role = String(u.role_key || u.role || "").toUpperCase();
       const perms = u.permissions || u;
-      const isAdmin = ["HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO"].includes(role) || perms.can_manage_users === true;
 
-      const canReminder = isAdmin || perms.can_access_mis === true;
-      const canIncentive = isAdmin || perms.can_access_mis_incentive === true;
+      const headerTxt = (document.body.innerText || "").slice(0, 700).toUpperCase();
+      const isAdmin =
+        ["HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO"].includes(role) ||
+        perms.can_manage_users === true ||
+        headerTxt.includes("ROLE: HQ ADMIN") ||
+        headerTxt.includes("ROLE: ADMIN");
+
+      const canReminder = isAdmin || perms.can_access_mis === true || String(perms.can_access_mis) === "true";
+      const canIncentive = isAdmin || perms.can_access_mis_incentive === true || String(perms.can_access_mis_incentive) === "true";
+
       return {
         isAdmin,
         canReminder,
@@ -22703,7 +22712,7 @@
       };
     }
 
-    // 1. பணியாளர் அனுமதிப் படிவத்தில் 17-வது விருப்பத்தைத் தெளிவாக 17A & 17B எனப் பிரித்தல்
+    // 1. பணியாளர் அனுமதிப் படிவத்தில் 17-வது விருப்பத்தை 17A & 17B என இரண்டாகப் பிரித்தல்
     function splitMisCheckboxInStaffForm() {
       const labels = Array.from(document.querySelectorAll("label"));
       const oldMisLabel = labels.find(lbl => {
@@ -22718,7 +22727,6 @@
 
       oldMisLabel.dataset.misSplitDone = "1";
 
-      // 17A: முதல் வரியின் பெயரை மாற்றுதல் (span இருந்தாலும் இல்லாவிட்டாலும் மாற்றும்)
       const firstSpan = oldMisLabel.querySelector("span");
       if (firstSpan) {
         firstSpan.innerHTML = "📊 <b>17A. கிளை நினைவூட்டல் கண்காணிப்பு அணுகல்</b> (MIS - Reminder Monitoring)";
@@ -22728,7 +22736,6 @@
         oldMisLabel.insertAdjacentHTML("beforeend", " <span>📊 <b>17A. கிளை நினைவூட்டல் கண்காணிப்பு அணுகல்</b> (MIS - Reminder Monitoring)</span>");
       }
 
-      // 17B: இரண்டாவது வரியை உருவாக்கிப் பெயரை மாற்றுதல்
       let incLabel = document.getElementById("label_can_access_mis_incentive");
       if (!incLabel) {
         incLabel = oldMisLabel.cloneNode(true);
@@ -22748,7 +22755,7 @@
       }
     }
 
-    // 2. Staff Save / Update API அழைப்புகளில் can_access_mis_incentive மதிப்பைத் தானாக இணைத்தல்
+    // 2. Staff Save / Update API அழைப்புகளில் can_access_mis_incentive மதிப்பை இணைத்தல் & பட்டியலைப் புதுப்பித்தல்
     const origFetch = window.fetch.bind(window);
     window.fetch = async function(resource, config = {}) {
       const urlStr = typeof resource === "string" ? resource : (resource?.url || "");
@@ -22764,42 +22771,61 @@
           }
         } catch (e) {}
       }
-      return origFetch(resource, config);
+
+      const resp = await origFetch.apply(this, [resource, config]);
+
+      if (urlStr.includes("/api/admin/staff")) {
+        resp.clone().json().then(d => {
+          if (d && Array.isArray(d.data)) cachedStaffRows = d.data;
+        }).catch(() => {});
+      }
+      return resp;
     };
 
-    // 3. Edit Staff அழுத்தும்போது அந்தப் பணியாளரின் can_access_mis_incentive மதிப்பை Checkbox-ல் நிரப்புதல்
-    let cachedStaffList = [];
-    origFetch("/api/admin/staff?t=" + Date.now()).then(r => r.json()).then(d => {
-      if (d && Array.isArray(d.data)) cachedStaffList = d.data;
-    }).catch(() => {});
-
-    document.addEventListener("click", function(e) {
+    // 3. Edit Staff பொத்தானை அழுத்தும்போது அந்தப் பணியாளரின் 17B மதிப்பைத் துல்லியமாக Checkbox-ல் ஏற்றுதல்
+    document.addEventListener("click", async function(e) {
       const btn = e.target.closest("button");
       if (!btn) return;
       const txt = (btn.innerText || "").trim();
       if (txt.includes("Edit") || txt.includes("திருத்து")) {
         const row = btn.closest("tr");
         const rowTxt = row ? row.innerText : "";
+
+        if (!cachedStaffRows.length) {
+          try {
+            const r = await origFetch("/api/admin/staff?t=" + Date.now());
+            const j = await r.json();
+            if (j && Array.isArray(j.data)) cachedStaffRows = j.data;
+          } catch (err) {}
+        }
+
         setTimeout(() => {
           splitMisCheckboxInStaffForm();
           const incChk = document.getElementById("perm_can_access_mis_incentive");
-          if (incChk && cachedStaffList.length) {
-            const matched = cachedStaffList.find(s => s.username && rowTxt.includes(s.username));
+          if (incChk && cachedStaffRows.length) {
+            const matched = cachedStaffRows.find(s =>
+              (s.username && rowTxt.includes(s.username)) ||
+              (s.full_name && rowTxt.includes(s.full_name))
+            );
             if (matched) {
-              incChk.checked = !!matched.can_access_mis_incentive;
+              incChk.checked = matched.can_access_mis_incentive === true;
             }
           }
-        }, 120);
+        }, 150);
       }
     }, true);
 
-    // 4. மேல் பட்டையில் MIS மெனுவைக் காட்டுதல் & உள்ளே அனுமதிக்கப்பட்ட பிரிவை மட்டும் திறத்தல்
-    function enforceMisMenuAndSubSections() {
+    // 4. MIS மேல் பட்டன் & MIS பக்கத்திற்குள் உள்ள 2 கார்டுகளையும் (நினைவூட்டல் / இன்சென்டிவ்) கட்டுப்படுத்துதல்
+    let autoSwitchedToIncentive = false;
+
+    function enforceMisMenuAndCards() {
       const flags = getMisAccessFlags();
+
+      // மேல் பட்டையில் உள்ள MIS பொத்தானைக் கட்டுப்படுத்துதல்
       const allBtns = Array.from(document.querySelectorAll("button"));
       const misTopBtn = allBtns.find(b => {
         const t = (b.innerText || "").trim();
-        return t === "MIS" || t.endsWith(" MIS") || t.includes("MIS —");
+        return t === "MIS" || t.endsWith(" MIS");
       });
 
       if (misTopBtn) {
@@ -22812,39 +22838,60 @@
 
       if (!flags.canAnyMis) return;
 
-      // MIS பக்கத்திற்குள் இருக்கும் இரண்டு துணைப் பிரிவுகளையும் தனித்தனியாகக் கட்டுப்படுத்துதல்
-      const headings = Array.from(document.querySelectorAll("h1, h2, h3, h4, div.font-bold, div.font-extrabold, button"));
-      headings.forEach(el => {
-        const t = (el.textContent || "").trim();
-        if (!t || t.length > 130) return;
+      // MIS பக்கத்திற்குள் உள்ள 2 கார்டு பொத்தான்களைக் கண்டறிதல்
+      let reminderCardBtn = null;
+      let incentiveCardBtn = null;
 
-        // கிளை வட்டி & கடன் நினைவூட்டல் கண்காணிப்பு பகுதி
-        if (t.includes("கிளை வட்டி & கடன் நினைவூட்டல்") || t.includes("நினைவூட்டல் கண்காணிப்பு")) {
-          const sectionCard = el.closest("div.bg-white, div.rounded-2xl, div.rounded-xl, section") || el.parentElement;
-          if (sectionCard && !sectionCard.innerText.includes("MIS — மேலாண்மை தகவல்")) {
-            sectionCard.style.display = flags.canReminder ? "" : "none";
+      document.querySelectorAll("button, div.cursor-pointer").forEach(el => {
+        const t = (el.innerText || "").trim();
+        if (!t || t.length > 140) return;
+
+        if (t.includes("கிளை நினைவூட்டல்") && t.includes("கண்காணிப்பு") && !t.includes("MIS —")) {
+          reminderCardBtn = el;
+          el.style.setProperty("display", flags.canReminder ? "" : "none", "important");
+        }
+        if (t.includes("பணியாளர் இன்சென்டிவ்") && t.includes("விதிகள் & அறிக்கை") && !t.includes("MIS —")) {
+          incentiveCardBtn = el;
+          el.style.setProperty("display", flags.canIncentive ? "" : "none", "important");
+        }
+      });
+
+      // கிளை நினைவூட்டல் கண்காணிப்பு உள்ளடக்கப் பகுதி (அனுமதி இல்லையெனில் மறைத்தல்)
+      document.querySelectorAll("h1, h2, h3, h4, div.font-bold, div.font-extrabold").forEach(el => {
+        const t = (el.textContent || "").trim();
+        if (t === "கிளை வட்டி & கடன் நினைவூட்டல் கண்காணிப்பு" || t.includes("கிளை வட்டி & கடன் நினைவூட்டல் கண்காணிப்பு")) {
+          const panel = el.closest("div.bg-white, div.rounded-2xl, section") || el.parentElement;
+          if (panel && !panel.innerText.includes("MIS — மேலாண்மை தகவல்")) {
+            panel.style.setProperty("display", flags.canReminder ? "" : "none", "important");
           }
         }
-
-        // பணியாளர் வணிக இன்சென்டிவ் & புள்ளி மேலாண்மை பகுதி
-        if (t.includes("பணியாளர் வணிக இன்சென்டிவ்") || t.includes("புள்ளி மேலாண்மை")) {
-          const sectionCard = el.closest("div.bg-white, div.rounded-2xl, div.rounded-xl, section") || el.parentElement;
-          if (sectionCard && !sectionCard.innerText.includes("MIS — மேலாண்மை தகவல்")) {
-            sectionCard.style.display = flags.canIncentive ? "" : "none";
+        if (t.includes("பணியாளர் வணிக இன்சென்டிவ்") || t.includes("புள்ளி விதிகள்")) {
+          const panel = el.closest("div.bg-white, div.rounded-2xl, section") || el.parentElement;
+          if (panel && !panel.innerText.includes("MIS — மேலாண்மை தகவல்")) {
+            panel.style.setProperty("display", flags.canIncentive ? "" : "none", "important");
           }
         }
       });
+
+      // 17B (இன்சென்டிவ்) மட்டும் அனுமதி உள்ளவருக்கு MIS திறந்தவுடன் தானாகவே இன்சென்டிவ் கார்டை கிளிக் செய்தல்
+      if (!flags.canReminder && flags.canIncentive && incentiveCardBtn && incentiveCardBtn.offsetParent !== null && !autoSwitchedToIncentive) {
+        autoSwitchedToIncentive = true;
+        setTimeout(() => incentiveCardBtn.click(), 100);
+      }
+      if (flags.canReminder) {
+        autoSwitchedToIncentive = false;
+      }
     }
 
     const obs = new MutationObserver(() => {
       splitMisCheckboxInStaffForm();
-      enforceMisMenuAndSubSections();
+      enforceMisMenuAndCards();
     });
     obs.observe(document.body, { childList: true, subtree: true });
 
     setTimeout(() => {
       splitMisCheckboxInStaffForm();
-      enforceMisMenuAndSubSections();
+      enforceMisMenuAndCards();
     }, 500);
   })();
 </script>

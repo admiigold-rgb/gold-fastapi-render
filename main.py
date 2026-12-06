@@ -2546,31 +2546,43 @@ def settle_with_otp(data: SettleWithOtpPayload):
 @app.get("/api/packets/list")
 def get_gold_packets(branch_id: Optional[int] = None, role: str = "BRANCH"):
     try:
-        cust_res = supabase.table("mg_customers").select("*").execute()
+        # 1. 1,000-க்கும் மேற்பட்ட அனைத்து வாடிக்கையாளர்களையும் முழுமையாக எடுத்தல் (பெயர் '-' வராமல் இருக்க)
+        cust_rows = _fetch_all_rows_paginated("mg_customers", "id, name, full_name, customer_name, mobile")
         c_map = {}
-        for c in (cust_res.data or []):
+        for c in cust_rows:
             c_name = c.get("name") or c.get("full_name") or c.get("customer_name") or "-"
             c_map[c["id"]] = {"name": c_name, "mobile": c.get("mobile") or "-"}
+
         br_res = supabase.table("mg_branches").select("id, branch_name, branch_code").execute()
         b_map = {b["id"]: b for b in (br_res.data or [])}
 
-        # ரத்து செய்யப்பட்ட (CANCELLED) கடன்களின் எண்களைப் பெற்று, ரத்து செய்யப்பட்ட பாக்கெட்டுகளை மறைத்தல்
+        # ரத்து செய்யப்பட்ட (CANCELLED) கடன்களின் எண்களைப் பெறுதல்
         cancelled_loan_nos = set()
         try:
-            c_loans = supabase.table("mg_gold_loans").select("loan_no, status").eq("status", "CANCELLED").execute().data or []
+            c_loans = _fetch_all_rows_paginated("mg_gold_loans", "loan_no, status", eq_filters={"status": "CANCELLED"})
             for cl in c_loans:
                 if cl.get("loan_no"):
                     cancelled_loan_nos.add(str(cl["loan_no"]).strip().upper())
         except Exception:
             pass
 
-        query = supabase.table("mg_gold_packets").select("*").neq("packet_status", "CANCELLED")
+        # 2. 1,000-க்கும் மேற்பட்ட அனைத்துப் பாக்கெட்டுகளையும் (2,000+) முழுமையாக எடுத்தல்
+        eq_flt = {}
         if role != "HQ" and branch_id:
-            query = query.eq("branch_id", branch_id)
-        res = query.order("updated_at", desc=True).execute()
+            eq_flt["branch_id"] = branch_id
+
+        all_pkts = _fetch_all_rows_paginated(
+            "mg_gold_packets",
+            "*",
+            eq_filters=eq_flt if eq_flt else None,
+            order_col="updated_at",
+            desc=True
+        )
 
         packets = []
-        for p in (res.data or []):
+        for p in all_pkts:
+            if str(p.get("packet_status") or "").strip().upper() == "CANCELLED":
+                continue
             lno_clean = str(p.get("loan_no") or "").strip().upper()
             if lno_clean in cancelled_loan_nos:
                 continue
@@ -2584,7 +2596,7 @@ def get_gold_packets(branch_id: Optional[int] = None, role: str = "BRANCH"):
         return {"status": "success", "data": packets}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-
+        
 @app.post("/api/packets/dispatch-to-hq")
 def dispatch_packets_to_hq(data: dict):
     try:

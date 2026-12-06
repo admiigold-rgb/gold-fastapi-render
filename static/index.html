@@ -10997,7 +10997,34 @@
       }
     });
   }
-  
+
+  function _getIncentiveLoggedUser() {
+    try {
+      if (window.currentUser && window.currentUser.id) return window.currentUser;
+      for (const k of ['gold_app_user', 'currentUser', 'user', 'staff_user', 'mg_user']) {
+        const raw = localStorage.getItem(k);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && (parsed.id || parsed.role_key)) return parsed;
+        }
+      }
+    } catch (e) {}
+    return {};
+  }
+
+  function _isIncentiveHqAdmin() {
+    const u = _getIncentiveLoggedUser();
+    const roleUp = String(u.role_key || u.role || '').toUpperCase();
+    const perms = u.permissions || u;
+    const headerTxt = (document.body.innerText || '').slice(0, 700).toUpperCase();
+    return (
+      ['HQ_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'MD', 'CEO'].includes(roleUp) ||
+      perms.can_manage_users === true ||
+      headerTxt.includes('ROLE: HQ ADMIN') ||
+      headerTxt.includes('ROLE: ADMIN')
+    );
+  }
+
   function openIncentiveDashboardModal() {
     const today = new Date();
     const firstDay = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().split('T')[0];
@@ -11005,36 +11032,45 @@
     document.getElementById('inc_from_date').value = firstDay;
     document.getElementById('inc_to_date').value = currDay;
 
+    const u = _getIncentiveLoggedUser();
+    const isHqAdmin = _isIncentiveHqAdmin();
+    const myBranchId = String(u.branch_id || document.getElementById('active_branch_id')?.value || '');
+
+    // 🔒 கிளைப் பயனர்களுக்குத் தனது சொந்தக் கிளை மட்டுமே தெரியும்படி பூட்டுதல்
     const brSel = document.getElementById('inc_branch_filter');
     if (brSel && typeof branchesCache !== 'undefined' && branchesCache.length > 0) {
-      brSel.innerHTML = `<option value="0">அனைத்துக் கிளைகளும்</option>` +
-        branchesCache.map(b => `<option value="${b.id}">${b.branch_name}</option>`).join('');
+      if (isHqAdmin) {
+        brSel.innerHTML = `<option value="0">அனைத்துக் கிளைகளும்</option>` +
+          branchesCache.map(b => `<option value="${b.id}">${b.branch_name}</option>`).join('');
+        brSel.disabled = false;
+        brSel.style.backgroundColor = '';
+      } else {
+        const myBrList = branchesCache.filter(b => String(b.id) === myBranchId);
+        brSel.innerHTML = myBrList.length
+          ? myBrList.map(b => `<option value="${b.id}">${b.branch_name}</option>`).join('')
+          : `<option value="${myBranchId}">${u.branch_name || 'My Branch'}</option>`;
+        brSel.value = myBranchId;
+        brSel.disabled = true;
+        brSel.style.backgroundColor = '#f1f5f9';
+      }
+    }
+
+    // 🔒 கிளைப் பயனர்களுக்கு "புள்ளி விதிகள் (Settings)" பட்டனை மறைத்தல்
+    const btnSet = document.getElementById('tabBtnIncSettings');
+    if (btnSet) {
+      btnSet.style.display = isHqAdmin ? '' : 'none';
     }
 
     const m = document.getElementById('incentiveDashboardModal');
     m.classList.remove('hidden');
     m.style.display = 'flex';
     switchIncentiveTab('REPORT');
-    loadIncentiveReportData();
-    loadIncentiveSettingsForm();
+    if (isHqAdmin) loadIncentiveSettingsForm();
   }
 
   function closeIncentiveDashboardModal() {
     const m = document.getElementById('incentiveDashboardModal');
     if (m) { m.classList.add('hidden'); m.style.display = 'none'; }
-  }
-
-  function switchIncentiveTab(tab) {
-    closeStaffDetailedLedger();
-    const repSec = document.getElementById('incReportSection');
-    const setSec = document.getElementById('incSettingsSection');
-    if (tab === 'REPORT') {
-      repSec.classList.remove('hidden');
-      setSec.classList.add('hidden');
-    } else {
-      repSec.classList.add('hidden');
-      setSec.classList.remove('hidden');
-    }
   }
 
   async function loadIncentiveSettingsForm() {
@@ -11054,6 +11090,9 @@
   }
 
   async function saveIncentiveSettingsForm() {
+    if (!_isIncentiveHqAdmin()) {
+      return alert("⛔ புள்ளி விதிகளை மாற்ற HQ Admin-க்கு மட்டுமே அனுமதி உள்ளது!");
+    }
     const payload = {
       point_value_inr: parseFloat(document.getElementById('cfg_pt_val').value) || 10,
       gl_new_per_10k: parseFloat(document.getElementById('cfg_gl_new').value) || 0,
@@ -11140,6 +11179,11 @@
 
   function switchIncentiveTab(tab) {
     if (typeof closeStaffDetailedLedger === 'function') closeStaffDetailedLedger();
+    const isHqAdmin = _isIncentiveHqAdmin();
+    if (tab !== 'REPORT' && !isHqAdmin) {
+      tab = 'REPORT';
+    }
+
     const repSec = document.getElementById('incReportSection');
     const setSec = document.getElementById('incSettingsSection');
     const btnRep = document.getElementById('tabBtnIncReport');
@@ -11164,24 +11208,35 @@
     if (typeof closeStaffDetailedLedger === 'function') closeStaffDetailedLedger();
     const fDate = document.getElementById('inc_from_date')?.value || '';
     const tDate = document.getElementById('inc_to_date')?.value || '';
-    const bId = document.getElementById('inc_branch_filter')?.value || 0;
+
+    const u = _getIncentiveLoggedUser();
+    const isHqAdmin = _isIncentiveHqAdmin();
+    const myBranchId = Number(u.branch_id || document.getElementById('active_branch_id')?.value || 0);
+    const sId = Number(u.id || 0);
+
+    // கிளைப் பயனருக்கு எப்போதும் அவருடைய சொந்தக் கிளை ID மட்டுமே செல்லும்
+    const bId = isHqAdmin ? (document.getElementById('inc_branch_filter')?.value || 0) : myBranchId;
+
     const tbody = document.getElementById('incSummaryTbody');
     if (!tbody) return;
 
     tbody.innerHTML = `<tr><td colspan="7" class="p-6 text-center text-brand-violet font-bold">அறிக்கை ஏற்றப்படுகிறது...</td></tr>`;
 
     try {
-      const res = await fetch(`/api/incentive/report?from_date=${encodeURIComponent(fDate)}&to_date=${encodeURIComponent(tDate)}&branch_id=${encodeURIComponent(bId)}&t=${Date.now()}`);
+      const res = await fetch(`/api/incentive/report?from_date=${encodeURIComponent(fDate)}&to_date=${encodeURIComponent(tDate)}&branch_id=${encodeURIComponent(bId)}&staff_id=${encodeURIComponent(sId)}&t=${Date.now()}`);
       const out = await res.json();
       if (!res.ok) {
         tbody.innerHTML = `<tr><td colspan="7" class="p-6 text-center text-rose-600 font-bold">❌ ${out.detail || 'அறிக்கை எடுப்பதில் பிழை'}</td></tr>`;
         return;
       }
 
-      const rows = out.data || [];
-      if (typeof lastIncentiveRowsCache !== 'undefined') {
-        lastIncentiveRowsCache = rows;
+      let rows = out.data || [];
+      // கூடுதல் Frontend பாதுகாப்பு: கிளைப் பயனருக்கு பிற கிளைப் பதிவுகள் இருந்தால் வடிகட்டுதல்
+      if (!isHqAdmin && myBranchId > 0) {
+        rows = rows.filter(r => Number(r.branch_id) === myBranchId);
       }
+
+      lastIncentiveRowsCache = rows;
 
       const staffMap = new Map();
       rows.forEach(r => {

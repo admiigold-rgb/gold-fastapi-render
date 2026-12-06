@@ -22667,5 +22667,182 @@
     setTimeout(syncEsmMenuAndHideOldButtons, 400);
   })();
 </script>
+  <!-- 📊 MIS SPLIT ACCESS CONTROL: 17A (REMINDER MONITORING) & 17B (INCENTIVE & POINTS) -->
+<script>
+  (function initMisSplitPermissionEngine() {
+    if (window._misSplitPermReady) return;
+    window._misSplitPermReady = true;
+
+    function getLoggedInUser() {
+      try {
+        if (window.currentUser && window.currentUser.id) return window.currentUser;
+        for (const k of ["gold_app_user", "currentUser", "user", "staff_user"]) {
+          const raw = localStorage.getItem(k);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && (parsed.id || parsed.role_key)) return parsed;
+          }
+        }
+      } catch (e) {}
+      return {};
+    }
+
+    function getMisAccessFlags() {
+      const u = getLoggedInUser();
+      const role = String(u.role_key || u.role || "").toUpperCase();
+      const perms = u.permissions || u;
+      const isAdmin = ["HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO"].includes(role) || perms.can_manage_users === true;
+
+      const canReminder = isAdmin || perms.can_access_mis === true;
+      const canIncentive = isAdmin || perms.can_access_mis_incentive === true;
+      return {
+        isAdmin,
+        canReminder,
+        canIncentive,
+        canAnyMis: canReminder || canIncentive
+      };
+    }
+
+    // 1. பணியாளர் அனுமதிப் படிவத்தில் 17-வது விருப்பத்தை இரண்டாகப் பிரித்துக் காட்டுதல்
+    function splitMisCheckboxInStaffForm() {
+      const labels = Array.from(document.querySelectorAll("label"));
+      const oldMisLabel = labels.find(lbl => {
+        if (lbl.dataset.misSplitDone) return false;
+        const txt = (lbl.textContent || "").trim();
+        return txt.includes("MIS மெனு") || txt.includes("கிளை நினைவூட்டல் கண்காணிப்பு அணுகல்");
+      });
+
+      if (!oldMisLabel) return;
+      const origChk = oldMisLabel.querySelector("input[type='checkbox']");
+      if (!origChk) return;
+
+      oldMisLabel.dataset.misSplitDone = "1";
+
+      // 17A: கிளை நினைவூட்டல் கண்காணிப்பு அணுகல் (பழைய can_access_mis Checkbox)
+      Array.from(oldMisLabel.childNodes).forEach(node => {
+        if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
+          node.textContent = " 17A. கிளை நினைவூட்டல் கண்காணிப்பு அணுகல் (MIS - Reminder Monitoring)";
+        }
+      });
+
+      // 17B: பணியாளர் வணிக இன்சென்டிவ் & புள்ளி மேலாண்மை (புதிய can_access_mis_incentive Checkbox)
+      if (!document.getElementById("perm_can_access_mis_incentive")) {
+        const incLabel = oldMisLabel.cloneNode(true);
+        incLabel.dataset.misSplitDone = "1";
+        const incChk = incLabel.querySelector("input[type='checkbox']");
+        if (incChk) {
+          incChk.id = "perm_can_access_mis_incentive";
+          incChk.name = "can_access_mis_incentive";
+          incChk.checked = false;
+        }
+        Array.from(incLabel.childNodes).forEach(node => {
+          if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
+            node.textContent = " 17B. பணியாளர் வணிக இன்சென்டிவ் & புள்ளி மேலாண்மை (MIS - Incentive & Points)";
+          }
+        });
+        oldMisLabel.insertAdjacentElement("afterend", incLabel);
+      }
+    }
+
+    // 2. Staff Save / Update API அழைப்புகளில் can_access_mis_incentive மதிப்பைத் தானாக இணைத்தல்
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async function(resource, config = {}) {
+      const urlStr = typeof resource === "string" ? resource : (resource?.url || "");
+      const method = String(config?.method || "GET").toUpperCase();
+
+      if ((urlStr.includes("/api/admin/staff/create") || urlStr.match(/\/api\/admin\/staff\/\d+/)) && (method === "POST" || method === "PUT")) {
+        try {
+          const incChk = document.getElementById("perm_can_access_mis_incentive");
+          if (incChk && config.body && typeof config.body === "string") {
+            const bodyObj = JSON.parse(config.body);
+            bodyObj.can_access_mis_incentive = !!incChk.checked;
+            config = { ...config, body: JSON.stringify(bodyObj) };
+          }
+        } catch (e) {}
+      }
+      return origFetch(resource, config);
+    };
+
+    // 3. Edit Staff அழுத்தும்போது அந்தப் பணியாளரின் can_access_mis_incentive மதிப்பை Checkbox-ல் நிரப்புதல்
+    let cachedStaffList = [];
+    origFetch("/api/admin/staff?t=" + Date.now()).then(r => r.json()).then(d => {
+      if (d && Array.isArray(d.data)) cachedStaffList = d.data;
+    }).catch(() => {});
+
+    document.addEventListener("click", function(e) {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      const txt = (btn.innerText || "").trim();
+      if (txt.includes("Edit") || txt.includes("திருத்து")) {
+        const row = btn.closest("tr");
+        const rowTxt = row ? row.innerText : "";
+        setTimeout(() => {
+          splitMisCheckboxInStaffForm();
+          const incChk = document.getElementById("perm_can_access_mis_incentive");
+          if (incChk && cachedStaffList.length) {
+            const matched = cachedStaffList.find(s => s.username && rowTxt.includes(s.username));
+            if (matched) {
+              incChk.checked = !!matched.can_access_mis_incentive;
+            }
+          }
+        }, 120);
+      }
+    }, true);
+
+    // 4. மேல் பட்டையில் MIS மெனுவைக் காட்டுதல் & உள்ளே அனுமதிக்கப்பட்ட பிரிவை மட்டும் திறத்தல்
+    function enforceMisMenuAndSubSections() {
+      const flags = getMisAccessFlags();
+      const allBtns = Array.from(document.querySelectorAll("button"));
+      const misTopBtn = allBtns.find(b => {
+        const t = (b.innerText || "").trim();
+        return t === "MIS" || t.endsWith(" MIS") || t.includes("MIS —");
+      });
+
+      if (misTopBtn) {
+        if (flags.canAnyMis) {
+          misTopBtn.style.removeProperty("display");
+        } else {
+          misTopBtn.style.setProperty("display", "none", "important");
+        }
+      }
+
+      if (!flags.canAnyMis) return;
+
+      // MIS பக்கத்திற்குள் இருக்கும் இரண்டு துணைப் பிரிவுகளையும் தனித்தனியாகக் கட்டுப்படுத்துதல்
+      const headings = Array.from(document.querySelectorAll("h1, h2, h3, h4, div.font-bold, div.font-extrabold, button"));
+      headings.forEach(el => {
+        const t = (el.textContent || "").trim();
+        if (!t || t.length > 130) return;
+
+        // கிளை வட்டி & கடன் நினைவூட்டல் கண்காணிப்பு பகுதி
+        if (t.includes("கிளை வட்டி & கடன் நினைவூட்டல்") || t.includes("நினைவூட்டல் கண்காணிப்பு")) {
+          const sectionCard = el.closest("div.bg-white, div.rounded-2xl, div.rounded-xl, section") || el.parentElement;
+          if (sectionCard && !sectionCard.innerText.includes("MIS — மேலாண்மை தகவல்")) {
+            sectionCard.style.display = flags.canReminder ? "" : "none";
+          }
+        }
+
+        // பணியாளர் வணிக இன்சென்டிவ் & புள்ளி மேலாண்மை பகுதி
+        if (t.includes("பணியாளர் வணிக இன்சென்டிவ்") || t.includes("புள்ளி மேலாண்மை")) {
+          const sectionCard = el.closest("div.bg-white, div.rounded-2xl, div.rounded-xl, section") || el.parentElement;
+          if (sectionCard && !sectionCard.innerText.includes("MIS — மேலாண்மை தகவல்")) {
+            sectionCard.style.display = flags.canIncentive ? "" : "none";
+          }
+        }
+      });
+    }
+
+    const obs = new MutationObserver(() => {
+      splitMisCheckboxInStaffForm();
+      enforceMisMenuAndSubSections();
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+
+    setTimeout(() => {
+      splitMisCheckboxInStaffForm();
+      enforceMisMenuAndSubSections();
+    }, 500);
+  })();
+</script>
 </body>
 </html>

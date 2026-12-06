@@ -22964,5 +22964,408 @@
     }, 500);
   })();
 </script>
+  <!-- 🌐 WEBSITE CMS MODULE (DAILY RATES + JEWELLERY CATALOGUE + WEBSITE LEADS) -->
+<script>
+  (function initWebsiteCmsModule() {
+    if (window._websiteCmsReady) return;
+    window._websiteCmsReady = true;
+
+    function getLoggedUser() {
+      try {
+        if (window.currentUser && window.currentUser.id) return window.currentUser;
+        for (const k of ["gold_app_user", "currentUser", "user", "staff_user", "mg_user"]) {
+          const raw = localStorage.getItem(k);
+          if (raw) {
+            const p = JSON.parse(raw);
+            if (p && (p.id || p.role_key)) return p;
+          }
+        }
+      } catch (e) {}
+      return {};
+    }
+
+    function canManageWebsite() {
+      const u = getLoggedUser();
+      const role = String(u.role_key || u.role || "").toUpperCase();
+      const perms = u.permissions || u;
+      const headerTxt = (document.body.innerText || "").slice(0, 700).toUpperCase();
+      return (
+        ["HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO"].includes(role) ||
+        perms.can_manage_users === true ||
+        headerTxt.includes("ROLE: HQ ADMIN") ||
+        headerTxt.includes("ROLE: ADMIN")
+      );
+    }
+
+    function injectWebsiteMenuButton() {
+      if (!canManageWebsite()) return;
+      if (document.getElementById("topMenuBtnWebCms")) return;
+
+      const allBtns = Array.from(document.querySelectorAll("button"));
+      const anchorBtn = allBtns.find(b => {
+        const t = (b.innerText || "").trim();
+        return b.offsetParent !== null && (t.includes("MIS") || t.includes("CRM") || t.includes("AMS"));
+      });
+      if (!anchorBtn || !anchorBtn.parentElement) return;
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = "topMenuBtnWebCms";
+      btn.className = anchorBtn.className;
+      btn.style.cssText = "background:linear-gradient(135deg,#723a91,#581c87);color:#fde047;border:1.5px solid #d4af37;font-weight:900;cursor:pointer;";
+      btn.innerHTML = "🌐 Website CMS";
+      btn.onclick = function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        window.openWebsiteCmsModal();
+      };
+      anchorBtn.parentElement.appendChild(btn);
+    }
+
+    function ensureWebsiteCmsModal() {
+      if (document.getElementById("websiteCmsModal")) return;
+      const modal = document.createElement("div");
+      modal.id = "websiteCmsModal";
+      modal.className = "fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-2 sm:p-4 overflow-y-auto";
+      modal.innerHTML = `
+        <div class="bg-white w-full max-w-6xl rounded-2xl shadow-2xl border-2 overflow-hidden my-auto" style="border-color:#d4af37;">
+          <div class="p-4 flex flex-wrap justify-between items-center gap-2 text-white" style="background:linear-gradient(135deg,#723a91,#4c1d95);">
+            <div>
+              <div class="text-base sm:text-lg font-black" style="color:#fde047;">🌐 Muthusise Gold Website CMS (www.muthusisegold.com)</div>
+              <div class="text-xs text-purple-100">தினசரி தங்க/வெள்ளி விலை • நகை அங்காடி படங்கள் & கேட்டகிரி • இணையதள விசாரணைகள்</div>
+            </div>
+            <button type="button" onclick="window.closeWebsiteCmsModal()" class="px-3 py-1 rounded-xl bg-white/20 hover:bg-white/30 font-black text-sm cursor-pointer">✖ மூடு</button>
+          </div>
+
+          <div class="p-3 bg-purple-50 border-b border-purple-200 flex flex-wrap gap-2">
+            <button type="button" id="webTabRates" onclick="window.switchWebsiteCmsTab('RATES')" class="px-3.5 py-1.5 rounded-xl text-xs font-black bg-purple-900 text-amber-300 cursor-pointer">🪙 தினசரி தங்க/வெள்ளி விலை</button>
+            <button type="button" id="webTabItems" onclick="window.switchWebsiteCmsTab('ITEMS')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white text-purple-900 border border-purple-200 cursor-pointer">💎 நடப்பு நகைகள் (எடிட் / நீக்கு)</button>
+            <button type="button" id="webTabAdd" onclick="window.switchWebsiteCmsTab('ADD')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white text-purple-900 border border-purple-200 cursor-pointer">➕ புதிய நகை சேர்த்தல்</button>
+            <button type="button" id="webTabCats" onclick="window.switchWebsiteCmsTab('CATS')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white text-purple-900 border border-purple-200 cursor-pointer">🏷️ கேட்டகிரி & 🌐 லீட்ஸ்</button>
+          </div>
+
+          <div class="p-4 max-h-[78vh] overflow-y-auto space-y-4 text-xs">
+            <!-- TAB 1: DAILY RATES -->
+            <div id="webSecRates" class="space-y-3">
+              <div id="webRatesMeta" class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 font-bold">தரவுகள் ஏற்றப்படுகின்றன...</div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="p-3 rounded-xl border border-amber-200 bg-amber-50/40 space-y-2">
+                  <div class="font-black text-amber-900">🟡 22K தங்கம் (1 கிராம்) ₹</div>
+                  <input id="wc_g22_1g" type="number" class="w-full p-2 border rounded-lg font-black text-sm" oninput="document.getElementById('wc_g22_8g').value = (Number(this.value||0)*8)">
+                </div>
+                <div class="p-3 rounded-xl border border-amber-200 bg-amber-50/40 space-y-2">
+                  <div class="font-black text-amber-900">🟡 22K தங்கம் 1 பவுன் (8 கிராம்) ₹</div>
+                  <input id="wc_g22_8g" type="number" class="w-full p-2 border rounded-lg font-black text-sm">
+                </div>
+                <div class="p-3 rounded-xl border border-amber-200 bg-amber-50/40 space-y-2">
+                  <div class="font-black text-amber-900">🟡 24K சுத்த தங்கம் (1 கிராம்) ₹</div>
+                  <input id="wc_g24_1g" type="number" class="w-full p-2 border rounded-lg font-black text-sm">
+                </div>
+                <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+                  <div class="font-black text-slate-800">⚪ வெள்ளி (1 கிராம்) ₹</div>
+                  <input id="wc_s_1g" type="number" step="0.5" class="w-full p-2 border rounded-lg font-black text-sm" oninput="document.getElementById('wc_s_1kg').value = Math.round(Number(this.value||0)*1000)">
+                </div>
+                <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+                  <div class="font-black text-slate-800">⚪ வெள்ளி (1 கிலோ) ₹</div>
+                  <input id="wc_s_1kg" type="number" class="w-full p-2 border rounded-lg font-black text-sm">
+                </div>
+                <div class="p-3 rounded-xl border border-purple-200 bg-purple-50/50 space-y-2">
+                  <div class="font-black text-purple-900">💰 நகைக் கடன் உச்சவரம்பு (/g) ₹</div>
+                  <input id="wc_loan_max" type="number" class="w-full p-2 border rounded-lg font-black text-sm">
+                </div>
+              </div>
+              <button type="button" onclick="window.saveWebsiteDailyRates()" class="w-full py-2.5 rounded-xl font-black text-sm text-amber-300 shadow cursor-pointer" style="background:linear-gradient(135deg,#723a91,#4c1d95);">
+                🚀 இணையதளத்தில் விலையை உடனே புதுப்பிக்குக
+              </button>
+            </div>
+
+            <!-- TAB 2: EXISTING JEWELLERY ITEMS -->
+            <div id="webSecItems" class="hidden space-y-3">
+              <div id="webProductsList" class="grid grid-cols-1 md:grid-cols-2 gap-3">ஏற்றப்படுகிறது...</div>
+            </div>
+
+            <!-- TAB 3: ADD NEW JEWELLERY -->
+            <div id="webSecAdd" class="hidden space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div><label class="font-bold">நகை குறியீட்டு எண்*</label><input id="wn_code" placeholder="MGS-001" class="w-full p-2 border rounded-lg mt-1"></div>
+                <div><label class="font-bold">நகை பெயர்*</label><input id="wn_title" placeholder="பாரம்பரிய தங்க வளையல்" class="w-full p-2 border rounded-lg mt-1"></div>
+                <div><label class="font-bold">கேட்டகிரி*</label><select id="wn_cat" class="w-full p-2 border rounded-lg mt-1"></select></div>
+                <div><label class="font-bold">பயன்படுத்துபவர்</label><select id="wn_who" class="w-full p-2 border rounded-lg mt-1"><option>பெண்கள்</option><option>ஆண்கள்</option><option>மணப்பெண்</option><option>குழந்தைகள்</option><option>அனைவருக்கும்</option></select></div>
+                <div><label class="font-bold">அளவு (Size)</label><input id="wn_size" placeholder="2.4, 2.6 / 18 Inches" class="w-full p-2 border rounded-lg mt-1"></div>
+                <div><label class="font-bold">மொத்த எடை (g)*</label><input id="wn_gross" type="number" step="0.001" value="8.000" class="w-full p-2 border rounded-lg mt-1"></div>
+                <div><label class="font-bold">நிகர எடை (g)*</label><input id="wn_net" type="number" step="0.001" value="8.000" class="w-full p-2 border rounded-lg mt-1"></div>
+                <div><label class="font-bold">சேதாரம் %</label><input id="wn_waste" type="number" step="0.1" value="7.5" class="w-full p-2 border rounded-lg mt-1"></div>
+                <div><label class="font-bold">செய்கூலி %</label><input id="wn_make" type="number" step="0.1" value="2.5" class="w-full p-2 border rounded-lg mt-1"></div>
+                <div><label class="font-bold">இதர செலவு ₹</label><input id="wn_other" type="number" value="45" class="w-full p-2 border rounded-lg mt-1"></div>
+                <div class="sm:col-span-2"><label class="font-bold">நகைப் புகைப்படங்கள் (1-4 படங்கள்)*</label><input id="wn_files" type="file" multiple accept="image/*" class="w-full p-1.5 border rounded-lg mt-1 bg-purple-50"></div>
+              </div>
+              <div><label class="font-bold">விளக்கம்</label><textarea id="wn_desc" rows="2" placeholder="சிறப்பம்சங்கள்..." class="w-full p-2 border rounded-lg mt-1"></textarea></div>
+              <button type="button" onclick="window.createNewWebsiteProduct()" class="w-full py-2.5 rounded-xl font-black text-sm text-white bg-emerald-700 hover:bg-emerald-800 shadow cursor-pointer">
+                💎 புதிய நகையை இணையதளத்தில் வெளியிடுக
+              </button>
+            </div>
+
+            <!-- TAB 4: CATEGORIES & LEADS -->
+            <div id="webSecCats" class="hidden space-y-4">
+              <div class="p-3 rounded-xl border border-purple-200 bg-purple-50/40 space-y-2">
+                <div class="font-black text-purple-950">🏷️ புதிய கேட்டகிரி சேர்த்தல்</div>
+                <div class="flex flex-wrap gap-2">
+                  <input id="wc_new_cat_ta" placeholder="தமிழ் பெயர் (எ.கா: ஒட்டியாணம்)" class="p-2 border rounded-lg flex-1">
+                  <input id="wc_new_cat_slug" placeholder="Slug (எ.கா: oddiyanam)" class="p-2 border rounded-lg flex-1">
+                  <button type="button" onclick="window.addWebsiteCategory()" class="px-4 py-2 rounded-lg bg-purple-900 text-amber-300 font-black cursor-pointer">➕ உருவாக்கு</button>
+                </div>
+                <div id="wc_cat_badges" class="flex flex-wrap gap-2 pt-2"></div>
+              </div>
+
+              <div class="space-y-2">
+                <div class="font-black text-purple-950">🌐 இணையதள விசாரணைகள் (Website Leads)</div>
+                <div class="overflow-x-auto max-h-64 border rounded-xl">
+                  <table class="w-full text-left text-xs">
+                    <thead class="bg-purple-900 text-amber-300">
+                      <tr><th class="p-2">தேதி</th><th class="p-2">வகை</th><th class="p-2">பெயர்</th><th class="p-2">மொபைல்</th><th class="p-2">இடம்</th><th class="p-2">விபரம்</th></tr>
+                    </thead>
+                    <tbody id="wc_leads_tbody" class="divide-y"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+
+    let webCategoriesCache = [];
+    let webProductsCache = [];
+
+    window.openWebsiteCmsModal = function() {
+      ensureWebsiteCmsModal();
+      const m = document.getElementById("websiteCmsModal");
+      m.classList.remove("hidden");
+      m.style.display = "flex";
+      window.switchWebsiteCmsTab("RATES");
+    };
+
+    window.closeWebsiteCmsModal = function() {
+      const m = document.getElementById("websiteCmsModal");
+      if (m) { m.classList.add("hidden"); m.style.display = "none"; }
+    };
+
+    window.switchWebsiteCmsTab = async function(tab) {
+      ["Rates", "Items", "Add", "Cats"].forEach(k => {
+        const sec = document.getElementById("webSec" + k);
+        const btn = document.getElementById("webTab" + k);
+        const active = k.toUpperCase() === tab;
+        if (sec) sec.classList.toggle("hidden", !active);
+        if (btn) btn.className = active
+          ? "px-3.5 py-1.5 rounded-xl text-xs font-black bg-purple-900 text-amber-300 cursor-pointer"
+          : "px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white text-purple-900 border border-purple-200 cursor-pointer";
+      });
+
+      if (tab === "RATES") await loadWebRates();
+      if (tab === "ITEMS") { await loadWebCategories(); await loadWebProducts(); }
+      if (tab === "ADD") await loadWebCategories();
+      if (tab === "CATS") { await loadWebCategories(); await loadWebLeads(); }
+    };
+
+    async function loadWebRates() {
+      const res = await fetch("/api/website/daily-rates?_t=" + Date.now());
+      const out = await res.json();
+      const d = out.data || {};
+      document.getElementById("wc_g22_1g").value = d.gold_22k_1g ?? 7150;
+      document.getElementById("wc_g22_8g").value = d.gold_22k_8g ?? 57200;
+      document.getElementById("wc_g24_1g").value = d.gold_24k_1g ?? 7790;
+      document.getElementById("wc_s_1g").value = d.silver_1g ?? 99;
+      document.getElementById("wc_s_1kg").value = d.silver_1kg ?? 99000;
+      document.getElementById("wc_loan_max").value = d.jewel_loan_max ?? 5600;
+      const upd = d.updated_at ? String(d.updated_at).slice(0, 19).replace("T", " ") : "-";
+      document.getElementById("webRatesMeta").innerText = `🕒 கடைசி அப்டேட்: ${upd} | பதிவு செய்தவர்: ${d.updated_by || "நிர்வாகம்"}`;
+    }
+
+    window.saveWebsiteDailyRates = async function() {
+      const u = getLoggedUser();
+      const payload = {
+        gold_22k_1g: Number(document.getElementById("wc_g22_1g").value),
+        gold_22k_8g: Number(document.getElementById("wc_g22_8g").value),
+        gold_24k_1g: Number(document.getElementById("wc_g24_1g").value),
+        silver_1g: Number(document.getElementById("wc_s_1g").value),
+        silver_1kg: Number(document.getElementById("wc_s_1kg").value),
+        jewel_loan_max: Number(document.getElementById("wc_loan_max").value),
+        updated_by: u.full_name || u.username || "HQ Admin"
+      };
+      const res = await fetch("/api/website/daily-rates", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+      });
+      const out = await res.json();
+      alert(res.ok ? "🎉 " + out.message : "❌ " + out.detail);
+      if (res.ok) loadWebRates();
+    };
+
+    async function loadWebCategories() {
+      const res = await fetch("/api/website/categories?_t=" + Date.now());
+      const out = await res.json();
+      webCategoriesCache = out.data || [];
+
+      const addSel = document.getElementById("wn_cat");
+      if (addSel) {
+        addSel.innerHTML = webCategoriesCache.map(c => `<option value="${c.slug}">${c.name_ta}</option>`).join("") || `<option value="general">General</option>`;
+      }
+      const badgeBox = document.getElementById("wc_cat_badges");
+      if (badgeBox) {
+        badgeBox.innerHTML = webCategoriesCache.map(c => `
+          <span class="px-2.5 py-1 rounded-lg bg-white border border-purple-200 font-bold flex items-center gap-2">
+            🏷️ ${c.name_ta} (${c.slug})
+            <button type="button" onclick="window.deleteWebsiteCategory(${c.id})" class="text-rose-600 font-black cursor-pointer">✖</button>
+          </span>
+        `).join("");
+      }
+    }
+
+    window.addWebsiteCategory = async function() {
+      const name_ta = document.getElementById("wc_new_cat_ta").value;
+      const slug = document.getElementById("wc_new_cat_slug").value;
+      const res = await fetch("/api/website/categories", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name_ta, slug })
+      });
+      const out = await res.json();
+      alert(res.ok ? "✅ " + out.message : "❌ " + out.detail);
+      if (res.ok) {
+        document.getElementById("wc_new_cat_ta").value = "";
+        document.getElementById("wc_new_cat_slug").value = "";
+        loadWebCategories();
+      }
+    };
+
+    window.deleteWebsiteCategory = async function(id) {
+      if (!confirm("இந்த கேட்டகிரியை நீக்கலாமா?")) return;
+      await fetch("/api/website/categories/" + id, { method: "DELETE" });
+      loadWebCategories();
+    };
+
+    async function loadWebProducts() {
+      const box = document.getElementById("webProductsList");
+      const res = await fetch("/api/website/products?_t=" + Date.now());
+      const out = await res.json();
+      webProductsCache = out.data || [];
+
+      if (!webProductsCache.length) {
+        box.innerHTML = `<div class="p-4 text-slate-400 font-bold">நகைகள் ஏதும் இல்லை.</div>`;
+        return;
+      }
+
+      box.innerHTML = webProductsCache.map(it => {
+        const img = (it.images && it.images[0]) ? it.images[0] : "";
+        const catOpts = webCategoriesCache.map(c => `<option value="${c.slug}" ${c.slug === it.category ? "selected" : ""}>${c.name_ta}</option>`).join("");
+        return `
+          <div class="p-3 rounded-xl border border-purple-200 bg-slate-50/60 space-y-2">
+            <div class="flex gap-3">
+              ${img ? `<img src="${img}" class="w-20 h-20 object-cover rounded-xl border">` : `<div class="w-20 h-20 bg-slate-200 rounded-xl flex items-center justify-center">No Img</div>`}
+              <div class="flex-1 space-y-1">
+                <div class="font-black text-purple-950">💎 ${it.product_code}</div>
+                <input id="ep_title_${it.id}" value="${it.title || ""}" class="w-full p-1.5 border rounded font-bold">
+                <select id="ep_cat_${it.id}" class="w-full p-1.5 border rounded">${catOpts}</select>
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <div><span class="text-[10px] font-bold">Gross (g)</span><input id="ep_gross_${it.id}" type="number" step="0.001" value="${it.gross_weight || 0}" class="w-full p-1 border rounded"></div>
+              <div><span class="text-[10px] font-bold">Net (g)</span><input id="ep_net_${it.id}" type="number" step="0.001" value="${it.net_weight || 0}" class="w-full p-1 border rounded"></div>
+              <div><span class="text-[10px] font-bold">Size</span><input id="ep_size_${it.id}" value="${it.size || ""}" class="w-full p-1 border rounded"></div>
+              <div><span class="text-[10px] font-bold">சேதாரம் %</span><input id="ep_waste_${it.id}" type="number" step="0.1" value="${it.wastage_pct || 0}" class="w-full p-1 border rounded"></div>
+              <div><span class="text-[10px] font-bold">செய்கூலி %</span><input id="ep_make_${it.id}" type="number" step="0.1" value="${it.making_pct || 0}" class="w-full p-1 border rounded"></div>
+              <div><span class="text-[10px] font-bold">இதர ₹</span><input id="ep_other_${it.id}" type="number" value="${it.other_cost || 45}" class="w-full p-1 border rounded"></div>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <input id="ep_who_${it.id}" value="${it.who_can_wear || ""}" placeholder="யார் அணியலாம்" class="p-1 border rounded">
+              <input id="ep_files_${it.id}" type="file" multiple accept="image/*" class="p-1 border rounded bg-white text-[10px]">
+            </div>
+            <textarea id="ep_desc_${it.id}" rows="1" class="w-full p-1 border rounded">${it.description || ""}</textarea>
+            <div class="flex gap-2">
+              <button type="button" onclick="window.updateWebsiteProduct(${it.id})" class="flex-1 py-1.5 rounded-lg bg-purple-900 text-amber-300 font-black cursor-pointer">💾 சேமி</button>
+              <button type="button" onclick="window.deleteWebsiteProduct(${it.id})" class="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold cursor-pointer">🗑️</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    window.updateWebsiteProduct = async function(id) {
+      const it = webProductsCache.find(x => x.id === id) || {};
+      const fd = new FormData();
+      fd.append("product_id", id);
+      fd.append("product_code", it.product_code || "");
+      fd.append("title", document.getElementById("ep_title_" + id).value);
+      fd.append("category", document.getElementById("ep_cat_" + id).value);
+      fd.append("gross_weight", document.getElementById("ep_gross_" + id).value);
+      fd.append("net_weight", document.getElementById("ep_net_" + id).value);
+      fd.append("size", document.getElementById("ep_size_" + id).value);
+      fd.append("wastage_pct", document.getElementById("ep_waste_" + id).value);
+      fd.append("making_pct", document.getElementById("ep_make_" + id).value);
+      fd.append("other_cost", document.getElementById("ep_other_" + id).value);
+      fd.append("who_can_wear", document.getElementById("ep_who_" + id).value);
+      fd.append("description", document.getElementById("ep_desc_" + id).value);
+      fd.append("existing_images_json", JSON.stringify(it.images || []));
+
+      const fileInp = document.getElementById("ep_files_" + id);
+      if (fileInp && fileInp.files) {
+        Array.from(fileInp.files).slice(0, 4).forEach(f => fd.append("files", f));
+      }
+
+      const res = await fetch("/api/website/products/save", { method: "POST", body: fd });
+      const out = await res.json();
+      alert(res.ok ? "✅ " + out.message : "❌ " + out.detail);
+      if (res.ok) loadWebProducts();
+    };
+
+    window.createNewWebsiteProduct = async function() {
+      const fd = new FormData();
+      fd.append("product_code", document.getElementById("wn_code").value);
+      fd.append("title", document.getElementById("wn_title").value);
+      fd.append("category", document.getElementById("wn_cat").value);
+      fd.append("who_can_wear", document.getElementById("wn_who").value);
+      fd.append("size", document.getElementById("wn_size").value);
+      fd.append("gross_weight", document.getElementById("wn_gross").value);
+      fd.append("net_weight", document.getElementById("wn_net").value);
+      fd.append("wastage_pct", document.getElementById("wn_waste").value);
+      fd.append("making_pct", document.getElementById("wn_make").value);
+      fd.append("other_cost", document.getElementById("wn_other").value);
+      fd.append("description", document.getElementById("wn_desc").value);
+
+      const fileInp = document.getElementById("wn_files");
+      if (fileInp && fileInp.files) {
+        Array.from(fileInp.files).slice(0, 4).forEach(f => fd.append("files", f));
+      }
+
+      const res = await fetch("/api/website/products/save", { method: "POST", body: fd });
+      const out = await res.json();
+      alert(res.ok ? "🎉 " + out.message : "❌ " + out.detail);
+      if (res.ok) {
+        document.getElementById("wn_code").value = "";
+        document.getElementById("wn_title").value = "";
+        document.getElementById("wn_files").value = "";
+        window.switchWebsiteCmsTab("ITEMS");
+      }
+    };
+
+    window.deleteWebsiteProduct = async function(id) {
+      if (!confirm("இந்த நகையை இணையதளத்திலிருந்து நீக்கலாமா?")) return;
+      await fetch("/api/website/products/" + id, { method: "DELETE" });
+      loadWebProducts();
+    };
+
+    async function loadWebLeads() {
+      const tbody = document.getElementById("wc_leads_tbody");
+      const res = await fetch("/api/website/leads?_t=" + Date.now());
+      const out = await res.json();
+      const rows = out.data || [];
+      tbody.innerHTML = rows.length
+        ? rows.map(r => `<tr><td class="p-2">${String(r.created_at || "").slice(0, 10)}</td><td class="p-2 font-bold">${r.lead_type || "-"}</td><td class="p-2">${r.customer_name || "-"}</td><td class="p-2 font-bold text-purple-900">${r.phone || "-"}</td><td class="p-2">${r.location || "-"}</td><td class="p-2">${r.service_or_budget || ""} ${r.message || ""}</td></tr>`).join("")
+        : `<tr><td colspan="6" class="p-4 text-center text-slate-400">விசாரணைகள் ஏதும் இல்லை</td></tr>`;
+    }
+
+    const obs = new MutationObserver(injectWebsiteMenuButton);
+    obs.observe(document.body, { childList: true, subtree: true });
+    setTimeout(injectWebsiteMenuButton, 500);
+  })();
+</script>
 </body>
 </html>

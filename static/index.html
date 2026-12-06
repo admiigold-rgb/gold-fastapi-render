@@ -22870,8 +22870,8 @@
       }
     }, true);
 
-    // 4. MIS மேல் பட்டன் & MIS பக்கத்திற்குள் உள்ள 2 கார்டுகளையும் (நினைவூட்டல் / இன்சென்டிவ்) கட்டுப்படுத்துதல்
-    let autoSwitchedToIncentive = false;
+    // 4. MIS மேல் பட்டன் & MIS பக்கத்திற்குள் உள்ள 2 கார்டுகள் + கீழ் அட்டவணைப் பெட்டிகளைக் கட்டுப்படுத்துதல்
+    let autoOpenedIncentiveModal = false;
 
     function enforceMisMenuAndCards() {
       const flags = getMisAccessFlags();
@@ -22893,7 +22893,7 @@
 
       if (!flags.canAnyMis) return;
 
-      // MIS பக்கத்திற்குள் உள்ள 2 கார்டு பொத்தான்களைக் கண்டறிதல்
+      // A. MIS பக்கத்திற்குள் உள்ள 2 கார்டு பொத்தான்களைக் கட்டுப்படுத்துதல்
       let reminderCardBtn = null;
       let incentiveCardBtn = null;
 
@@ -22911,30 +22911,38 @@
         }
       });
 
-      // கிளை நினைவூட்டல் கண்காணிப்பு உள்ளடக்கப் பகுதி (அனுமதி இல்லையெனில் மறைத்தல்)
-      document.querySelectorAll("h1, h2, h3, h4, div.font-bold, div.font-extrabold").forEach(el => {
+      // B. கீழே இயல்புநிலையாகத் திறந்திருக்கும் "கிளை வட்டி & கடன் நினைவூட்டல் கண்காணிப்பு" அட்டவணைப் பெட்டியை முழுமையாக மறைத்தல்
+      document.querySelectorAll("h1, h2, h3, h4, div, span").forEach(el => {
         const t = (el.textContent || "").trim();
-        if (t === "கிளை வட்டி & கடன் நினைவூட்டல் கண்காணிப்பு" || t.includes("கிளை வட்டி & கடன் நினைவூட்டல் கண்காணிப்பு")) {
-          const panel = el.closest("div.bg-white, div.rounded-2xl, section") || el.parentElement;
-          if (panel && !panel.innerText.includes("MIS — மேலாண்மை தகவல்")) {
-            panel.style.setProperty("display", flags.canReminder ? "" : "none", "important");
+        if (t === "📞 கிளை வட்டி & கடன் நினைவூட்டல் கண்காணிப்பு" || t === "கிளை வட்டி & கடன் நினைவூட்டல் கண்காணிப்பு") {
+          let outerBox = el.closest("div.bg-white, div.rounded-2xl, div.rounded-xl, section");
+          // தலைப்பு மட்டும் தனி div-ல் இருந்தால் அட்டவணையையும் உள்ளடக்கிய பெரிய பெட்டியை எடுத்தல்
+          if (outerBox && outerBox.parentElement && outerBox.parentElement.innerText.includes("மொத்த முடிந்த சதவீதம்") && !outerBox.parentElement.innerText.includes("MIS — மேலாண்மை தகவல்")) {
+            outerBox = outerBox.parentElement;
           }
-        }
-        if (t.includes("பணியாளர் வணிக இன்சென்டிவ்") || t.includes("புள்ளி விதிகள்")) {
-          const panel = el.closest("div.bg-white, div.rounded-2xl, section") || el.parentElement;
-          if (panel && !panel.innerText.includes("MIS — மேலாண்மை தகவல்")) {
-            panel.style.setProperty("display", flags.canIncentive ? "" : "none", "important");
+          if (outerBox && !outerBox.innerText.includes("MIS — மேலாண்மை தகவல்")) {
+            outerBox.style.setProperty("display", flags.canReminder ? "" : "none", "important");
           }
         }
       });
 
-      // 17B (இன்சென்டிவ்) மட்டும் அனுமதி உள்ளவருக்கு MIS திறந்தவுடன் தானாகவே இன்சென்டிவ் கார்டை கிளிக் செய்தல்
-      if (!flags.canReminder && flags.canIncentive && incentiveCardBtn && incentiveCardBtn.offsetParent !== null && !autoSwitchedToIncentive) {
-        autoSwitchedToIncentive = true;
-        setTimeout(() => incentiveCardBtn.click(), 100);
+      // C. 17B (இன்சென்டிவ்) மட்டும் அனுமதி உள்ளவருக்கு MIS திறந்தவுடன் தானாகவே இன்சென்டிவ் சாரளத்தைத் திறத்தல்
+      const misHeaderVisible = Array.from(document.querySelectorAll("h1, h2, h3, div")).some(
+        el => el.offsetParent !== null && (el.textContent || "").includes("MIS — மேலாண்மை தகவல்")
+      );
+
+      if (misHeaderVisible && !flags.canReminder && flags.canIncentive && !autoOpenedIncentiveModal) {
+        autoOpenedIncentiveModal = true;
+        setTimeout(() => {
+          if (typeof window.openIncentiveDashboardModal === "function") {
+            window.openIncentiveDashboardModal();
+          } else if (incentiveCardBtn) {
+            incentiveCardBtn.click();
+          }
+        }, 120);
       }
-      if (flags.canReminder) {
-        autoSwitchedToIncentive = false;
+      if (!misHeaderVisible) {
+        autoOpenedIncentiveModal = false;
       }
     }
 

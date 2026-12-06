@@ -22912,17 +22912,23 @@
       });
 
       // B. கீழே இயல்புநிலையாகத் திறந்திருக்கும் "கிளை வட்டி & கடன் நினைவூட்டல் கண்காணிப்பு" அட்டவணைப் பெட்டியை முழுமையாக மறைத்தல்
-      document.querySelectorAll("h1, h2, h3, h4, div, span").forEach(el => {
-        const t = (el.textContent || "").trim();
-        if (t === "📞 கிளை வட்டி & கடன் நினைவூட்டல் கண்காணிப்பு" || t === "கிளை வட்டி & கடன் நினைவூட்டல் கண்காணிப்பு") {
-          let outerBox = el.closest("div.bg-white, div.rounded-2xl, div.rounded-xl, section");
-          // தலைப்பு மட்டும் தனி div-ல் இருந்தால் அட்டவணையையும் உள்ளடக்கிய பெரிய பெட்டியை எடுத்தல்
-          if (outerBox && outerBox.parentElement && outerBox.parentElement.innerText.includes("மொத்த முடிந்த சதவீதம்") && !outerBox.parentElement.innerText.includes("MIS — மேலாண்மை தகவல்")) {
-            outerBox = outerBox.parentElement;
+      document.querySelectorAll("div, section, table").forEach(el => {
+        const txt = el.innerText || "";
+        if (
+          txt.includes("மொத்த முடிந்த சதவீதம்") &&
+          txt.includes("வரச் சம்மதித்தவர்கள்") &&
+          !txt.includes("MIS — மேலாண்மை தகவல்")
+        ) {
+          // அந்த அட்டவணைப் பெட்டியின் வெளிப்புற Wrapper வரை சென்று மறைத்தல்
+          let targetBox = el;
+          while (
+            targetBox.parentElement &&
+            !(targetBox.parentElement.innerText || "").includes("MIS — மேலாண்மை தகவல்") &&
+            targetBox.parentElement.tagName !== "BODY"
+          ) {
+            targetBox = targetBox.parentElement;
           }
-          if (outerBox && !outerBox.innerText.includes("MIS — மேலாண்மை தகவல்")) {
-            outerBox.style.setProperty("display", flags.canReminder ? "" : "none", "important");
-          }
+          targetBox.style.setProperty("display", flags.canReminder ? "" : "none", "important");
         }
       });
 

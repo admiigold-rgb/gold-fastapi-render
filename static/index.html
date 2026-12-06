@@ -23001,22 +23001,28 @@
       return isAdmin || perms.can_access_website_cms === true || String(perms.can_access_website_cms) === "true";
     }
 
-    // 1. Admin -> பணியாளர் அனுமதிப் படிவம் திரையில் தெரியும்போது மட்டுமே Checkbox-ஐ இணைத்தல்
+    // 1. Admin -> பணியாளர் அனுமதிப் படிவத்தில் மட்டும் (17B-க்குக் கீழே) Website CMS Checkbox-ஐ இணைத்தல்
     function injectWebsiteCmsPermissionCheckbox() {
       const existing = document.getElementById("label_can_access_website_cms");
       const labels = Array.from(document.querySelectorAll("label"));
       const anchorLabel = labels.find(lbl => {
         if (lbl.id === "label_can_access_website_cms") return false;
-        if (lbl.offsetParent === null) return false; // திரையில் மறைந்திருந்தால் சேர்க்கக் கூடாது
         const t = (lbl.textContent || "").trim();
-        return t.includes("17A.") || t.includes("17B.") || t.includes("16. Company Bank Passbook");
+        return t.includes("17B.") || t.includes("17A.") || t.includes("16. Company Bank Passbook");
       });
 
-      // பணியாளர் அனுமதிப் படிவம் திரையில் இல்லையென்றால் Checkbox-ஐ மறைத்து வைத்தல்
       if (!anchorLabel) {
         if (existing) existing.remove();
         return;
       }
+
+      // அந்தப் படிவம் hidden கிளாஸ் கொண்ட மறைந்த பிரிவுக்குள் இல்லை என்பதை உறுதி செய்தல்
+      const hiddenParent = anchorLabel.closest(".hidden, [style*='display: none'], [style*='display:none']");
+      if (hiddenParent) {
+        if (existing) existing.remove();
+        return;
+      }
+
       if (existing) return;
 
       const cmsLabel = anchorLabel.cloneNode(true);
@@ -23039,13 +23045,8 @@
         cmsLabel.insertAdjacentHTML("beforeend", " <span>🌐 <b>20. Website CMS அணுகல்</b> (தினசரி விலை & நகை அங்காடி படங்கள்)</span>");
       }
 
-      const parentBox = anchorLabel.closest("div.grid, div.space-y-2, div.p-3, div.border") || anchorLabel.parentElement;
-      if (parentBox && parentBox !== document.body) {
-        parentBox.insertAdjacentElement("afterend", cmsLabel);
-        cmsLabel.style.cssText = "display:flex;align-items:center;gap:8px;padding:10px 12px;margin-top:8px;border:1px solid #d8b4fe;border-radius:12px;background:#faf5ff;font-size:12px;cursor:pointer;";
-      } else {
-        anchorLabel.insertAdjacentElement("afterend", cmsLabel);
-      }
+      // 17B வரிக்கு நேர் கீழேயே ஒரே வரிசையில் அழகாக இணைத்தல்
+      anchorLabel.insertAdjacentElement("afterend", cmsLabel);
     }
 
     // 2. Staff Create / Update API அழைப்புகளில் can_access_website_cms மதிப்பை இணைத்தல்

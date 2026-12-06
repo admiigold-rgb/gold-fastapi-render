@@ -296,6 +296,7 @@ class StaffPayload(BaseModel):
     can_view_bank_passbook: bool = False
     can_access_mis: bool = False
     can_access_mis_incentive: bool = False
+    can_access_website_cms: bool = False
     can_manage_bullion: bool = False
     can_view_bullion_dashboard: bool = False
     can_bullion_melt: bool = False
@@ -785,6 +786,7 @@ def staff_unified_login(data: dict):
                 "can_view_bank_passbook": bool(user.get("can_view_bank_passbook", False)),
                 "can_access_mis": bool(user.get("can_access_mis", False)),
                 "can_access_mis_incentive": bool(user.get("can_access_mis_incentive", False)),
+                "can_access_website_cms": bool(user.get("can_access_website_cms", False)),
                 "can_manage_bullion": bool(user.get("can_manage_bullion", False)),
                 "can_view_bullion_dashboard": bool(user.get("can_view_bullion_dashboard", False) or user.get("can_manage_bullion", False)),
                 "can_bullion_melt": bool(user.get("can_bullion_melt", False) or user.get("can_manage_bullion", False)),
@@ -3551,6 +3553,7 @@ def update_staff(staff_id: int, data: dict):
             "can_view_bank_passbook": bool(data.get("can_view_bank_passbook", False)),
             "can_access_mis": bool(data.get("can_access_mis", False)),
             "can_access_mis_incentive": bool(data.get("can_access_mis_incentive", False)),
+            "can_access_website_cms": bool(data.get("can_access_website_cms", False)),
             "can_manage_bullion": bool(data.get("can_manage_bullion", False)),
             "can_view_bullion_dashboard": bool(data.get("can_view_bullion_dashboard", False)),
             "can_bullion_melt": bool(data.get("can_bullion_melt", False)),

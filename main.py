@@ -511,15 +511,26 @@ def api_save_incentive_settings(data: dict):
         raise HTTPException(status_code=500, detail=str(e))
         
 @app.get("/api/incentive/report")
-def api_get_incentive_report(from_date: str = "", to_date: str = "", branch_id: int = 0):
+def api_get_incentive_report(from_date: str = "", to_date: str = "", branch_id: int = 0, staff_id: int = 0):
     try:
+        # 🔒 பயனர் கிளைப் பணியாளரா எனச் சரிபார்த்து, அவருடைய சொந்தக் கிளையை மட்டும் கட்டாயப்படுத்துதல்
+        effective_branch_id = int(branch_id or 0)
+        if staff_id and int(staff_id) > 0:
+            u_chk = supabase.table("mg_staff_users").select("id, role_key, branch_id, can_manage_users").eq("id", int(staff_id)).limit(1).execute().data or []
+            if u_chk:
+                u_obj = u_chk[0]
+                r_up = str(u_obj.get("role_key") or "").upper()
+                is_hq_user = r_up in ["HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO"] or bool(u_obj.get("can_manage_users"))
+                if not is_hq_user:
+                    effective_branch_id = int(u_obj.get("branch_id") or 1)
+
         q = supabase.table("mg_staff_incentive_ledger").select("*").order("id", desc=True)
         if from_date:
             q = q.gte("txn_date", from_date)
         if to_date:
             q = q.lte("txn_date", to_date)
-        if branch_id and int(branch_id) > 0:
-            q = q.eq("branch_id", int(branch_id))
+        if effective_branch_id > 0:
+            q = q.eq("branch_id", effective_branch_id)
         res = q.limit(3000).execute()
         rows = res.data or []
 
@@ -529,22 +540,17 @@ def api_get_incentive_report(from_date: str = "", to_date: str = "", branch_id: 
             visits_q = visits_q.gte("transaction_date", from_date)
         if to_date:
             visits_q = visits_q.lte("transaction_date", to_date)
-        if branch_id and int(branch_id) > 0:
-            visits_q = visits_q.eq("branch_id", int(branch_id))
+        if effective_branch_id > 0:
+            visits_q = visits_q.eq("branch_id", effective_branch_id)
         audited_visits = visits_q.limit(5000).execute().data or []
 
-        # ஆடிட் முடிந்த Ref No / Loan No / Visit / Customer+Date பட்டியலை உருவாக்குதல்
         audited_refs = set()
-        audited_cust_dates = set()
         for v in audited_visits:
-            if v.get("customer_id") and v.get("transaction_date"):
-                audited_cust_dates.add((int(v["customer_id"]), str(v["transaction_date"])))
             for act_item in extract_visit_action_items(v.get("actions_summary") or ""):
                 ref_val = str(act_item.get("ref_no") or "").strip().upper()
                 if ref_val and ref_val != "-":
                     audited_refs.add(ref_val)
 
-        # கடன் / GP / GS / GSS / RD / SI அட்டவணைகளில் ஆடிட் செய்யப்பட்ட visit_id கொண்ட எண்களைச் சேர்த்தல்
         audited_visit_ids = {v["id"] for v in audited_visits if v.get("id")}
         if audited_visit_ids:
             v_id_list = list(audited_visit_ids)

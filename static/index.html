@@ -22965,10 +22965,13 @@
   })();
 </script>
   <!-- 🌐 WEBSITE CMS MODULE (DAILY RATES + JEWELLERY CATALOGUE + WEBSITE LEADS) -->
+<!-- 🌐 WEBSITE CMS MODULE WITH STAFF ROLE-BASED PERMISSION -->
 <script>
   (function initWebsiteCmsModule() {
     if (window._websiteCmsReady) return;
     window._websiteCmsReady = true;
+
+    let cachedStaffListCms = [];
 
     function getLoggedUser() {
       try {
@@ -22989,22 +22992,128 @@
       const role = String(u.role_key || u.role || "").toUpperCase();
       const perms = u.permissions || u;
       const headerTxt = (document.body.innerText || "").slice(0, 700).toUpperCase();
-      return (
+      const isAdmin =
         ["HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO"].includes(role) ||
         perms.can_manage_users === true ||
         headerTxt.includes("ROLE: HQ ADMIN") ||
-        headerTxt.includes("ROLE: ADMIN")
-      );
+        headerTxt.includes("ROLE: ADMIN");
+
+      return isAdmin || perms.can_access_website_cms === true || String(perms.can_access_website_cms) === "true";
     }
 
+    // 1. பணியாளர் அனுமதிப் படிவத்தில் "🌐 Website CMS அணுகல்" Checkbox-ஐ இணைத்தல்
+    function injectWebsiteCmsPermissionCheckbox() {
+      if (document.getElementById("perm_can_access_website_cms")) return;
+
+      const labels = Array.from(document.querySelectorAll("label"));
+      const anchorLabel = labels.find(lbl => {
+        const t = (lbl.textContent || "").trim();
+        return t.includes("17B.") || t.includes("17A.") || t.includes("17. MIS") || t.includes("19C.");
+      });
+      if (!anchorLabel) return;
+
+      const cmsLabel = anchorLabel.cloneNode(true);
+      cmsLabel.id = "label_can_access_website_cms";
+      cmsLabel.dataset.misSplitDone = "1";
+
+      const chk = cmsLabel.querySelector("input[type='checkbox']");
+      if (chk) {
+        chk.id = "perm_can_access_website_cms";
+        chk.name = "can_access_website_cms";
+        chk.checked = false;
+      }
+
+      const span = cmsLabel.querySelector("span");
+      if (span) {
+        span.innerHTML = "🌐 <b>20. Website CMS அணுகல்</b> (தினசரி விலை & நகை அங்காடி படங்கள்)";
+      } else {
+        cmsLabel.innerHTML = "";
+        if (chk) cmsLabel.appendChild(chk);
+        cmsLabel.insertAdjacentHTML("beforeend", " <span>🌐 <b>20. Website CMS அணுகல்</b> (தினசரி விலை & நகை அங்காடி படங்கள்)</span>");
+      }
+
+      const parentBox = anchorLabel.closest("div.grid, div.space-y-2, div.p-3, div.border") || anchorLabel.parentElement;
+      if (parentBox && parentBox !== document.body) {
+        parentBox.insertAdjacentElement("afterend", cmsLabel);
+        cmsLabel.style.cssText = "display:flex;align-items:center;gap:8px;padding:10px 12px;margin-top:8px;border:1px solid #d8b4fe;border-radius:12px;background:#faf5ff;font-size:12px;cursor:pointer;";
+      } else {
+        anchorLabel.insertAdjacentElement("afterend", cmsLabel);
+      }
+    }
+
+    // 2. Staff Create / Update API அழைப்புகளில் can_access_website_cms மதிப்பை இணைத்தல்
+    const origFetchCms = window.fetch.bind(window);
+    window.fetch = async function(resource, config = {}) {
+      const urlStr = typeof resource === "string" ? resource : (resource?.url || "");
+      const method = String(config?.method || "GET").toUpperCase();
+
+      if ((urlStr.includes("/api/admin/staff/create") || urlStr.match(/\/api\/admin\/staff\/\d+/)) && (method === "POST" || method === "PUT")) {
+        try {
+          const cmsChk = document.getElementById("perm_can_access_website_cms");
+          if (cmsChk && config.body && typeof config.body === "string") {
+            const bodyObj = JSON.parse(config.body);
+            bodyObj.can_access_website_cms = !!cmsChk.checked;
+            config = { ...config, body: JSON.stringify(bodyObj) };
+          }
+        } catch (e) {}
+      }
+
+      const resp = await origFetchCms.apply(this, [resource, config]);
+      if (urlStr.includes("/api/admin/staff")) {
+        resp.clone().json().then(d => {
+          if (d && Array.isArray(d.data)) cachedStaffListCms = d.data;
+        }).catch(() => {});
+      }
+      return resp;
+    };
+
+    // 3. Edit Staff அழுத்தும்போது அந்தப் பணியாளரின் can_access_website_cms மதிப்பை Checkbox-ல் நிரப்புதல்
+    document.addEventListener("click", async function(e) {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      const txt = (btn.innerText || "").trim();
+      if (txt.includes("Edit") || txt.includes("திருத்து")) {
+        const row = btn.closest("tr");
+        const rowTxt = row ? row.innerText : "";
+
+        if (!cachedStaffListCms.length) {
+          try {
+            const r = await origFetchCms("/api/admin/staff?_t=" + Date.now());
+            const j = await r.json();
+            if (j && Array.isArray(j.data)) cachedStaffListCms = j.data;
+          } catch (err) {}
+        }
+
+        setTimeout(() => {
+          injectWebsiteCmsPermissionCheckbox();
+          const cmsChk = document.getElementById("perm_can_access_website_cms");
+          if (cmsChk && cachedStaffListCms.length) {
+            const matched = cachedStaffListCms.find(s =>
+              (s.username && rowTxt.includes(s.username)) ||
+              (s.full_name && rowTxt.includes(s.full_name))
+            );
+            if (matched) {
+              cmsChk.checked = matched.can_access_website_cms === true;
+            }
+          }
+        }, 160);
+      }
+    }, true);
+
+    // 4. அனுமதி உள்ளவர்களுக்கு மட்டும் மேல் பட்டையில் "🌐 Website CMS" பொத்தானைக் காட்டுதல்
     function injectWebsiteMenuButton() {
-      if (!canManageWebsite()) return;
-      if (document.getElementById("topMenuBtnWebCms")) return;
+      const allowed = canManageWebsite();
+      const existingBtn = document.getElementById("topMenuBtnWebCms");
+      if (!allowed) {
+        if (existingBtn) existingBtn.remove();
+        return;
+      }
+      if (existingBtn) return;
 
       const allBtns = Array.from(document.querySelectorAll("button"));
       const anchorBtn = allBtns.find(b => {
         const t = (b.innerText || "").trim();
-        return b.offsetParent !== null && (t.includes("MIS") || t.includes("CRM") || t.includes("AMS"));
+        return b.offsetParent !== null && (t.includes("MIS") || t.includes("CRM") || t.includes("AMS") || t.includes("Counter"));
       });
       if (!anchorBtn || !anchorBtn.parentElement) return;
 
@@ -23045,7 +23154,6 @@
           </div>
 
           <div class="p-4 max-h-[78vh] overflow-y-auto space-y-4 text-xs">
-            <!-- TAB 1: DAILY RATES -->
             <div id="webSecRates" class="space-y-3">
               <div id="webRatesMeta" class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 font-bold">தரவுகள் ஏற்றப்படுகின்றன...</div>
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -23079,12 +23187,10 @@
               </button>
             </div>
 
-            <!-- TAB 2: EXISTING JEWELLERY ITEMS -->
             <div id="webSecItems" class="hidden space-y-3">
               <div id="webProductsList" class="grid grid-cols-1 md:grid-cols-2 gap-3">ஏற்றப்படுகிறது...</div>
             </div>
 
-            <!-- TAB 3: ADD NEW JEWELLERY -->
             <div id="webSecAdd" class="hidden space-y-3">
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div><label class="font-bold">நகை குறியீட்டு எண்*</label><input id="wn_code" placeholder="MGS-001" class="w-full p-2 border rounded-lg mt-1"></div>
@@ -23105,7 +23211,6 @@
               </button>
             </div>
 
-            <!-- TAB 4: CATEGORIES & LEADS -->
             <div id="webSecCats" class="hidden space-y-4">
               <div class="p-3 rounded-xl border border-purple-200 bg-purple-50/40 space-y-2">
                 <div class="font-black text-purple-950">🏷️ புதிய கேட்டகிரி சேர்த்தல்</div>
@@ -23139,6 +23244,7 @@
     let webProductsCache = [];
 
     window.openWebsiteCmsModal = function() {
+      if (!canManageWebsite()) return alert("⛔ உங்களுக்கு Website CMS அணுகல் இல்லை!");
       ensureWebsiteCmsModal();
       const m = document.getElementById("websiteCmsModal");
       m.classList.remove("hidden");
@@ -23191,7 +23297,7 @@
         silver_1g: Number(document.getElementById("wc_s_1g").value),
         silver_1kg: Number(document.getElementById("wc_s_1kg").value),
         jewel_loan_max: Number(document.getElementById("wc_loan_max").value),
-        updated_by: u.full_name || u.username || "HQ Admin"
+        updated_by: u.full_name || u.username || "Authorized Staff"
       };
       const res = await fetch("/api/website/daily-rates", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
@@ -23362,9 +23468,15 @@
         : `<tr><td colspan="6" class="p-4 text-center text-slate-400">விசாரணைகள் ஏதும் இல்லை</td></tr>`;
     }
 
-    const obs = new MutationObserver(injectWebsiteMenuButton);
+    const obs = new MutationObserver(() => {
+      injectWebsiteCmsPermissionCheckbox();
+      injectWebsiteMenuButton();
+    });
     obs.observe(document.body, { childList: true, subtree: true });
-    setTimeout(injectWebsiteMenuButton, 500);
+    setTimeout(() => {
+      injectWebsiteCmsPermissionCheckbox();
+      injectWebsiteMenuButton();
+    }, 500);
   })();
 </script>
 </body>

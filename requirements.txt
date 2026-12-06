@@ -6,3 +6,4 @@ requests
 python-dotenv
 opentelemetry-api==1.28.2
 opentelemetry-sdk==1.28.2
+python-multipart

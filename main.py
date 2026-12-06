@@ -2,6 +2,7 @@ import os
 import json
 import random
 import requests
+import UploadFile, File, Form
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -9015,3 +9016,167 @@ def get_hq_live_pending_pulse():
         "total_pending": total_pending,
         "active_queues": active_queues
     }
+
+# =========================================================================
+# 🌐 WEBSITE CMS (DAILY RATES + JEWELLERY CATALOGUE + WEBSITE LEADS)
+# =========================================================================
+
+@app.get("/api/website/daily-rates")
+def api_get_website_daily_rates():
+    try:
+        res = supabase.table("daily_rates").select("*").eq("id", 1).limit(1).execute()
+        data = res.data[0] if (res and res.data) else {}
+        return {"status": "success", "data": data}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/website/daily-rates")
+def api_update_website_daily_rates(payload: dict):
+    try:
+        upsert_data = {
+            "id": 1,
+            "gold_22k_1g": int(payload.get("gold_22k_1g", 7150)),
+            "gold_22k_8g": int(payload.get("gold_22k_8g", 57200)),
+            "gold_24k_1g": int(payload.get("gold_24k_1g", 7790)),
+            "silver_1g": float(payload.get("silver_1g", 99.0)),
+            "silver_1kg": int(payload.get("silver_1kg", 99000)),
+            "jewel_loan_max": int(payload.get("jewel_loan_max", 5600)),
+            "updated_at": datetime.now().isoformat(),
+            "updated_by": str(payload.get("updated_by") or "HQ Admin")
+        }
+        supabase.table("daily_rates").upsert(upsert_data).execute()
+        return {"status": "success", "message": "புதிய தங்க/வெள்ளி விலைகள் www.muthusisegold.com இணையதளத்தில் நேரலையாகிவிட்டன!"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/website/categories")
+def api_get_jewellery_categories():
+    try:
+        res = supabase.table("jewellery_categories").select("*").order("id").execute()
+        return {"status": "success", "data": res.data or []}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/website/categories")
+def api_add_jewellery_category(payload: dict):
+    try:
+        name_ta = str(payload.get("name_ta") or "").strip()
+        slug = str(payload.get("slug") or "").strip().lower()
+        if not name_ta or not slug:
+            raise HTTPException(status_code=400, detail="தமிழ் பெயர் மற்றும் ஆங்கில Slug இரண்டும் அவசியம்")
+        supabase.table("jewellery_categories").insert({"slug": slug, "name_ta": name_ta}).execute()
+        return {"status": "success", "message": "புதிய கேட்டகிரி சேர்க்கப்பட்டது!"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.delete("/api/website/categories/{cat_id}")
+def api_delete_jewellery_category(cat_id: int):
+    try:
+        supabase.table("jewellery_categories").delete().eq("id", cat_id).execute()
+        return {"status": "success", "message": "கேட்டகிரி நீக்கப்பட்டது!"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/website/products")
+def api_get_jewellery_products():
+    try:
+        res = supabase.table("jewellery_products").select("*").order("created_at", desc=True).execute()
+        return {"status": "success", "data": res.data or []}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/website/products/save")
+async def api_save_jewellery_product(
+    product_id: Optional[int] = Form(None),
+    product_code: str = Form(""),
+    title: str = Form(...),
+    category: str = Form("general"),
+    who_can_wear: str = Form("பெண்கள்"),
+    size: str = Form(""),
+    gross_weight: float = Form(0.0),
+    net_weight: float = Form(0.0),
+    wastage_pct: float = Form(0.0),
+    making_pct: float = Form(0.0),
+    other_cost: float = Form(45.0),
+    description: str = Form(""),
+    existing_images_json: str = Form("[]"),
+    files: List[UploadFile] = File(default=[])
+):
+    try:
+        try:
+            img_urls = json.loads(existing_images_json) if existing_images_json else []
+        except Exception:
+            img_urls = []
+
+        valid_files = [f for f in (files or []) if f and f.filename]
+        if valid_files:
+            img_urls = []
+            ts = int(datetime.now().timestamp())
+            code_clean = (product_code or "MGS").strip().replace(" ", "_")
+            for idx, f in enumerate(valid_files[:4]):
+                ext = f.filename.split(".")[-1] if "." in f.filename else "jpg"
+                fpath = f"products/{code_clean}_{idx+1}_{ts}.{ext}"
+                content = await f.read()
+                supabase.storage.from_("jewellery-images").upload(
+                    fpath, content, {"content-type": f.content_type or "image/jpeg"}
+                )
+                pub_url = supabase.storage.from_("jewellery-images").get_public_url(fpath)
+                img_urls.append(pub_url)
+
+        if product_id and int(product_id) > 0:
+            payload = {
+                "title": title.strip(),
+                "category": category.strip(),
+                "gross_weight": float(gross_weight),
+                "net_weight": float(net_weight),
+                "size": size.strip(),
+                "wastage_pct": float(wastage_pct),
+                "making_pct": float(making_pct),
+                "other_cost": float(other_cost),
+                "who_can_wear": who_can_wear.strip(),
+                "description": description.strip(),
+                "images": img_urls,
+                "updated_at": datetime.now().isoformat()
+            }
+            supabase.table("jewellery_products").update(payload).eq("id", int(product_id)).execute()
+            return {"status": "success", "message": "நகை விவரங்கள் வெற்றிகரமாகப் புதுப்பிக்கப்பட்டன!"}
+        else:
+            if not product_code.strip() or not img_urls:
+                raise HTTPException(status_code=400, detail="நகை குறியீட்டு எண் மற்றும் குறைந்தது 1 புகைப்படம் கட்டாயம்!")
+            payload = {
+                "product_code": product_code.strip(),
+                "title": title.strip(),
+                "category": category.strip(),
+                "who_can_wear": who_can_wear.strip(),
+                "size": size.strip(),
+                "gross_weight": float(gross_weight),
+                "net_weight": float(net_weight),
+                "wastage_pct": float(wastage_pct),
+                "making_pct": float(making_pct),
+                "other_cost": float(other_cost),
+                "description": description.strip(),
+                "images": img_urls,
+                "is_active": True
+            }
+            supabase.table("jewellery_products").insert(payload).execute()
+            return {"status": "success", "message": "புதிய நகை வெற்றிகரமாக வெளியிடப்பட்டது!"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.delete("/api/website/products/{prod_id}")
+def api_delete_jewellery_product(prod_id: int):
+    try:
+        supabase.table("jewellery_products").delete().eq("id", prod_id).execute()
+        return {"status": "success", "message": "நகை நீக்கப்பட்டது!"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/website/leads")
+def api_get_website_leads():
+    try:
+        res = supabase.table("website_leads").select("*").order("created_at", desc=True).limit(200).execute()
+        return {"status": "success", "data": res.data or []}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

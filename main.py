@@ -2546,12 +2546,17 @@ def settle_with_otp(data: SettleWithOtpPayload):
 @app.get("/api/packets/list")
 def get_gold_packets(branch_id: Optional[int] = None, role: str = "BRANCH"):
     try:
-        # 1. 1,000-க்கும் மேற்பட்ட அனைத்து வாடிக்கையாளர்களையும் முழுமையாக எடுத்தல் (பெயர் '-' வராமல் இருக்க)
-        cust_rows = _fetch_all_rows_paginated("mg_customers", "id, name, full_name, customer_name, mobile")
+        # 1. அனைத்து வாடிக்கையாளர்களையும் (id, name, mobile மட்டும்) முழுமையாக எடுத்தல்
         c_map = {}
-        for c in cust_rows:
-            c_name = c.get("name") or c.get("full_name") or c.get("customer_name") or "-"
-            c_map[c["id"]] = {"name": c_name, "mobile": c.get("mobile") or "-"}
+        try:
+            cust_rows = _fetch_all_rows_paginated("mg_customers", "id, name, mobile")
+            for c in cust_rows:
+                c_map[c["id"]] = {
+                    "name": c.get("name") or "-",
+                    "mobile": c.get("mobile") or "-"
+                }
+        except Exception as ce:
+            print("Customer map fallback note:", ce)
 
         br_res = supabase.table("mg_branches").select("id, branch_name, branch_code").execute()
         b_map = {b["id"]: b for b in (br_res.data or [])}
@@ -2575,7 +2580,7 @@ def get_gold_packets(branch_id: Optional[int] = None, role: str = "BRANCH"):
             "mg_gold_packets",
             "*",
             eq_filters=eq_flt if eq_flt else None,
-            order_col="updated_at",
+            order_col="id",
             desc=True
         )
 

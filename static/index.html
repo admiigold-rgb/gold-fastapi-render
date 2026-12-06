@@ -22703,13 +22703,13 @@
       };
     }
 
-    // 1. பணியாளர் அனுமதிப் படிவத்தில் 17-வது விருப்பத்தை இரண்டாகப் பிரித்துக் காட்டுதல்
+    // 1. பணியாளர் அனுமதிப் படிவத்தில் 17-வது விருப்பத்தைத் தெளிவாக 17A & 17B எனப் பிரித்தல்
     function splitMisCheckboxInStaffForm() {
       const labels = Array.from(document.querySelectorAll("label"));
       const oldMisLabel = labels.find(lbl => {
         if (lbl.dataset.misSplitDone) return false;
         const txt = (lbl.textContent || "").trim();
-        return txt.includes("MIS மெனு") || txt.includes("கிளை நினைவூட்டல் கண்காணிப்பு அணுகல்");
+        return txt.includes("17. MIS மெனு") || txt.includes("MIS Menu Access");
       });
 
       if (!oldMisLabel) return;
@@ -22718,16 +22718,21 @@
 
       oldMisLabel.dataset.misSplitDone = "1";
 
-      // 17A: கிளை நினைவூட்டல் கண்காணிப்பு அணுகல் (பழைய can_access_mis Checkbox)
-      Array.from(oldMisLabel.childNodes).forEach(node => {
-        if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
-          node.textContent = " 17A. கிளை நினைவூட்டல் கண்காணிப்பு அணுகல் (MIS - Reminder Monitoring)";
-        }
-      });
+      // 17A: முதல் வரியின் பெயரை மாற்றுதல் (span இருந்தாலும் இல்லாவிட்டாலும் மாற்றும்)
+      const firstSpan = oldMisLabel.querySelector("span");
+      if (firstSpan) {
+        firstSpan.innerHTML = "📊 <b>17A. கிளை நினைவூட்டல் கண்காணிப்பு அணுகல்</b> (MIS - Reminder Monitoring)";
+      } else {
+        oldMisLabel.innerHTML = "";
+        oldMisLabel.appendChild(origChk);
+        oldMisLabel.insertAdjacentHTML("beforeend", " <span>📊 <b>17A. கிளை நினைவூட்டல் கண்காணிப்பு அணுகல்</b> (MIS - Reminder Monitoring)</span>");
+      }
 
-      // 17B: பணியாளர் வணிக இன்சென்டிவ் & புள்ளி மேலாண்மை (புதிய can_access_mis_incentive Checkbox)
-      if (!document.getElementById("perm_can_access_mis_incentive")) {
-        const incLabel = oldMisLabel.cloneNode(true);
+      // 17B: இரண்டாவது வரியை உருவாக்கிப் பெயரை மாற்றுதல்
+      let incLabel = document.getElementById("label_can_access_mis_incentive");
+      if (!incLabel) {
+        incLabel = oldMisLabel.cloneNode(true);
+        incLabel.id = "label_can_access_mis_incentive";
         incLabel.dataset.misSplitDone = "1";
         const incChk = incLabel.querySelector("input[type='checkbox']");
         if (incChk) {
@@ -22735,11 +22740,10 @@
           incChk.name = "can_access_mis_incentive";
           incChk.checked = false;
         }
-        Array.from(incLabel.childNodes).forEach(node => {
-          if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
-            node.textContent = " 17B. பணியாளர் வணிக இன்சென்டிவ் & புள்ளி மேலாண்மை (MIS - Incentive & Points)";
-          }
-        });
+        const incSpan = incLabel.querySelector("span");
+        if (incSpan) {
+          incSpan.innerHTML = "🏆 <b>17B. பணியாளர் வணிக இன்சென்டிவ் & புள்ளி மேலாண்மை</b> (MIS - Incentive & Points)";
+        }
         oldMisLabel.insertAdjacentElement("afterend", incLabel);
       }
     }

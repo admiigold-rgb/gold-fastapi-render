@@ -41,6 +41,65 @@ app.add_middleware(
 if os.path.exists("static"):
     app.mount("/static", StaticFiles(directory="static"), name="static")
 
+# 👇 புதிதாக இணைக்கப்படும் GZip வேகப்படுத்தி & Duplicate தடுப்பு 👇
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
+import hashlib
+import time
+
+app.add_middleware(GZipMiddleware, minimum_size=800)
+
+_RECENT_POST_LOCKS = {}
+
+@app.middleware("http")
+async def prevent_duplicate_post_middleware(request: Request, call_next):
+    if request.method == "POST" and request.url.path.startswith("/api/"):
+        # OTP சரிபார்ப்பு மற்றும் Login தவிர மற்ற அனைத்து POST கோரிக்கைகளுக்கும் Duplicate பாதுகாப்பு
+        if not any(x in request.url.path for x in ["/auth/staff-login", "/otp/verify", "/products/save"]):
+            raw_body = await request.body()
+            sig_raw = f"{request.url.path}:{raw_body.decode('utf-8', errors='ignore')}"
+            sig_hash = hashlib.sha256(sig_raw.encode("utf-8")).hexdigest()
+            now_t = time.time()
+
+            # பழைய பதிவுகளைச் சுத்தம் செய்தல்
+            expired_keys = [k for k, v in _RECENT_POST_LOCKS.items() if (now_t - v["ts"]) > 10.0]
+            for k in expired_keys:
+                _RECENT_POST_LOCKS.pop(k, None)
+
+            if sig_hash in _RECENT_POST_LOCKS:
+                cached = _RECENT_POST_LOCKS[sig_hash]
+                if cached.get("response_body") is not None:
+                    return JSONResponse(content=cached["response_body"], status_code=cached.get("status_code", 200))
+                return JSONResponse(
+                    content={"status": "success", "message": "⏳ உங்கள் முந்தைய கோரிக்கை ஏற்கனவே செயலாக்கப்படுகிறது!"},
+                    status_code=200
+                )
+
+            _RECENT_POST_LOCKS[sig_hash] = {"ts": now_t, "response_body": None, "status_code": 200}
+
+            async def receive():
+                return {"type": "http.request", "body": raw_body}
+
+            request = Request(request.scope, receive)
+            response = await call_next(request)
+
+            # பதிலைப் பதிவு செய்து அடுத்த 10 வினாடிகளுக்கு அதே கோரிக்கை வந்தால் இதையே திருப்பித் தருதல்
+            try:
+                resp_chunks = [chunk async for chunk in response.body_iterator]
+                full_resp_bytes = b"".join(resp_chunks)
+                parsed_json = json.loads(full_resp_bytes.decode("utf-8"))
+                _RECENT_POST_LOCKS[sig_hash] = {
+                    "ts": now_t,
+                    "response_body": parsed_json,
+                    "status_code": response.status_code
+                }
+                return JSONResponse(content=parsed_json, status_code=response.status_code)
+            except Exception:
+                _RECENT_POST_LOCKS.pop(sig_hash, None)
+                return response
+
+    return await call_next(request)
+
 def send_fast2sms_otp(mobile_no: str, otp_code: str, customer_name: str, amount: float, txn_type: str = "receive"):
     try:
         api_key = os.getenv("FAST2SMS_API_KEY", "eBGQYanRZNKVCpMSg3KB5kUxY2QhDnOjxesh3Hqr7FOG792XV9wut4TPhQia")

@@ -23757,5 +23757,47 @@
     };
   })();
 </script>
+  <!-- ⚡ AUTO IMAGE COMPRESSOR (5MB -> 70KB FAST UPLOAD & LOAD) -->
+<script>
+  (function initAutoImageCompressor() {
+    if (window._imgCompressReady) return;
+    window._imgCompressReady = true;
+
+    const origReadAsDataURL = FileReader.prototype.readAsDataURL;
+    FileReader.prototype.readAsDataURL = function(file) {
+      if (file && file.type && file.type.startsWith("image/") && file.size > 150000) {
+        const readerInstance = this;
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = function() {
+          URL.revokeObjectURL(url);
+          const maxDim = 900;
+          let w = img.width, h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w > h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+            else { w = Math.round((w * maxDim) / h); h = maxDim; }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.68);
+          Object.defineProperty(readerInstance, "result", { value: compressedDataUrl });
+          if (typeof readerInstance.onload === "function") {
+            readerInstance.onload({ target: readerInstance });
+          }
+          readerInstance.dispatchEvent(new Event("load"));
+        };
+        img.onerror = function() {
+          origReadAsDataURL.call(readerInstance, file);
+        };
+        img.src = url;
+        return;
+      }
+      return origReadAsDataURL.call(this, file);
+    };
+  })();
+</script>
 </body>
 </html>

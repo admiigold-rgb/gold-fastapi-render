@@ -3438,11 +3438,42 @@ def approve_rd_benefit(data: dict):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
         
-# Schemes, Banks, Gold Rate, Branches, Staff
+# ==============================================================================
+# ⚡ 5-MINUTE SERVER RAM CACHE FOR MASTER DATA (BRANCHES, SCHEMES, RATES, STAFF)
+# ==============================================================================
+_MASTER_RAM_CACHE = {}
+_MASTER_CACHE_TTL = 300  # 5 நிமிடங்கள் (300 வினாடிகள்)
+
+
+def _get_master_cache(key: str):
+    entry = _MASTER_RAM_CACHE.get(key)
+    if entry and (time.time() - entry["ts"]) < _MASTER_CACHE_TTL:
+        return entry["data"]
+    return None
+
+
+def _set_master_cache(key: str, data: Any):
+    _MASTER_RAM_CACHE[key] = {"ts": time.time(), "data": data}
+    return data
+
+
+def _clear_master_cache(*keys: str):
+    if not keys:
+        _MASTER_RAM_CACHE.clear()
+        return
+    for k in keys:
+        _MASTER_RAM_CACHE.pop(k, None)
+
+
+# Schemes, Banks, Gold Rate, Branches, Staff (With Instant Cache Invalidation)
 @app.get("/api/admin/schemes")
 def get_loan_schemes():
+    cached = _get_master_cache("loan_schemes")
+    if cached is not None:
+        return cached
     res = supabase.table("mg_loan_schemes").select("*").order("id", desc=True).execute()
-    return {"status": "success", "data": res.data or []}
+    return _set_master_cache("loan_schemes", {"status": "success", "data": res.data or []})
+
 
 @app.post("/api/admin/scheme/create")
 def create_loan_scheme(data: LoanSchemePayload):
@@ -3450,12 +3481,16 @@ def create_loan_scheme(data: LoanSchemePayload):
     if check.data:
         raise HTTPException(status_code=400, detail="திட்டக் குறியீடு ஏற்கனவே உள்ளது.")
     res = supabase.table("mg_loan_schemes").insert(data.model_dump()).execute()
+    _clear_master_cache("loan_schemes")
     return {"status": "success", "message": "புதிய நகைக்கடன் திட்டம் உருவாக்கப்பட்டது.", "data": res.data}
+
 
 @app.delete("/api/admin/scheme/{scheme_id}")
 def delete_loan_scheme(scheme_id: int):
     supabase.table("mg_loan_schemes").delete().eq("id", scheme_id).execute()
+    _clear_master_cache("loan_schemes")
     return {"status": "success", "message": "திட்டம் நீக்கப்பட்டது."}
+
 
 @app.put("/api/admin/scheme/{scheme_id}")
 def update_loan_scheme(scheme_id: int, data: LoanSchemePayload):
@@ -3465,7 +3500,9 @@ def update_loan_scheme(scheme_id: int, data: LoanSchemePayload):
     res = supabase.table("mg_loan_schemes").update(data.model_dump()).eq("id", scheme_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="திட்டம் கண்டறியப்படவில்லை.")
+    _clear_master_cache("loan_schemes")
     return {"status": "success", "message": "திட்ட விவரங்கள் வெற்றிகரமாகப் புதுப்பிக்கப்பட்டன!", "data": res.data}
+
 
 @app.patch("/api/admin/scheme/{scheme_id}/toggle-active")
 def toggle_loan_scheme_active(scheme_id: int):
@@ -3475,23 +3512,33 @@ def toggle_loan_scheme_active(scheme_id: int):
     current_status = curr.data[0].get("is_active")
     new_status = False if current_status is not False else True
     supabase.table("mg_loan_schemes").update({"is_active": new_status}).eq("id", scheme_id).execute()
+    _clear_master_cache("loan_schemes")
     status_text = "Active (செயலில்)" if new_status else "Deactive (நிறுத்தப்பட்டது)"
     return {"status": "success", "message": f"திட்டத்தின் நிலை '{status_text}' என மாற்றப்பட்டது!", "is_active": new_status}
 
+
 @app.get("/api/admin/company-banks")
 def get_company_banks():
+    cached = _get_master_cache("company_banks")
+    if cached is not None:
+        return cached
     res = supabase.table("mg_company_banks").select("*").eq("is_active", True).order("id", desc=True).execute()
-    return {"status": "success", "data": res.data or []}
+    return _set_master_cache("company_banks", {"status": "success", "data": res.data or []})
+
 
 @app.post("/api/admin/company-bank/create")
 def create_company_bank(data: CompanyBankPayload):
     res = supabase.table("mg_company_banks").insert(data.model_dump()).execute()
+    _clear_master_cache("company_banks")
     return {"status": "success", "message": "நிறுவன வங்கி கணக்கு சேர்க்கப்பட்டது.", "data": res.data}
+
 
 @app.delete("/api/admin/company-bank/{bank_id}")
 def delete_company_bank(bank_id: int):
     supabase.table("mg_company_banks").delete().eq("id", bank_id).execute()
+    _clear_master_cache("company_banks")
     return {"status": "success", "message": "வங்கி கணக்கு நீக்கப்பட்டது."}
+
 
 # ==============================================================================
 # 💰 தங்கத் தரம் & விலை நிர்ணயம் (Admin Gold Purity & Rate Management APIs)
@@ -3503,16 +3550,22 @@ class GoldPurityRatePayload(BaseModel):
     sort_order: int = 1
     is_active: bool = True
 
+
 @app.get("/api/admin/gold-purity-rates")
 def get_all_gold_purity_rates(include_inactive: bool = False):
     try:
+        cache_k = f"gold_purity_rates_{int(bool(include_inactive))}"
+        cached = _get_master_cache(cache_k)
+        if cached is not None:
+            return cached
         q = supabase.table("mg_gold_purity_rates").select("*")
         if not include_inactive:
             q = q.eq("is_active", True)
         res = q.order("sort_order", desc=False).order("id", desc=False).execute()
-        return {"status": "success", "data": res.data or []}
+        return _set_master_cache(cache_k, {"status": "success", "data": res.data or []})
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"தங்கத் தரம் பட்டியல் பிழை: {str(e)}")
+
 
 @app.post("/api/admin/gold-purity-rate/save")
 def save_gold_purity_rate(data: GoldPurityRatePayload):
@@ -3541,31 +3594,38 @@ def save_gold_purity_rate(data: GoldPurityRatePayload):
             res = supabase.table("mg_gold_purity_rates").insert(payload).execute()
             msg = f"புதிய தங்கத் தரம் '{label} ({code})' (₹{rate:,.2f}/g) சேர்க்கப்பட்டது!"
 
+        _clear_master_cache("gold_purity_rates_0", "gold_purity_rates_1", "gold_rate_today")
         return {"status": "success", "message": msg, "data": res.data}
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"தங்க விலை சேமிப்பு பிழை: {str(e)}")
 
+
 @app.delete("/api/admin/gold-purity-rate/{rate_id}")
 def delete_gold_purity_rate(rate_id: int):
     try:
         supabase.table("mg_gold_purity_rates").delete().eq("id", rate_id).execute()
+        _clear_master_cache("gold_purity_rates_0", "gold_purity_rates_1", "gold_rate_today")
         return {"status": "success", "message": "தங்கத் தரம் நீக்கப்பட்டது."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
 
 # பழைய /api/admin/gold-rate/today அழைப்புகளைப் புதிய அட்டவணையுடன் இணைத்தல்
 @app.get("/api/admin/gold-rate/today")
 def get_today_gold_rate():
     try:
+        cached = _get_master_cache("gold_rate_today")
+        if cached is not None:
+            return cached
         res = supabase.table("mg_gold_purity_rates").select("*").eq("is_active", True).order("sort_order", desc=False).execute()
         rates_list = res.data or []
         rate_map = {r["purity_code"].upper(): float(r["rate_per_gram"]) for r in rates_list}
         r_24k = rate_map.get("24K", 0.0)
         r_22k = rate_map.get("916", rate_map.get("22CT", 0.0))
         r_18k = rate_map.get("18CT", 0.0)
-        return {
+        out = {
             "status": "success",
             "data": {
                 "rate_24k_per_gram": r_24k,
@@ -3574,34 +3634,50 @@ def get_today_gold_rate():
                 "purity_rates": rates_list
             }
         }
+        return _set_master_cache("gold_rate_today", out)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @app.get("/api/admin/branches")
 def get_branches():
+    cached = _get_master_cache("branches")
+    if cached is not None:
+        return cached
     res = supabase.table("mg_branches").select("*").order("id", desc=True).execute()
-    return {"status": "success", "data": res.data or []}
+    return _set_master_cache("branches", {"status": "success", "data": res.data or []})
+
 
 @app.post("/api/admin/branch/create")
 def create_branch(data: BranchPayload):
     res = supabase.table("mg_branches").insert(data.model_dump()).execute()
+    _clear_master_cache("branches")
     return {"status": "success", "message": "கிளை உருவாக்கப்பட்டது.", "data": res.data}
+
 
 @app.put("/api/admin/branch/{branch_id}")
 def update_branch(branch_id: int, data: BranchPayload):
     supabase.table("mg_branches").update(data.model_dump()).eq("id", branch_id).execute()
+    _clear_master_cache("branches")
     return {"status": "success", "message": "கிளை விபரங்கள் புதுப்பிக்கப்பட்டன."}
+
 
 @app.delete("/api/admin/branch/{branch_id}")
 def delete_branch(branch_id: int):
     supabase.table("mg_branches").delete().eq("id", branch_id).execute()
+    _clear_master_cache("branches")
     return {"status": "success", "message": "கிளை நீக்கப்பட்டது."}
+
 
 @app.get("/api/admin/staff")
 @app.get("/api/admin/staff/list")
 def get_staff_list():
+    cached = _get_master_cache("staff_list")
+    if cached is not None:
+        return cached
     res = supabase.table("mg_staff_users").select("*, mg_branches(branch_name)").order("id", desc=True).execute()
-    return {"status": "success", "data": res.data or []}
+    return _set_master_cache("staff_list", {"status": "success", "data": res.data or []})
+
 
 @app.post("/api/admin/staff/create")
 def create_staff(data: StaffPayload):
@@ -3612,7 +3688,9 @@ def create_staff(data: StaffPayload):
     if not staff_record.get("password"):
         staff_record["password"] = "gold123"
     res = supabase.table("mg_staff_users").insert(staff_record).execute()
+    _clear_master_cache("staff_list")
     return {"status": "success", "message": "பணியாளர் கணக்கு உருவாக்கப்பட்டது.", "data": res.data}
+
 
 @app.put("/api/admin/staff/{staff_id}")
 def update_staff(staff_id: int, data: dict):
@@ -3675,20 +3753,23 @@ def update_staff(staff_id: int, data: dict):
             "can_rms_release_request": bool(data.get("can_rms_release_request", False)),
             "can_rms_release_approve": bool(data.get("can_rms_release_approve", False)),
             "can_rms_print_notice": bool(data.get("can_rms_print_notice", False)),
-            
         }
         if data.get("password"):
             update_dict["password"] = data.get("password")
 
         supabase.table("mg_staff_users").update(update_dict).eq("id", staff_id).execute()
+        _clear_master_cache("staff_list")
         return {"status": "success", "message": "பணியாளர் விவரங்கள் வெற்றிகரமாகப் புதுப்பிக்கப்பட்டன!"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @app.delete("/api/admin/staff/{staff_id}")
 def delete_staff(staff_id: int):
     supabase.table("mg_staff_users").delete().eq("id", staff_id).execute()
+    _clear_master_cache("staff_list")
     return {"status": "success", "message": "பணியாளர் நீக்கப்பட்டது."}
+
 
 @app.patch("/api/admin/staff/{staff_id}/toggle-active")
 def toggle_staff_active_status(staff_id: int):
@@ -3699,13 +3780,13 @@ def toggle_staff_active_status(staff_id: int):
         current_active = curr.data[0].get("is_active")
         new_active = False if current_active is not False else True
         supabase.table("mg_staff_users").update({"is_active": new_active}).eq("id", staff_id).execute()
+        _clear_master_cache("staff_list")
         st_txt = "Active (பணியில் உள்ளார்)" if new_active else "Inactive (பணியிலிருந்து நீக்கப்பட்டார்)"
         return {"status": "success", "message": f"{curr.data[0]['full_name']} நிலை '{st_txt}' என மாற்றப்பட்டது!", "is_active": new_active}
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-
 @app.post("/api/bank/request-transfer")
 def create_bank_transfer(data: BankTransferPayload):
     record = data.model_dump()
@@ -5689,11 +5770,16 @@ def toggle_bank_ledger_reconcile(entry_id: int):
         raise HTTPException(status_code=500, detail=str(e))
 
 # ==============================================================================
-# 🔐 வங்கி வாரியான லாக்கர் மேலாண்மை API-கள் (Admin Bank Lockers)
+# 🔐 வங்கி வாரியான லாக்கர் மேலாண்மை API-கள் (Admin Bank Lockers - Cached)
 # ==============================================================================
 @app.get("/api/admin/bank-lockers")
 def get_admin_bank_lockers(company_bank_id: int = 0, include_inactive: bool = False):
     try:
+        cache_k = f"bank_lockers_{int(company_bank_id or 0)}_{int(bool(include_inactive))}"
+        cached = _get_master_cache(cache_k)
+        if cached is not None:
+            return cached
+
         bk_res = supabase.table("mg_company_banks").select("id, bank_name, account_no, branch_name").execute().data or []
         b_map = {b["id"]: f"{b['bank_name']} - {b['account_no']} ({b.get('branch_name','')})" for b in bk_res}
 
@@ -5705,9 +5791,33 @@ def get_admin_bank_lockers(company_bank_id: int = 0, include_inactive: bool = Fa
         rows = q.execute().data or []
         for r in rows:
             r["bank_label"] = b_map.get(r.get("company_bank_id"), "-")
-        return {"status": "success", "data": rows}
+        return _set_master_cache(cache_k, {"status": "success", "data": rows})
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+def _clear_bank_locker_cache():
+    for k in list(_MASTER_RAM_CACHE.keys()):
+        if k.startswith("bank_lockers_"):
+            _MASTER_RAM_CACHE.pop(k, None)
+
+_CUSTOMER_DIR_CACHE = {"ts": 0.0, "map": {}}
+
+
+def get_cached_customer_map() -> dict:
+    now_t = time.time()
+    if _CUSTOMER_DIR_CACHE["map"] and (now_t - _CUSTOMER_DIR_CACHE["ts"]) < 60.0:
+        return _CUSTOMER_DIR_CACHE["map"]
+    rows = _fetch_all_rows_paginated("mg_customers", "id, name, mobile")
+    c_map = {c["id"]: {"id": c["id"], "name": c.get("name") or "-", "mobile": c.get("mobile") or "-"} for c in rows}
+    _CUSTOMER_DIR_CACHE["ts"] = now_t
+    _CUSTOMER_DIR_CACHE["map"] = c_map
+    return c_map
+
+
+def clear_cached_customer_map():
+    _CUSTOMER_DIR_CACHE["ts"] = 0.0
+    _CUSTOMER_DIR_CACHE["map"] = {}
 
 
 @app.post("/api/admin/bank-locker/create")
@@ -5725,6 +5835,7 @@ def create_admin_bank_locker(data: dict):
             "locker_no": locker_no or None,
             "is_active": True
         }).execute()
+        _clear_bank_locker_cache()
         return {"status": "success", "message": f"'{locker_name}' லாக்கர் வெற்றிகரமாகச் சேர்க்கப்பட்டது!", "data": res.data}
     except HTTPException:
         raise
@@ -5746,6 +5857,7 @@ def update_admin_bank_locker(locker_id: int, data: dict):
             "locker_name": locker_name,
             "locker_no": locker_no or None
         }).eq("id", locker_id).execute()
+        _clear_bank_locker_cache()
         return {"status": "success", "message": f"'{locker_name}' லாக்கர் விபரங்கள் புதுப்பிக்கப்பட்டன!"}
     except HTTPException:
         raise
@@ -5761,6 +5873,7 @@ def toggle_admin_bank_locker_active(locker_id: int):
             raise HTTPException(status_code=404, detail="லாக்கர் விபரம் கிடைக்கவில்லை.")
         new_status = False if curr.data[0].get("is_active") is not False else True
         supabase.table("mg_bank_lockers").update({"is_active": new_status}).eq("id", locker_id).execute()
+        _clear_bank_locker_cache()
         st_txt = "Active (செயலில்)" if new_status else "Deactive (நிறுத்தப்பட்டது)"
         return {"status": "success", "message": f"'{curr.data[0]['locker_name']}' நிலை '{st_txt}' என மாற்றப்பட்டது!", "is_active": new_status}
     except HTTPException:
@@ -5773,6 +5886,7 @@ def toggle_admin_bank_locker_active(locker_id: int):
 def delete_admin_bank_locker(locker_id: int):
     try:
         supabase.table("mg_bank_lockers").delete().eq("id", locker_id).execute()
+        _clear_bank_locker_cache()
         return {"status": "success", "message": "வங்கி லாக்கர் நிரந்தரமாக நீக்கப்பட்டது."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

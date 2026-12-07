@@ -23516,5 +23516,109 @@
     };
   })();
 </script>
+  <!-- ⚡ HQ APPROVAL ANTI-FLICKER, RACE-CONDITION SHIELD & INSTANT APPROVE ENGINE -->
+<script>
+  (function initHqApprovalStabilityShield() {
+    if (window._hqApprovalShieldReady) return;
+    window._hqApprovalShieldReady = true;
+
+    const latestSeqByEndpoint = new Map();
+    const lastGoodResponseByEndpoint = new Map();
+    const origFetch = window.fetch.bind(window);
+
+    function getEndpointKey(urlStr) {
+      try {
+        const u = new URL(urlStr, window.location.origin);
+        return u.pathname;
+      } catch (e) {
+        return urlStr.split("?")[0];
+      }
+    }
+
+    window.fetch = async function(resource, config = {}) {
+      const urlStr = typeof resource === "string" ? resource : (resource?.url || "");
+      const method = String(config?.method || "GET").toUpperCase();
+      const isHqPendingGet =
+        method === "GET" &&
+        (urlStr.includes("/api/hq/pending-") || urlStr.includes("/api/hq/all-pending-approvals"));
+
+      // 1. ஒரே API-க்குப் பழைய கோரிக்கை தாமதமாக வந்து புதிய தரவை அழிப்பதைத் தடுத்தல் (Race Condition Guard)
+      if (isHqPendingGet) {
+        const key = getEndpointKey(urlStr);
+        const seq = (latestSeqByEndpoint.get(key) || 0) + 1;
+        latestSeqByEndpoint.set(key, seq);
+
+        try {
+          const resp = await origFetch(resource, config);
+          if (!resp.ok) {
+            if (lastGoodResponseByEndpoint.has(key)) {
+              return new Response(lastGoodResponseByEndpoint.get(key), {
+                status: 200,
+                headers: { "Content-Type": "application/json" }
+              });
+            }
+            return resp;
+          }
+
+          const rawText = await resp.text();
+          // புதிய அழைப்பு ஏற்கனவே முடிந்திருந்தால், பழைய பதிலை நிராகரித்து புதியதையே தருதல்
+          if (seq < latestSeqByEndpoint.get(key) && lastGoodResponseByEndpoint.has(key)) {
+            return new Response(lastGoodResponseByEndpoint.get(key), {
+              status: 200,
+              headers: { "Content-Type": "application/json" }
+            });
+          }
+
+          lastGoodResponseByEndpoint.set(key, rawText);
+          return new Response(rawText, {
+            status: resp.status,
+            headers: { "Content-Type": "application/json" }
+          });
+        } catch (err) {
+          if (lastGoodResponseByEndpoint.has(key)) {
+            return new Response(lastGoodResponseByEndpoint.get(key), {
+              status: 200,
+              headers: { "Content-Type": "application/json" }
+            });
+          }
+          throw err;
+        }
+      }
+
+      // 2. Approve / Reject செய்தவுடன் Cache-ஐப் புதுப்பித்தல்
+      const isHqActionPost =
+        method === "POST" &&
+        (urlStr.includes("/api/hq/approve-") ||
+          urlStr.includes("/api/hq/process-") ||
+          urlStr.includes("/api/hq/packets/") ||
+          urlStr.includes("/api/rms/loan/") ||
+          urlStr.includes("/api/assets/movement/"));
+
+      const response = await origFetch(resource, config);
+      if (isHqActionPost && response.ok) {
+        lastGoodResponseByEndpoint.clear();
+      }
+      return response;
+    };
+
+    // 3. Approve / Reject பொத்தானை அழுத்தியவுடன் அந்த வரியை உடனே மங்கலாக்கி இரட்டைக் கிளிக்கைத் தடுத்தல்
+    document.addEventListener("click", function(e) {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      const t = (btn.innerText || "").trim();
+      if (
+        (t.includes("Approve") || t.includes("Reject") || t.includes("ஒப்புதல்") || t.includes("நிராகரி")) &&
+        !t.includes("சிறப்பு Approve") &&
+        !t.includes("HQ Approvals")
+      ) {
+        const row = btn.closest("tr");
+        if (row && row.closest("table")) {
+          row.style.opacity = "0.45";
+          row.style.pointerEvents = "none";
+        }
+      }
+    }, true);
+  })();
+</script>
 </body>
 </html>

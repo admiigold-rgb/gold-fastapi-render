@@ -1693,12 +1693,14 @@ def request_otp_exemption(data: OtpExemptRequestPayload):
 @app.get("/api/hq/pending-otp-exemptions")
 def get_pending_otp_exemptions():
     try:
-        cust_res = supabase.table("mg_customers").select("*").execute()
+        cust_res = _run_with_errno11_retry(
+            lambda: supabase.table("mg_customers").select("id, name, mobile").execute()
+        )
         cust_map = {c["id"]: c for c in (cust_res.data or [])}
 
-        res = (
-            supabase.table("mg_customer_visits")
-            .select("*")
+        res = _run_with_errno11_retry(
+            lambda: supabase.table("mg_customer_visits")
+            .select("id, customer_id, branch_id, purpose, transaction_date, otp_exemption_status, status")
             .eq("otp_exemption_status", "REQUESTED")
             .order("id", desc=True)
             .execute()
@@ -1706,18 +1708,47 @@ def get_pending_otp_exemptions():
         visits_data = res.data or []
         for v in visits_data:
             c = cust_map.get(v.get("customer_id"), {})
-            c_name = c.get("name") or c.get("full_name") or c.get("customer_name") or f"வாடிக்கையாளர் #{v.get('customer_id')}"
+            c_name = c.get("name") or f"வாடிக்கையாளர் #{v.get('customer_id')}"
             c_mobile = c.get("mobile") or "-"
-            v["mg_customers"] = {
-                "name": c_name,
-                "mobile": c_mobile
-            }
+            v["mg_customers"] = {"name": c_name, "mobile": c_mobile}
             v["customer_name"] = c_name
             v["customer_mobile"] = c_mobile
 
         return {"status": "success", "data": visits_data}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"OTP விலக்கு பட்டியல் பிழை: {str(e)}")
+
+
+@app.get("/api/hq/pending-treasury-transfers")
+def get_pending_treasury_transfers():
+    try:
+        branch_res = _run_with_errno11_retry(
+            lambda: supabase.table("mg_branches").select("id, branch_name").execute()
+        )
+        b_map = {b["id"]: b.get("branch_name") for b in (branch_res.data or [])}
+
+        bank_res = _run_with_errno11_retry(
+            lambda: supabase.table("mg_company_banks").select("id, bank_name, account_no").execute()
+        )
+        bk_map = {b["id"]: f"{b['bank_name']} ({b['account_no']})" for b in (bank_res.data or [])}
+
+        # ⚡ வேகத்திற்காக பெரிய proof_doc படத்தைத் தவிர்த்து அத்தியாவசிய விவரங்களை மட்டும் எடுத்தல்
+        res = _run_with_errno11_retry(
+            lambda: supabase.table("mg_treasury_transfers")
+            .select("id, transfer_type, from_source, to_destination, branch_id, company_bank_id, amount, carrier_person, reference_no, notes, status, transaction_date, created_at")
+            .eq("status", "PENDING")
+            .order("id", desc=True)
+            .execute()
+        )
+        data = res.data or []
+        for x in data:
+            x["branch_name"] = b_map.get(x.get("branch_id"), f"கிளை #{x.get('branch_id')}")
+            if x.get("company_bank_id"):
+                x["company_bank_label"] = bk_map.get(x.get("company_bank_id"), "-")
+
+        return {"status": "success", "data": data}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
         
 @app.get("/api/hq/visit-details/{visit_id}")
 def get_visit_details_for_hq(visit_id: int):
@@ -3711,71 +3742,56 @@ def process_hq_bank_transfer(data: dict):
 
 @app.get("/api/hq/all-pending-approvals")
 def get_all_pending_approvals():
-    cust_map = {}
-    branch_map = {}
-    try:
-        cust_res = supabase.table("mg_customers").select("id, name, mobile").execute()
-        cust_map = {c["id"]: c for c in (cust_res.data or [])}
-        branch_res = supabase.table("mg_branches").select("id, branch_name, branch_code").execute()
-        branch_map = {b["id"]: b for b in (branch_res.data or [])}
-    except Exception:
-        pass
+    def _safe_q(fn):
+        try:
+            return _run_with_errno11_retry(fn).data or []
+        except Exception:
+            return []
 
-    payouts_data, receipts_data, visits_data, kyc_data, updates_data = [], [], [], [], []
+    with ThreadPoolExecutor(max_workers=7) as ex:
+        f_cust = ex.submit(lambda: _safe_q(lambda: supabase.table("mg_customers").select("id, name, mobile").execute()))
+        f_br = ex.submit(lambda: _safe_q(lambda: supabase.table("mg_branches").select("id, branch_name, branch_code").execute()))
+        f_pay = ex.submit(lambda: _safe_q(lambda: supabase.table("mg_bank_transfers").select("id, customer_id, branch_id, direction, amount, pay_mode, beneficiary_name, account_no, ifsc_code, bank_name, upi_id, is_third_party, status, created_at").eq("direction", "PAYOUT").eq("status", "PENDING").order("id", desc=True).execute()))
+        f_rec = ex.submit(lambda: _safe_q(lambda: supabase.table("mg_bank_transfers").select("id, customer_id, branch_id, direction, amount, pay_mode, beneficiary_name, company_bank_name, receipt_ref_no, status, created_at").eq("direction", "RECEIPT").eq("status", "PENDING").order("id", desc=True).execute()))
+        f_vis = ex.submit(lambda: _safe_q(lambda: supabase.table("mg_customer_visits").select("id, customer_id, branch_id, transaction_date, net_amount, cash_amount, bank_amount, direction, actions_summary, status, otp_exempted, created_at").eq("status", "PENDING_HQ").order("id", desc=True).limit(100).execute()))
+        f_kyc = ex.submit(lambda: _safe_q(lambda: supabase.table("mg_customers").select("id, name, mobile, branch_id, id_proof_type, id_proof_no, kyc_status, created_at").eq("kyc_status", "PENDING").order("id", desc=True).execute()))
+        f_upd = ex.submit(lambda: _safe_q(lambda: supabase.table("mg_customer_update_requests").select("*").eq("status", "PENDING").order("id", desc=True).execute()))
 
-    try:
-        payouts_res = supabase.table("mg_bank_transfers").select("*").eq("direction", "PAYOUT").eq("status", "PENDING").order("id", desc=True).execute()
-        payouts_data = payouts_res.data or []
-        for p in payouts_data:
-            c = cust_map.get(p.get("customer_id"), {})
-            p_name = c.get("name") or c.get("full_name") or f"வாடிக்கையாளர் #{p.get('customer_id')}"
-            p["mg_customers"] = {"name": p_name, "mobile": c.get("mobile", "-")}
-            p["customer_name"] = p_name
-    except Exception:
-        pass
+        cust_map = {c["id"]: c for c in f_cust.result()}
+        branch_map = {b["id"]: b for b in f_br.result()}
+        payouts_data = f_pay.result()
+        receipts_data = f_rec.result()
+        visits_data = f_vis.result()
+        kyc_data = f_kyc.result()
+        updates_data = f_upd.result()
 
-    try:
-        receipts_res = supabase.table("mg_bank_transfers").select("*").eq("direction", "RECEIPT").eq("status", "PENDING").order("id", desc=True).execute()
-        receipts_data = receipts_res.data or []
-        for r in receipts_data:
-            c = cust_map.get(r.get("customer_id"), {})
-            r_name = c.get("name") or c.get("full_name") or f"வாடிக்கையாளர் #{r.get('customer_id')}"
-            r["mg_customers"] = {"name": r_name, "mobile": c.get("mobile", "-")}
-            r["customer_name"] = r_name
-    except Exception:
-        pass
+    for p in payouts_data:
+        c = cust_map.get(p.get("customer_id"), {})
+        p_name = c.get("name") or f"வாடிக்கையாளர் #{p.get('customer_id')}"
+        p["mg_customers"] = {"name": p_name, "mobile": c.get("mobile", "-")}
+        p["customer_name"] = p_name
 
-    try:
-        visits_res = supabase.table("mg_customer_visits").select("*").eq("status", "PENDING_HQ").order("id", desc=True).limit(30).execute()
-        visits_data = visits_res.data or []
-        for v in visits_data:
-            c = cust_map.get(v.get("customer_id"), {})
-            b = branch_map.get(v.get("branch_id"), {})
-            c_name = c.get("name") or c.get("full_name") or f"வாடிக்கையாளர் #{v.get('customer_id')}"
-            v["mg_customers"] = {"name": c_name, "mobile": c.get("mobile", "-")}
-            v["customer_name"] = c_name
-            v["mg_branches"] = {"branch_name": b.get("branch_name", f"கிளை #{v.get('branch_id')}"), "branch_code": b.get("branch_code", "BR")}
-    except Exception:
-        pass
+    for r in receipts_data:
+        c = cust_map.get(r.get("customer_id"), {})
+        r_name = c.get("name") or f"வாடிக்கையாளர் #{r.get('customer_id')}"
+        r["mg_customers"] = {"name": r_name, "mobile": c.get("mobile", "-")}
+        r["customer_name"] = r_name
 
-    try:
-        kyc_res = supabase.table("mg_customers").select("*").eq("kyc_status", "PENDING").order("id", desc=True).execute()
-        kyc_data = kyc_res.data or []
-    except Exception:
-        pass
+    for v in visits_data:
+        c = cust_map.get(v.get("customer_id"), {})
+        b = branch_map.get(v.get("branch_id"), {})
+        c_name = c.get("name") or f"வாடிக்கையாளர் #{v.get('customer_id')}"
+        v["mg_customers"] = {"name": c_name, "mobile": c.get("mobile", "-")}
+        v["customer_name"] = c_name
+        v["mg_branches"] = {"branch_name": b.get("branch_name", f"கிளை #{v.get('branch_id')}"), "branch_code": b.get("branch_code", "BR")}
 
-    try:
-        updates_res = supabase.table("mg_customer_update_requests").select("*").eq("status", "PENDING").order("id", desc=True).execute()
-        updates_data = updates_res.data or []
-        for u in updates_data:
-            c = cust_map.get(u.get("customer_id"), {})
-            b = branch_map.get(u.get("branch_id"), {})
-            u_name = c.get("name") or c.get("full_name") or f"வாடிக்கையாளர் #{u.get('customer_id')}"
-            u["mg_customers"] = {"name": u_name, "mobile": c.get("mobile", "-")}
-            u["customer_name"] = u_name
-            u["mg_branches"] = {"branch_name": b.get("branch_name", f"கிளை #{u.get('branch_id')}"), "branch_code": b.get("branch_code", "BR")}
-    except Exception:
-        pass
+    for u in updates_data:
+        c = cust_map.get(u.get("customer_id"), {})
+        b = branch_map.get(u.get("branch_id"), {})
+        u_name = c.get("name") or f"வாடிக்கையாளர் #{u.get('customer_id')}"
+        u["mg_customers"] = {"name": u_name, "mobile": c.get("mobile", "-")}
+        u["customer_name"] = u_name
+        u["mg_branches"] = {"branch_name": b.get("branch_name", f"கிளை #{u.get('branch_id')}"), "branch_code": b.get("branch_code", "BR")}
 
     return {
         "status": "success",
@@ -3912,32 +3928,6 @@ def create_treasury_transfer(data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"பரிமாற்றப் பதிவு பிழை: {str(e)}")
-
-@app.get("/api/hq/pending-treasury-transfers")
-def get_pending_treasury_transfers():
-    try:
-        branch_res = supabase.table("mg_branches").select("id, branch_name").execute()
-        b_map = {b["id"]: b.get("branch_name") for b in (branch_res.data or [])}
-
-        bank_res = supabase.table("mg_company_banks").select("id, bank_name, account_no").execute()
-        bk_map = {b["id"]: f"{b['bank_name']} ({b['account_no']})" for b in (bank_res.data or [])}
-
-        res = (
-            supabase.table("mg_treasury_transfers")
-            .select("*")
-            .eq("status", "PENDING")
-            .order("id", desc=True)
-            .execute()
-        )
-        data = res.data or []
-        for x in data:
-            x["branch_name"] = b_map.get(x.get("branch_id"), f"கிளை #{x.get('branch_id')}")
-            if x.get("company_bank_id"):
-                x["company_bank_label"] = bk_map.get(x.get("company_bank_id"), "-")
-
-        return {"status": "success", "data": data}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/hq/approve-treasury-transfer")
 def approve_treasury_transfer(data: TreasuryApprovalPayload):

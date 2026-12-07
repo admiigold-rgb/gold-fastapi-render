@@ -23651,5 +23651,111 @@
     };
   })();
 </script>
+  <!-- 🚀 GLOBAL ANTI-DUPLICATE SHIELD & API SPEED ACCELERATOR -->
+<script>
+  (function initEnterpriseSpeedAndDedupeShield() {
+    if (window._enterpriseShieldInstalled) return;
+    window._enterpriseShieldInstalled = true;
+
+    const origFetch = window.fetch.bind(window);
+    const inFlightGets = new Map();
+    const recentPosts = new Map();
+    let lastClickedBtn = null;
+    let lastClickTime = 0;
+
+    // 1. எந்தவொரு Submit / Action பொத்தானையும் அழுத்தியவுடன் தற்காலிகமாகப் பூட்டுதல்
+    document.addEventListener("click", function(e) {
+      const btn = e.target.closest("button");
+      if (!btn || btn.disabled) return;
+      const txt = (btn.innerText || "").trim();
+      // Navigation / Close / Refresh / Tab பொத்தான்களைத் தவிர்த்து மற்ற Action பொத்தான்களைப் பூட்டுதல்
+      const isActionBtn = /(சேமி|அனுப்பு|உருவாக்கு|Approve|Reject|Submit|Save|Send|Release|Confirm|ஒப்புதல்|விண்ணப்பி|வேவர்|Deviation)/i.test(txt);
+      if (isActionBtn) {
+        lastClickedBtn = btn;
+        lastClickTime = Date.now();
+        if (btn.dataset.busyLock === "1") {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
+        btn.dataset.busyLock = "1";
+        btn.dataset.origHtml = btn.innerHTML;
+        btn.style.opacity = "0.65";
+        btn.style.pointerEvents = "none";
+        setTimeout(() => {
+          if (btn.dataset.busyLock === "1") {
+            btn.dataset.busyLock = "0";
+            btn.style.opacity = "";
+            btn.style.pointerEvents = "";
+          }
+        }, 4000);
+      }
+    }, true);
+
+    function releaseLastButton() {
+      if (lastClickedBtn && lastClickedBtn.dataset.busyLock === "1") {
+        lastClickedBtn.dataset.busyLock = "0";
+        lastClickedBtn.style.opacity = "";
+        lastClickedBtn.style.pointerEvents = "";
+      }
+    }
+
+    window.fetch = async function(resource, config = {}) {
+      const urlStr = typeof resource === "string" ? resource : (resource?.url || "");
+      const method = String(config?.method || "GET").toUpperCase();
+
+      // 2. POST / PUT / DELETE கோரிக்கைகளுக்கு 5 வினாடி Duplicate தடுப்பு (Idempotency)
+      if (["POST", "PUT", "DELETE"].includes(method) && urlStr.includes("/api/")) {
+        const bodyKey = typeof config?.body === "string" ? config.body : (config?.body instanceof FormData ? "FORMDATA" : "");
+        const postSig = `${method}:${urlStr.split("?")[0]}:${bodyKey}`;
+        const now = Date.now();
+
+        if (recentPosts.has(postSig)) {
+          const prevEntry = recentPosts.get(postSig);
+          if ((now - prevEntry.ts) < 5000) {
+            // ஏற்கனவே இதே கோரிக்கை ஓடிக்கொண்டிருந்தால் அதன் பதிலையே காத்திருந்து தருதல்
+            if (prevEntry.promise) {
+              const sharedResp = await prevEntry.promise;
+              return sharedResp.clone();
+            }
+            return new Response(
+              JSON.stringify({ status: "success", message: "⏳ கோரிக்கை ஏற்கனவே செயல்படுத்தப்பட்டது!" }),
+              { status: 200, headers: { "Content-Type": "application/json" } }
+            );
+          }
+        }
+
+        const reqPromise = origFetch(resource, config).finally(() => {
+          releaseLastButton();
+          setTimeout(() => {
+            const cur = recentPosts.get(postSig);
+            if (cur && cur.ts === now) recentPosts.delete(postSig);
+          }, 4500);
+        });
+
+        recentPosts.set(postSig, { ts: now, promise: reqPromise });
+        const finalResp = await reqPromise;
+        return finalResp.clone();
+      }
+
+      // 3. ஒரே நேரத்தில் ஒரே GET API பல முறை அழைக்கப்பட்டால் ஒன்றாக இணைத்தல் (Deduplication)
+      if (method === "GET" && urlStr.includes("/api/")) {
+        const cleanUrl = urlStr.replace(/([?&])(_t|t)=\d+&?/g, "$1").replace(/[?&]$/, "");
+        if (inFlightGets.has(cleanUrl)) {
+          const sharedGet = await inFlightGets.get(cleanUrl);
+          return sharedGet.clone();
+        }
+        const getPromise = origFetch(resource, config).finally(() => {
+          inFlightGets.delete(cleanUrl);
+        });
+        inFlightGets.set(cleanUrl, getPromise);
+        const res = await getPromise;
+        return res.clone();
+      }
+
+      return origFetch(resource, config);
+    };
+  })();
+</script>
 </body>
 </html>

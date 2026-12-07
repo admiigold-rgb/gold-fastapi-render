@@ -8107,17 +8107,32 @@ def _compute_rms_stage_with_hold_and_auction(ctrl: dict, today_dt, ltv_pct: floa
     return _resolve_due_days_stage(due_days, reminder_days, slabs, active_slab_idx)
 
 
+_RMS_PORTFOLIO_CACHE = {}
+_RMS_CACHE_TTL_SECONDS = 45
+
+
+def _clear_rms_portfolio_cache():
+    _RMS_PORTFOLIO_CACHE.clear()
+
+
 @app.get("/api/rms/portfolio")
-def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
+def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0, force_refresh: int = 0):
     try:
+        cache_key = (int(branch_id or 0), round(float(rate_drop_per_gram or 0.0), 2))
+        now_ts = time.time()
+        if not force_refresh and cache_key in _RMS_PORTFOLIO_CACHE:
+            cached_ts, cached_payload = _RMS_PORTFOLIO_CACHE[cache_key]
+            if (now_ts - cached_ts) < _RMS_CACHE_TTL_SECONDS:
+                return cached_payload
+
         today_dt = datetime.now(IST).date()
         today_str = str(today_dt)
         drop_val = float(rate_drop_per_gram or 0.0)
 
-        # ⚡ அனைத்து அட்டவணைகளையும் ஒரே நேரத்தில் (Parallel) + Base64 படங்கள் இல்லாமல் அதிவேகமாக எடுத்தல்
+        # கட்டம் 1: சிறிய மாஸ்டர் அட்டவணைகள் + நடப்பு (ACTIVE) கடன்களை மட்டும் Parallel-ஆக எடுத்தல்
         def load_purity():
             try:
-                return supabase.table("mg_gold_purity_rates").select("purity_code, rate_per_gram, is_active, sort_order").execute().data or []
+                return supabase.table("mg_gold_purity_rates").select("purity_code, rate_per_gram, is_active").execute().data or []
             except Exception:
                 return []
 
@@ -8127,20 +8142,12 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
         def load_schemes():
             return supabase.table("mg_loan_schemes").select("scheme_name, interest_slabs, min_interest_days, reminder_days, tenure_months").execute().data or []
 
-        def load_customers():
-            # Base64 படங்களைத் தவிர்ப்பதால் 10x வேகம் கிடைக்கும்!
-            return _fetch_all_rows_paginated("mg_customers", "id, name, mobile, address")
-
         def load_loans():
             flt = {"status": "ACTIVE"}
             if branch_id and int(branch_id) > 0:
                 flt["branch_id"] = int(branch_id)
-            cols = "id, loan_no, branch_id, customer_id, scheme_name, transaction_date, last_interest_paid_date, loan_amount, outstanding_principal, total_net_weight, status"
+            cols = "id, loan_no, branch_id, customer_id, scheme_name, transaction_date, last_interest_paid_date, loan_amount, outstanding_principal, total_net_weight"
             return _fetch_all_rows_paginated("mg_gold_loans", cols, eq_filters=flt, order_col="id", desc=True)
-
-        def load_items():
-            cols = "id, loan_id, item_type, item_count, gross_weight, net_weight, purity, audited_net_weight, audited_purity, item_remarks"
-            return _fetch_all_rows_paginated("mg_gold_loan_items", cols, order_col="id", desc=False)
 
         def load_ctrls():
             try:
@@ -8148,22 +8155,47 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             except Exception:
                 return []
 
-        with ThreadPoolExecutor(max_workers=7) as ex:
+        with ThreadPoolExecutor(max_workers=5) as ex:
             f_pur = ex.submit(load_purity)
             f_br = ex.submit(load_branches)
             f_sch = ex.submit(load_schemes)
-            f_cust = ex.submit(load_customers)
             f_ln = ex.submit(load_loans)
-            f_it = ex.submit(load_items)
             f_ct = ex.submit(load_ctrls)
 
             purity_rates_rows = f_pur.result()
             branches = f_br.result()
             schemes = f_sch.result()
-            custs = f_cust.result()
             loans = f_ln.result()
-            all_items = f_it.result()
             ctrls = f_ct.result()
+
+        # கட்டம் 2: நடப்பு (ACTIVE) கடன்களுக்குத் தேவையான வாடிக்கையாளர்கள் & நகை உருப்படிகளை மட்டும் இழுத்தல்!
+        active_loan_ids = [ln["id"] for ln in loans if ln.get("id")]
+        active_cust_ids = list({ln["customer_id"] for ln in loans if ln.get("customer_id")})
+
+        def load_needed_customers():
+            if not active_cust_ids:
+                return []
+            out_c = []
+            for i in range(0, len(active_cust_ids), 500):
+                chunk_ids = active_cust_ids[i:i + 500]
+                res = supabase.table("mg_customers").select("id, name, mobile, address").in_("id", chunk_ids).execute().data or []
+                out_c.extend(res)
+            return out_c
+
+        def load_needed_items():
+            if not active_loan_ids:
+                return []
+            out_i = []
+            cols = "id, loan_id, item_type, item_count, gross_weight, net_weight, purity, audited_net_weight, audited_purity, item_remarks"
+            for i in range(0, len(active_loan_ids), 400):
+                chunk_ids = active_loan_ids[i:i + 400]
+                res = supabase.table("mg_gold_loan_items").select(cols).in_("loan_id", chunk_ids).execute().data or []
+                out_i.extend(res)
+            return out_i
+
+        with ThreadPoolExecutor(max_workers=2) as ex2:
+            custs = ex2.submit(load_needed_customers).result()
+            all_items = ex2.submit(load_needed_items).result()
 
         # தங்க விலை வரைபடம்
         purity_rate_map = {}
@@ -8181,7 +8213,6 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
                 elif p_code in ["22CT", "22K"] and rate_22ct == 0.0:
                     rate_22ct = r_val
 
-        # நகைகளில் உள்ள தரம் '916' எனில் 916 ரேட்டையே முதன்மையாகக் காட்டும்
         base_22ct_rate = rate_916 if rate_916 > 0 else (rate_22ct if rate_22ct > 0 else 7200.0)
         if rate_916 > 0 and "916" not in purity_rate_map:
             purity_rate_map["916"] = rate_916
@@ -8189,7 +8220,6 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             purity_rate_map["22CT"] = rate_22ct
         sim_rate = max(base_22ct_rate - drop_val, 100.0)
 
-        # கிளை சம்மரி (10+ கிளைகளும் முழுமையாக)
         br_map = {}
         br_summary = {}
         for b in branches:
@@ -8218,20 +8248,26 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
 
         ctrl_map = {c["loan_id"]: c for c in ctrls}
 
-        # காலாவதியான Auction Hold-களை தானாகவே AUCTION நிலைக்கு மாற்றுதல்
+        # காலாவதியான Auction Hold-களை ஒரே Bulk Update மூலம் மாற்றுதல் (N+1 தவிர்ப்பு)
+        expired_hold_ids = []
         for c in ctrls:
             if c.get("hold_status") == "APPROVED" and c.get("hold_until_date"):
                 try:
                     h_end = datetime.strptime(str(c["hold_until_date"])[:10], "%Y-%m-%d").date()
                     if h_end < today_dt:
-                        supabase.table("mg_rms_loan_controls").update({
-                            "hold_status": "EXPIRED",
-                            "current_stage": "AUCTION"
-                        }).eq("id", c["id"]).execute()
+                        expired_hold_ids.append(c["id"])
                         c["hold_status"] = "EXPIRED"
                         c["current_stage"] = "AUCTION"
                 except Exception:
                     pass
+        if expired_hold_ids:
+            try:
+                supabase.table("mg_rms_loan_controls").update({
+                    "hold_status": "EXPIRED",
+                    "current_stage": "AUCTION"
+                }).in_("id", expired_hold_ids).execute()
+            except Exception:
+                pass
 
         loan_rows = []
         for ln in loans:
@@ -8352,7 +8388,6 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             reminder_days = int(sch.get("reminder_days") or 30)
             tenure_days = int(sch.get("tenure_months") or 12) * 30
 
-            # 👇 புதிய விதிகளின்படி Stage கணக்கீடு
             stage = _compute_rms_stage_with_hold_and_auction(
                 ctrl, today_dt, ltv_pct, due_days, tenure_days, reminder_days, slabs, active_slab_idx
             )
@@ -8423,7 +8458,7 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             b_item["avg_ltv"] = round((b_item["total_dues"] / b_item["total_market_val"]) * 100.0, 2) if b_item["total_market_val"] > 0 else 0.0
             b_item["net_margin"] = round(b_item["total_melt_val"] - b_item["total_dues"], 2)
 
-        return {
+        result_payload = {
             "status": "success",
             "live_22ct_rate": base_22ct_rate,
             "simulated_22ct_rate": sim_rate,
@@ -8431,9 +8466,10 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0):
             "branch_summary": list(br_summary.values()),
             "loans": loan_rows
         }
+        _RMS_PORTFOLIO_CACHE[cache_key] = (now_ts, result_payload)
+        return result_payload
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"RMS கணக்கீட்டுப் பிழை: {str(e)}")
-
 
 def _ensure_rms_ctrl_row(loan_id: int):
     ex = supabase.table("mg_rms_loan_controls").select("*").eq("loan_id", loan_id).execute().data or []

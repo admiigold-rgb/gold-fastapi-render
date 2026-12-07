@@ -5315,6 +5315,24 @@ def request_loan_deviation(payload: LoanDeviationRequestPayload):
         if not payload.reason or not payload.reason.strip():
             raise HTTPException(status_code=400, detail="கூடுதல் கடன் கோருவதற்கான காரணத்தை உள்ளிடவும்.")
 
+        # 🛡️ 1. ஏற்கனவே இதே வாடிக்கையாளருக்கு PENDING நிலையில் கோரிக்கை இருந்தால் மீண்டும் உருவாக்காமல் தடுத்தல்
+        dup_q = (
+            supabase.table("mg_loan_deviation_approvals")
+            .select("*")
+            .eq("customer_id", payload.customer_id)
+            .eq("branch_id", payload.branch_id or 1)
+            .eq("status", "PENDING")
+            .order("id", desc=True)
+            .limit(1)
+        )
+        existing_pending = dup_q.execute().data or []
+        if existing_pending:
+            return {
+                "status": "success",
+                "message": "⏳ இந்த வாடிக்கையாளருக்கு ஏற்கனவே கூடுதல் கடன் ஒப்புதல் கோரிக்கை நிலுவையில் உள்ளது!",
+                "data": existing_pending[0],
+            }
+
         net_wt = float(payload.total_net_weight or 0)
         extra_diff = max(0.0, req_amt - elig_amt)
         calc_extra_per_g = float(payload.extra_per_gram or 0)
@@ -5373,7 +5391,6 @@ def request_loan_deviation(payload: LoanDeviationRequestPayload):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"கூடுதல் கடன் கோரிக்கை பிழை: {str(e)}")
-
 
 @app.get("/api/hq/pending-loan-deviations")
 def get_pending_loan_deviations():
@@ -8759,7 +8776,7 @@ def get_customer_approved_deviations(customer_id: int, branch_id: int = 0):
             if str(r.get("loan_no") or "").strip().upper() not in used_nos
             and (not r.get("visit_id") or r.get("visit_id") not in used_visit_ids)
         ]
-        return {"status": "success", "data": unused}
+        return {"status": "success", "data": unused[:1]}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

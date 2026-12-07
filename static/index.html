@@ -23487,5 +23487,34 @@
     }, 500);
   })();
 </script>
+  <!-- ⚡ RMS ULTRA-FAST RENDER & CACHE BOOSTER -->
+<script>
+  (function initRmsSpeedBooster() {
+    if (window._rmsSpeedBoostReady) return;
+    window._rmsSpeedBoostReady = true;
+
+    // Refresh பொத்தானை அழுத்தும்போது மட்டும் force_refresh=1 அனுப்புதல்
+    document.addEventListener("click", function(e) {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      const t = (btn.innerText || "").trim();
+      if (t.includes("Refresh") && btn.closest("div")?.innerText?.includes("RMS")) {
+        window._rmsForceNextFetch = true;
+      }
+    }, true);
+
+    const origFetch = window.fetch.bind(window);
+    window.fetch = function(resource, config) {
+      let urlStr = typeof resource === "string" ? resource : (resource?.url || "");
+      if (urlStr.includes("/api/rms/portfolio") && window._rmsForceNextFetch) {
+        window._rmsForceNextFetch = false;
+        const sep = urlStr.includes("?") ? "&" : "?";
+        urlStr += sep + "force_refresh=1";
+        if (typeof resource === "string") resource = urlStr;
+      }
+      return origFetch(resource, config);
+    };
+  })();
+</script>
 </body>
 </html>

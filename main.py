@@ -8509,6 +8509,7 @@ def rms_quality_update(loan_id: int, data: dict):
             "updated_at": datetime.now(IST).isoformat()
         }).eq("id", ctrl["id"]).execute()
 
+        _clear_rms_portfolio_cache()
         return {"status": "success", "message": "🚨 தரம் குறைந்த நகை Risk Packet-ஆகப் பதிவு செய்யப்பட்டது!" if is_low else "✅ நகை தரம் சரிபார்க்கப்பட்டது."}
     except HTTPException:
         raise
@@ -8589,6 +8590,7 @@ def rms_record_stage_action(loan_id: int, data: dict):
                     upd["scheduled_auction_date"] = auct_date
 
         supabase.table("mg_rms_loan_controls").update(upd).eq("id", ctrl["id"]).execute()
+        _clear_rms_portfolio_cache()
         return {"status": "success", "message": f"✅ {act} செயல்பாடு & ஆதாரங்கள் ({call_dt}) சேமிக்கப்பட்டன!"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -8609,18 +8611,20 @@ def rms_auction_hold_flow(loan_id: int, data: dict):
                 "hold_reason": str(data.get("reason") or "").strip(),
                 "hold_letter_url": str(data.get("letter_url") or "").strip() or None
             }).eq("id", ctrl["id"]).execute()
+            _clear_rms_portfolio_cache()
             return {"status": "success", "message": f"✅ {days} நாட்கள் Auction Hold கோரிக்கை HQ ஒப்புதலுக்கு அனுப்பப்பட்டது!"}
         elif mode == "APPROVE":
             supabase.table("mg_rms_loan_controls").update({
                 "hold_status": "APPROVED", "current_stage": "AUCTION_HOLD"
             }).eq("id", ctrl["id"]).execute()
+            _clear_rms_portfolio_cache()
             return {"status": "success", "message": "✅ Auction Hold அனுமதிக்கப்பட்டது!"}
         else:
             supabase.table("mg_rms_loan_controls").update({"hold_status": "NONE"}).eq("id", ctrl["id"]).execute()
+            _clear_rms_portfolio_cache()
             return {"status": "success", "message": "❌ Hold கோரிக்கை நிராகரிக்கப்பட்டது."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-
 
 # Ready For Auction / Auction பாக்கெட் திருப்ப கிளை வேண்டுகோள் & HQ Penal Interest ஒப்புதல்
 @app.post("/api/rms/loan/{loan_id}/release-approval")
@@ -8635,6 +8639,7 @@ def rms_release_approval_flow(loan_id: int, data: dict):
                 "release_req_notes": str(data.get("notes") or "").strip(),
                 "updated_at": now_dt.isoformat()
             }).eq("id", ctrl["id"]).execute()
+            _clear_rms_portfolio_cache()
             return {"status": "success", "message": "✅ ஏல பாக்கெட் திருப்ப HQ அனுமதிக் கோரிக்கை அனுப்பப்பட்டது!"}
         elif mode == "APPROVE":
             penal = float(data.get("penal_interest") or 0)
@@ -8648,12 +8653,14 @@ def rms_release_approval_flow(loan_id: int, data: dict):
                 "release_approved_at": now_dt.isoformat(),
                 "updated_at": now_dt.isoformat()
             }).eq("id", ctrl["id"]).execute()
+            _clear_rms_portfolio_cache()
             return {"status": "success", "message": f"✅ 12 மணி நேரத்திற்கு திருப்ப அனுமதி அளிக்கப்பட்டது! (Penal: ₹{penal}, கட்டணம்: ₹{n_chg})"}
         else:
             supabase.table("mg_rms_loan_controls").update({
                 "release_req_status": "REJECTED",
                 "updated_at": now_dt.isoformat()
             }).eq("id", ctrl["id"]).execute()
+            _clear_rms_portfolio_cache()
             return {"status": "success", "message": "❌ திருப்ப அனுமதி நிராகரிக்கப்பட்டது."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -8678,6 +8685,7 @@ def rms_settle_auctioned(loan_id: int, data: dict):
             "status": "AUCTIONED", "closed_date": a_date
         }).eq("id", loan_id).execute()
 
+        _clear_rms_portfolio_cache()
         return {"status": "success", "message": "✅ நகைக்கடன் ஏலம் (AUCTIONED) கணக்கு முடிக்கப்பட்டது!"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -8861,6 +8869,7 @@ def rms_set_scheduled_auction_date(loan_id: int, data: dict):
             }).eq("id", ctrl["id"]).execute()
         )
 
+        _clear_rms_portfolio_cache()
         return {
             "status": "success",
             "message": f"🔥 ஏலத் தேதி ({auct_dt_raw}) பதியப்பட்டு கடன் '{new_stage}' நிலைக்கு மாற்றப்பட்டது!",
@@ -8967,6 +8976,7 @@ def rms_bulk_set_scheduled_auction_date(data: dict):
             updated_count += 1
             time.sleep(0.05)
 
+        _clear_rms_portfolio_cache()
         return {
             "status": "success",
             "message": f"🔥 {updated_count} நகைக்கடன்களுக்கும் ஏலத் தேதி ({auct_dt_raw}) பதியப்பட்டு 'AUCTION' நிலைக்கு மாற்றப்பட்டது!",

@@ -23620,5 +23620,36 @@
     }, true);
   })();
 </script>
+  <!-- 🛡️ LTV DEVIATION SINGLE-CLICK LOCK SHIELD -->
+<script>
+  (function initLtvDeviationClickLock() {
+    if (window._ltvClickLockReady) return;
+    window._ltvClickLockReady = true;
+
+    let inFlightLtvRequest = false;
+    const origFetch = window.fetch.bind(window);
+
+    window.fetch = async function(resource, config = {}) {
+      const urlStr = typeof resource === "string" ? resource : (resource?.url || "");
+      const method = String(config?.method || "GET").toUpperCase();
+
+      if (urlStr.includes("/api/loan/request-deviation") && method === "POST") {
+        if (inFlightLtvRequest) {
+          return new Response(
+            JSON.stringify({ status: "success", message: "⏳ கோரிக்கை ஏற்கனவே அனுப்பப்படுகிறது..." }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        inFlightLtvRequest = true;
+        try {
+          return await origFetch(resource, config);
+        } finally {
+          setTimeout(() => { inFlightLtvRequest = false; }, 3000);
+        }
+      }
+      return origFetch(resource, config);
+    };
+  })();
+</script>
 </body>
 </html>

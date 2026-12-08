@@ -9409,3 +9409,136 @@ def api_get_website_leads():
         return {"status": "success", "data": res.data or []}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+# ==============================================================================
+# ⚖️ PARTIAL PACKET WEIGHT SPLIT (BANK LOCKER + HQ VAULT) & MERGE APIS
+# ==============================================================================
+class PartialBankPledgePayload(BaseModel):
+    packet_id: int
+    company_bank_id: int
+    bank_locker_id: Optional[int] = None
+    bank_loan_ref_no: str
+    bank_sanction_amount: float = 0.0
+    bank_charges: float = 0.0
+    bank_pledged_net_wt: float
+    hq_vault_box_no: Optional[str] = ""
+    bank_token_photo: Optional[str] = ""
+    staff_id: Optional[int] = 1
+
+
+@app.post("/api/hq/packet/partial-bank-pledge")
+def submit_partial_bank_pledge(data: PartialBankPledgePayload):
+    try:
+        pkt_res = supabase.table("mg_gold_packets").select("*").eq("id", data.packet_id).execute()
+        if not pkt_res.data:
+            raise HTTPException(status_code=404, detail="பாக்கெட் விவரம் கிடைக்கவில்லை.")
+        pkt = pkt_res.data[0]
+
+        # கடன் அட்டவணையிலிருந்து மொத்த நிகர எடையை எடுத்தல்
+        loan_id = pkt.get("loan_id")
+        total_net_wt = float(pkt.get("net_weight") or 0)
+        if total_net_wt <= 0 and loan_id:
+            ln_res = supabase.table("mg_gold_loans").select("total_net_weight").eq("id", loan_id).execute()
+            if ln_res.data:
+                total_net_wt = float(ln_res.data[0].get("total_net_weight") or 0)
+
+        bank_wt = round(float(data.bank_pledged_net_wt or 0), 3)
+        if bank_wt <= 0:
+            raise HTTPException(status_code=400, detail="வங்கி லாக்கருக்கு மாற்றும் நிகர எடையை (0-க்கு மேல்) உள்ளிடவும்.")
+        if total_net_wt > 0 and bank_wt > total_net_wt:
+            raise HTTPException(
+                status_code=400,
+                detail=f"வங்கி எடை ({bank_wt:.3f}g) பாக்கெட்டின் மொத்த நிகர எடையை ({total_net_wt:.3f}g) விட அதிகமாக இருக்கக் கூடாது."
+            )
+
+        hq_rem_wt = round(max(0.0, total_net_wt - bank_wt), 3) if total_net_wt > 0 else 0.0
+        is_split = hq_rem_wt > 0.0009
+        new_status = "PARTIAL_BANK_PLEDGED" if is_split else "BANK_PLEDGED"
+        merge_state = "SPLIT_ACTIVE" if is_split else "NONE"
+        now_iso = datetime.now(IST).isoformat()
+
+        update_payload = {
+            "packet_status": new_status,
+            "is_partial_split": is_split,
+            "bank_pledged_net_wt": bank_wt,
+            "hq_remaining_net_wt": hq_rem_wt,
+            "hq_vault_box_no": (data.hq_vault_box_no or "").strip() or None,
+            "split_merge_status": merge_state,
+            "company_bank_id": data.company_bank_id,
+            "bank_locker_id": data.bank_locker_id,
+            "bank_loan_ref_no": data.bank_loan_ref_no.strip(),
+            "bank_sanction_amount": float(data.bank_sanction_amount or 0),
+            "bank_charges": float(data.bank_charges or 0),
+            "updated_at": now_iso,
+        }
+        if data.bank_token_photo:
+            update_payload["bank_token_photo"] = data.bank_token_photo
+
+        supabase.table("mg_gold_packets").update(update_payload).eq("id", data.packet_id).execute()
+
+        msg = (
+            f"பாக்கெட் {pkt.get('packet_no', '')} வெற்றிகரமாகப் பிரிக்கப்பட்டது: "
+            f"வங்கி லாக்கர் = {bank_wt:.3f}g | HQ லாக்கர் இருப்பு = {hq_rem_wt:.3f}g"
+            if is_split else
+            f"முழுப் பாக்கெட் {pkt.get('packet_no', '')} ({bank_wt:.3f}g) வங்கி லாக்கரில் பதிவு செய்யப்பட்டது."
+        )
+        return {
+            "status": "success",
+            "message": msg,
+            "data": {
+                "total_net_wt": total_net_wt,
+                "bank_pledged_net_wt": bank_wt,
+                "hq_remaining_net_wt": hq_rem_wt,
+                "is_partial_split": is_split,
+            },
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"பகுதிப் பாக்கெட் பதிவுப் பிழை: {str(e)}")
+
+
+class MergeSplitPacketPayload(BaseModel):
+    packet_id: int
+    verified_total_net_wt: float
+    staff_id: Optional[int] = 1
+    remarks: Optional[str] = ""
+
+
+@app.post("/api/hq/packet/merge-split")
+def merge_split_packet_for_branch(data: MergeSplitPacketPayload):
+    try:
+        pkt_res = supabase.table("mg_gold_packets").select("*").eq("id", data.packet_id).execute()
+        if not pkt_res.data:
+            raise HTTPException(status_code=404, detail="பாக்கெட் விவரம் கிடைக்கவில்லை.")
+        pkt = pkt_res.data[0]
+
+        bank_wt = round(float(pkt.get("bank_pledged_net_wt") or 0), 3)
+        hq_wt = round(float(pkt.get("hq_remaining_net_wt") or 0), 3)
+        expected_total = round(bank_wt + hq_wt, 3)
+        verified_wt = round(float(data.verified_total_net_wt or 0), 3)
+
+        if abs(verified_wt - expected_total) > 0.005:
+            raise HTTPException(
+                status_code=400,
+                detail=f"எடை பொருந்தவில்லை! எதிர்பார்க்கப்படும் மொத்த எடை: {expected_total:.3f}g (Bank {bank_wt:.3f}g + HQ {hq_wt:.3f}g), ஆனால் நீங்கள் உள்ளிட்டது: {verified_wt:.3f}g."
+            )
+
+        now_iso = datetime.now(IST).isoformat()
+        supabase.table("mg_gold_packets").update({
+            "packet_status": "IN_HQ_VAULT",
+            "is_partial_split": False,
+            "split_merge_status": "MERGED_READY_FOR_BRANCH",
+            "split_merged_at": now_iso,
+            "split_merged_by": data.staff_id or 1,
+            "updated_at": now_iso,
+        }).eq("id", data.packet_id).execute()
+
+        return {
+            "status": "success",
+            "message": f"✅ வங்கி லாக்கர் ({bank_wt:.3f}g) + HQ லாக்கர் ({hq_wt:.3f}g) = {verified_wt:.3f}g ஒன்றிணைக்கப்பட்டு கிளைக்கு அனுப்பத் தயாராக உள்ளது!"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"பாக்கெட் இணைப்புப் பிழை: {str(e)}")

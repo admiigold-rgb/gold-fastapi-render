@@ -4725,7 +4725,10 @@ def process_visit_approval(data: ApprovalActionPayload):
                     supabase.table("mg_rd_transactions").delete().eq("visit_id", data.request_id).execute()
 
                 if v_cust_id and v_date:
-                    supabase.table("mg_si_accounts").update({"status": "CANCELLED"}).eq("customer_id", v_cust_id).eq("status", "ACTIVE").execute()
+                    v_sum_txt = str(visit_row.get("actions_summary") or "")
+                    si_refs = [m.strip().upper() for m in re.findall(r"\b(?:SI|FD)\s*\(([^)]+)\)", v_sum_txt, flags=re.IGNORECASE)]
+                    if si_refs:
+                        supabase.table("mg_si_accounts").update({"status": "CANCELLED"}).eq("customer_id", v_cust_id).in_("si_no", si_refs).execute()
             except Exception as sub_err:
                 print("Rollback sub-items note:", sub_err)
 
@@ -5535,8 +5538,7 @@ def request_loan_deviation(payload: LoanDeviationRequestPayload):
 @app.get("/api/hq/pending-loan-deviations")
 def get_pending_loan_deviations():
     try:
-        cust_res = supabase.table("mg_customers").select("id, name, mobile, id_proof_no, customer_photo").execute().data or []
-        c_map = {c["id"]: c for c in cust_res}
+        c_map = get_cached_customer_map()
 
         br_res = supabase.table("mg_branches").select("id, branch_name, branch_code").execute().data or []
         b_map = {b["id"]: b for b in br_res}
@@ -9204,7 +9206,7 @@ def toggle_rms_bulk_auction_permission(target_staff_id: int, data: dict):
 # ==============================================================================
 @app.get("/api/hq/live-pending-pulse")
 def get_hq_live_pending_pulse():
-    """15 வகை HQ ஒப்புதல் வேண்டுகோள்களையும் ஒரே நொடியில் சரிபார்க்கும் API"""
+    """15 வகை HQ ஒப்புதல் வேண்டுகோள்களையும் ஒரே நொடியில் Parallel-ஆகச் சரிபார்க்கும் API"""
     def _count_rows(tbl: str, filters: dict):
         try:
             q = supabase.table(tbl).select("id", count="exact")
@@ -9218,23 +9220,29 @@ def get_hq_live_pending_pulse():
         except Exception:
             return 0
 
-    queues = {
-        "1. கூடுதல் கடன் தொகை (LTV Deviation)": _count_rows("mg_loan_deviation_approvals", {"status": "PENDING"}),
-        "2. வட்டி தள்ளுபடி (Interest Rebate)": _count_rows("mg_rebate_approvals", {"status": "PENDING"}),
-        "3. அவசர OTP விலக்கு (Counter OTP)": _count_rows("mg_customer_visits", {"otp_exemption_status": "REQUESTED"}),
-        "4. பாக்கெட் OTP விலக்கு (Packet Handover)": _count_rows("mg_gold_packets", {"handover_otp_exempt_status": "REQUESTED"}),
-        "5. வங்கி மூலம் பணம் அளிப்பு (Bank Payout)": _count_rows("mg_bank_transfers", {"direction": "PAYOUT", "status": "PENDING"}),
-        "6. வாடிக்கையாளர் வங்கி வரவு (Bank Receipt)": _count_rows("mg_bank_transfers", {"direction": "RECEIPT", "status": "PENDING"}),
-        "7. கிளை கவுண்டர் வருகை (Counter Visits)": _count_rows("mg_customer_visits", {"status": "PENDING_HQ"}),
-        "8. புதிய வாடிக்கையாளர் KYC": _count_rows("mg_customers", {"kyc_status": "PENDING"}),
-        "9. சுயவிவர மாற்றம் (Profile Update)": _count_rows("mg_customer_update_requests", {"status": "PENDING"}),
-        "10. தினசரி செலவுகள் (Expenses Hub)": _count_rows("mg_branch_expenses", {"status": "PENDING"}),
-        "11. உள்-பணப் பரிமாற்றம் (Treasury Hub)": _count_rows("mg_treasury_transfers", {"status": "PENDING"}),
-        "12. HQ நகை இருப்பு & ஒதுக்கீடு (GP Stock)": _count_rows("mg_gold_purchase_items", {"stock_status": "SENT_TO_HQ"}),
-        "13. GSS மெச்சியுரிட்டி பெனிபிட்": _count_rows("mg_customer_savings_accounts", {"benefit_approval_status": "PENDING"}),
-        "14. RD மெச்சியுரிட்டி பெனிபிட்": _count_rows("mg_rd_accounts", {"benefit_approval_status": "PENDING"}),
-        "15. SI முதிர்வு / ப்ரீ-குளோஸ்": _count_rows("mg_si_accounts", {"approval_status": "PENDING"}),
-    }
+    specs = [
+        ("1. கூடுதல் கடன் தொகை (LTV Deviation)", "mg_loan_deviation_approvals", {"status": "PENDING"}),
+        ("2. வட்டி தள்ளுபடி (Interest Rebate)", "mg_rebate_approvals", {"status": "PENDING"}),
+        ("3. அவசர OTP விலக்கு (Counter OTP)", "mg_customer_visits", {"otp_exemption_status": "REQUESTED"}),
+        ("4. பாக்கெட் OTP விலக்கு (Packet Handover)", "mg_gold_packets", {"handover_otp_exempt_status": "REQUESTED"}),
+        ("5. வங்கி மூலம் பணம் அளிப்பு (Bank Payout)", "mg_bank_transfers", {"direction": "PAYOUT", "status": "PENDING"}),
+        ("6. வாடிக்கையாளர் வங்கி வரவு (Bank Receipt)", "mg_bank_transfers", {"direction": "RECEIPT", "status": "PENDING"}),
+        ("7. கிளை கவுண்டர் வருகை (Counter Visits)", "mg_customer_visits", {"status": "PENDING_HQ"}),
+        ("8. புதிய வாடிக்கையாளர் KYC", "mg_customers", {"kyc_status": "PENDING"}),
+        ("9. சுயவிவர மாற்றம் (Profile Update)", "mg_customer_update_requests", {"status": "PENDING"}),
+        ("10. தினசரி செலவுகள் (Expenses Hub)", "mg_branch_expenses", {"status": "PENDING"}),
+        ("11. உள்-பணப் பரிமாற்றம் (Treasury Hub)", "mg_treasury_transfers", {"status": "PENDING"}),
+        ("12. HQ நகை இருப்பு & ஒதுக்கீடு (GP Stock)", "mg_gold_purchase_items", {"stock_status": "SENT_TO_HQ"}),
+        ("13. GSS மெச்சியுரிட்டி பெனிபிட்", "mg_customer_savings_accounts", {"benefit_approval_status": "PENDING"}),
+        ("14. RD மெச்சியுரிட்டி பெனிபிட்", "mg_rd_accounts", {"benefit_approval_status": "PENDING"}),
+        ("15. SI முதிர்வு / ப்ரீ-குளோஸ்", "mg_si_accounts", {"approval_status": "PENDING"}),
+    ]
+
+    queues = {}
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        futures = {label: ex.submit(_count_rows, tbl, flt) for label, tbl, flt in specs}
+        for label, fut in futures.items():
+            queues[label] = fut.result()
 
     active_queues = {k: v for k, v in queues.items() if v > 0}
     total_pending = sum(queues.values())
@@ -9245,7 +9253,6 @@ def get_hq_live_pending_pulse():
         "total_pending": total_pending,
         "active_queues": active_queues
     }
-
 # =========================================================================
 # 🌐 WEBSITE CMS (DAILY RATES + JEWELLERY CATALOGUE + WEBSITE LEADS)
 # =========================================================================
@@ -9433,8 +9440,8 @@ def submit_partial_bank_pledge(data: PartialBankPledgePayload):
         if not pkt_res.data:
             raise HTTPException(status_code=404, detail="பாக்கெட் விவரம் கிடைக்கவில்லை.")
         pkt = pkt_res.data[0]
+        lno_label = pkt.get("loan_no") or f"#{pkt.get('id')}"
 
-        # கடன் அட்டவணையிலிருந்து மொத்த நிகர எடையை எடுத்தல்
         loan_id = pkt.get("loan_id")
         total_net_wt = float(pkt.get("net_weight") or 0)
         if total_net_wt <= 0 and loan_id:
@@ -9453,22 +9460,22 @@ def submit_partial_bank_pledge(data: PartialBankPledgePayload):
 
         hq_rem_wt = round(max(0.0, total_net_wt - bank_wt), 3) if total_net_wt > 0 else 0.0
         is_split = hq_rem_wt > 0.0009
-        new_status = "PARTIAL_BANK_PLEDGED" if is_split else "BANK_PLEDGED"
+        new_status = "PARTIAL_BANK_PLEDGED" if is_split else "PLEDGED_IN_BANK"
+        new_loc = "BANK_AND_HQ" if is_split else "BANK_LOCKER"
         merge_state = "SPLIT_ACTIVE" if is_split else "NONE"
         now_iso = datetime.now(IST).isoformat()
 
         update_payload = {
             "packet_status": new_status,
+            "current_location": new_loc,
             "is_partial_split": is_split,
             "bank_pledged_net_wt": bank_wt,
             "hq_remaining_net_wt": hq_rem_wt,
             "hq_vault_box_no": (data.hq_vault_box_no or "").strip() or None,
             "split_merge_status": merge_state,
-            "company_bank_id": data.company_bank_id,
-            "bank_locker_id": data.bank_locker_id,
-            "bank_loan_ref_no": data.bank_loan_ref_no.strip(),
-            "bank_sanction_amount": float(data.bank_sanction_amount or 0),
-            "bank_charges": float(data.bank_charges or 0),
+            "bank_loan_ref": data.bank_loan_ref_no.strip(),
+            "bank_pledge_amount": float(data.bank_sanction_amount or 0),
+            "bank_charges_amount": float(data.bank_charges or 0),
             "updated_at": now_iso,
         }
         if data.bank_token_photo:
@@ -9477,10 +9484,10 @@ def submit_partial_bank_pledge(data: PartialBankPledgePayload):
         supabase.table("mg_gold_packets").update(update_payload).eq("id", data.packet_id).execute()
 
         msg = (
-            f"பாக்கெட் {pkt.get('packet_no', '')} வெற்றிகரமாகப் பிரிக்கப்பட்டது: "
+            f"பாக்கெட் {lno_label} வெற்றிகரமாகப் பிரிக்கப்பட்டது: "
             f"வங்கி லாக்கர் = {bank_wt:.3f}g | HQ லாக்கர் இருப்பு = {hq_rem_wt:.3f}g"
             if is_split else
-            f"முழுப் பாக்கெட் {pkt.get('packet_no', '')} ({bank_wt:.3f}g) வங்கி லாக்கரில் பதிவு செய்யப்பட்டது."
+            f"முழுப் பாக்கெட் {lno_label} ({bank_wt:.3f}g) வங்கி லாக்கரில் பதிவு செய்யப்பட்டது."
         )
         return {
             "status": "success",
@@ -9526,7 +9533,8 @@ def merge_split_packet_for_branch(data: MergeSplitPacketPayload):
 
         now_iso = datetime.now(IST).isoformat()
         supabase.table("mg_gold_packets").update({
-            "packet_status": "IN_HQ_VAULT",
+            "packet_status": "AT_HQ_VAULT",
+            "current_location": "HQ_VAULT",
             "is_partial_split": False,
             "split_merge_status": "MERGED_READY_FOR_BRANCH",
             "split_merged_at": now_iso,

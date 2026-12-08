@@ -102,7 +102,7 @@ async def prevent_duplicate_post_middleware(request: Request, call_next):
 
 def send_fast2sms_otp(mobile_no: str, otp_code: str, customer_name: str, amount: float, txn_type: str = "receive"):
     try:
-        api_key = os.getenv("FAST2SMS_API_KEY", "eBGQYanRZNKVCpMSg3KB5kUxY2QhDnOjxesh3Hqr7FOG792XV9wut4TPhQia")
+        api_key = os.getenv("FAST2SMS_API_KEY", "")
         clean_mobile = "".join(filter(str.isdigit, str(mobile_no)))[-10:]
         url = "https://www.fast2sms.com/dev/bulkV2"
         headers = {
@@ -135,7 +135,7 @@ def send_fast2sms_otp(mobile_no: str, otp_code: str, customer_name: str, amount:
 def send_packet_handover_sms(mobile_no: str, otp_code: str, loan_no: str):
     """நகைக்கடன் பாக்கெட் ஒப்படைப்பிற்கான Fast2SMS DLT OTP (Sender: MTHSEG, Msg ID: 219832)"""
     try:
-        api_key = os.getenv("FAST2SMS_API_KEY", "eBGQYanRZNKVCpMSg3KB5kUxY2QhDnOjxesh3Hqr7FOG792XV9wut4TPhQia")
+        api_key = os.getenv("FAST2SMS_API_KEY", "")
         clean_mobile = "".join(filter(str.isdigit, str(mobile_no)))[-10:]
         url = "https://www.fast2sms.com/dev/bulkV2"
         headers = {"authorization": api_key.strip()}
@@ -1747,10 +1747,7 @@ def request_otp_exemption(data: OtpExemptRequestPayload):
 @app.get("/api/hq/pending-otp-exemptions")
 def get_pending_otp_exemptions():
     try:
-        cust_res = _run_with_errno11_retry(
-            lambda: supabase.table("mg_customers").select("id, name, mobile").execute()
-        )
-        cust_map = {c["id"]: c for c in (cust_res.data or [])}
+        cust_map = get_cached_customer_map()
 
         res = _run_with_errno11_retry(
             lambda: supabase.table("mg_customer_visits")
@@ -3933,6 +3930,7 @@ def process_kyc_approval(data: ApprovalActionPayload):
     try:
         status = "VERIFIED" if data.action == "APPROVE" else "REJECTED"
         supabase.table("mg_customers").update({"kyc_status": status}).eq("id", data.request_id).execute()
+        clear_cached_customer_map()
         return {"status": "success", "message": f"KYC நிலை '{status}' என மாற்றப்பட்டது."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -3963,6 +3961,7 @@ def process_update_approval(data: ApprovalActionPayload):
             }).eq("id", data.request_id).execute()
 
         msg = "சுயவிவர மாற்றம் வெற்றிகரமாக அங்கீகரிக்கப்பட்டது!" if new_status == "APPROVED" else "சுயவிவர மாற்றக் கோரிக்கை நிராகரிக்கப்பட்டது."
+        clear_cached_customer_map()
         return {"status": "success", "message": msg}
     except HTTPException:
         raise
@@ -3980,6 +3979,7 @@ def create_full_kyc(data: FullCustomerKYCPayload):
         record["kyc_status"] = "PENDING"
         record["is_active"] = True
         res = supabase.table("mg_customers").insert(record).execute()
+        clear_cached_customer_map()
         return {"status": "success", "message": "முழு KYC சமர்ப்பிக்கப்பட்டது! தலைமை ஒப்புதலுக்குக் காத்திருக்கிறது.", "data": res.data or []}
     except HTTPException:
         raise
@@ -4128,9 +4128,8 @@ def check_rebate_status(req_id: int):
 @app.get("/api/hq/pending-rebates")
 def get_pending_rebates():
     try:
-        cust_res = supabase.table("mg_customers").select("id, name, mobile").execute()
-        c_map = {c["id"]: c for c in (cust_res.data or [])}
-
+        c_map = get_cached_customer_map()
+        
         br_res = supabase.table("mg_branches").select("id, branch_name").execute()
         b_map = {b["id"]: b.get("branch_name") for b in (br_res.data or [])}
 
@@ -5272,8 +5271,7 @@ def request_packet_handover_otp_exempt(data: dict):
 @app.get("/api/hq/pending-packet-otp-exemptions")
 def get_pending_packet_otp_exemptions():
     try:
-        cust_res = supabase.table("mg_customers").select("id, name, mobile").execute()
-        c_map = {c["id"]: c for c in (cust_res.data or [])}
+        c_map = get_cached_customer_map()
         br_res = supabase.table("mg_branches").select("id, branch_name").execute()
         b_map = {b["id"]: b.get("branch_name") for b in (br_res.data or [])}
 
@@ -5315,31 +5313,30 @@ def get_counter_hq_approval_status(branch_id: int = 1, date_str: Optional[str] =
         pending = []
         rejected = []
 
-        # வாடிக்கையாளர் பெயர்களை எடுத்தல்
-        c_map = {}
-        try:
-            c_res = supabase.table("mg_customers").select("id, name").execute().data or []
-            c_map = {c["id"]: c.get("name", "வாடிக்கையாளர்") for c in c_res}
-        except Exception:
-            pass
+        c_map = get_cached_customer_map()
 
         def row_matches_date(row):
-            for k in ["transaction_date", "transfer_date", "expense_date", "visit_date", "created_at"]:
+            for k in ["transaction_date", "created_at"]:
                 val = str(row.get(k) or "").strip()
                 if val.startswith(target_date):
                     return True
             return False
 
-        # 1. பென்டிங் & நிராகரிக்கப்பட்ட வருகைகள் (Visits)
+        # 1. பென்டிங் & நிராகரிக்கப்பட்ட வருகைகள் (அத்தியாவசிய விவரங்கள் மட்டும்)
         try:
-            v_res = supabase.table("mg_customer_visits").select("*").eq("branch_id", branch_id).execute().data or []
+            v_res = (
+                supabase.table("mg_customer_visits")
+                .select("id, customer_id, status, actions_summary, transaction_date, created_at")
+                .eq("branch_id", branch_id)
+                .in_("status", ["PENDING_HQ", "PENDING", "PENDING_APPROVAL", "REJECTED"])
+                .execute()
+                .data or []
+            )
             for v in v_res:
                 st = str(v.get("status") or "").strip().upper()
-                if st not in ["PENDING_HQ", "PENDING", "PENDING_APPROVAL", "REJECTED"]:
-                    continue
                 if st == "REJECTED" and not row_matches_date(v):
                     continue
-                c_name = c_map.get(v.get("customer_id"), f"வாடிக்கையாளர் #{v.get('customer_id')}")
+                c_name = c_map.get(v.get("customer_id"), {}).get("name") or f"வாடிக்கையாளர் #{v.get('customer_id')}"
                 summary = (v.get("actions_summary") or "வாடிக்கையாளர் வருகை").strip()
                 item_obj = {
                     "type": "VISIT",
@@ -5353,17 +5350,21 @@ def get_counter_hq_approval_status(branch_id: int = 1, date_str: Optional[str] =
         except Exception as e:
             print("Counter pending visits error:", e)
 
-        # 2. பென்டிங் & நிராகரிக்கப்பட்ட செலவுகள் (Expenses)
+        # 2. பென்டிங் & நிராகரிக்கப்பட்ட செலவுகள் (பில் படம் தவிர்த்து)
         try:
-            e_res = supabase.table("mg_branch_expenses").select("*").eq("branch_id", branch_id).execute().data or []
+            e_res = (
+                supabase.table("mg_branch_expenses")
+                .select("id, category, amount, status, transaction_date, created_at")
+                .eq("branch_id", branch_id)
+                .eq("transaction_date", target_date)
+                .in_("status", ["PENDING", "PENDING_HQ", "PENDING_APPROVAL", "REJECTED"])
+                .execute()
+                .data or []
+            )
             for ex in e_res:
                 st = str(ex.get("status") or "").strip().upper()
-                if st not in ["PENDING", "PENDING_HQ", "PENDING_APPROVAL", "REJECTED"]:
-                    continue
-                if not row_matches_date(ex):
-                    continue
                 amt = float(ex.get("amount") or 0)
-                cat = ex.get("expense_category") or ex.get("category") or ex.get("description") or "இதர செலவு"
+                cat = ex.get("category") or "இதர செலவு"
                 item_obj = {
                     "type": "EXPENSE",
                     "title": f"செலவு — {cat}",
@@ -5376,18 +5377,22 @@ def get_counter_hq_approval_status(branch_id: int = 1, date_str: Optional[str] =
         except Exception as e:
             print("Counter pending expenses error:", e)
 
-        # 3. பென்டிங் & நிராகரிக்கப்பட்ட உள்-பணப் பரிமாற்றம் (Treasury Transfers)
+        # 3. பென்டிங் & நிராகரிக்கப்பட்ட பணப் பரிமாற்றங்கள் (ஆவணப் படம் தவிர்த்து)
         try:
-            t_res = supabase.table("mg_treasury_transfers").select("*").eq("branch_id", branch_id).execute().data or []
+            t_res = (
+                supabase.table("mg_treasury_transfers")
+                .select("id, transfer_type, amount, carrier_person, notes, status, transaction_date, created_at")
+                .eq("branch_id", branch_id)
+                .eq("transaction_date", target_date)
+                .in_("status", ["PENDING", "PENDING_HQ", "PENDING_APPROVAL", "REJECTED"])
+                .execute()
+                .data or []
+            )
             for tr in t_res:
                 st = str(tr.get("status") or "").strip().upper()
-                if st not in ["PENDING", "PENDING_HQ", "PENDING_APPROVAL", "REJECTED"]:
-                    continue
-                if not row_matches_date(tr):
-                    continue
                 amt = float(tr.get("amount") or 0)
                 t_type = tr.get("transfer_type") or "பணப் பரிமாற்றம்"
-                staff = tr.get("staff_name") or tr.get("handed_to") or tr.get("remarks") or "-"
+                staff = tr.get("carrier_person") or tr.get("notes") or "-"
                 item_obj = {
                     "type": "TREASURY",
                     "title": t_type,

@@ -19620,7 +19620,7 @@
     setTimeout(ensureAmsTopTabAndPage, 350);
   })();
 </script>
-  <!-- 🛡️ ENTERPRISE RMS - RISK MANAGEMENT SYSTEM (LIVE LTV, SIMULATOR, 10 STAGES, A4 NOTICE PRINT & HQ APPROVALS) -->
+ <!-- 🛡️ ENTERPRISE RMS - RISK MANAGEMENT SYSTEM (ULTRA-FAST 50-ROW PAGINATION, LIVE LTV, SIMULATOR & HQ APPROVALS) -->
 <style>
   @media print {
     body.printing-rms-notice * { visibility: hidden !important; }
@@ -19646,7 +19646,7 @@
   </div>
 </div>
 
-<!-- கடன் RMS நடவடிக்கை சாரளம் (Quality Edit / Call Proof / Notice Tracking / 15-Day Hold / HQ Release / Auctioned) -->
+<!-- கடன் RMS நடவடிக்கை சாரளம் -->
 <div id="rmsLoanActionModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-3 z-50 overflow-y-auto">
   <div class="bg-white rounded-3xl p-5 max-w-xl w-full shadow-2xl space-y-3 border-2 border-rose-500 text-xs my-auto max-h-[92vh] overflow-y-auto">
     <div class="flex justify-between items-center border-b pb-2">
@@ -19667,6 +19667,10 @@
     let rmsLiveRate = 7200;
     let rmsSimRate = 7200;
     let activeStageFilter = 'ALL';
+    let rmsSearchQuery = '';
+    let rmsCurrentPage = 1;
+    const RMS_PAGE_SIZE = 50;
+    let rmsIsLoading = false;
 
     function getUserObj() {
       return window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || 'null');
@@ -19694,7 +19698,7 @@
           const scale = img.width > 900 ? (900 / img.width) : 1;
           c.width = img.width * scale; c.height = img.height * scale;
           c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          cb(c.toDataURL('image/jpeg', 0.78));
+          cb(c.toDataURL('image/jpeg', 0.72));
         };
         img.src = e.target.result;
       };
@@ -19791,13 +19795,19 @@
               </table>
             </div>
 
-            <!-- 10 நிலை வடிகட்டிப் பொத்தான்கள் (Stage Filter Pills) -->
+            <!-- 10 நிலை வடிகட்டிப் பொத்தான்கள் -->
             <div id="rmsStageFilterBar" class="flex flex-wrap gap-1.5 bg-slate-50 p-2.5 rounded-2xl border border-slate-200"></div>
 
-            <!-- நகைக்கடன்கள் ரிஸ்க் & 10-நிலை பட்டியல் -->
-            <div class="overflow-x-auto border-2 border-rose-100 rounded-2xl max-h-[32rem] overflow-y-auto">
+            <!-- உடனடி தேடல் & 50-50 பக்கக் கட்டுப்பாடு -->
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-purple-50/70 p-2.5 rounded-2xl border border-purple-200">
+              <input type="text" id="rms_fast_search_input" oninput="window.onRmsSearchChange(this.value)" placeholder="🔍 கடன் எண் / வாடிக்கையாளர் பெயர் / மொபைல் தேடுக..." class="w-full sm:w-80 border border-purple-300 px-3 py-1.5 rounded-xl bg-white text-xs font-bold text-slate-900">
+              <div id="rmsPaginationTopBar" class="flex items-center gap-2 text-xs font-bold text-brand-violet"></div>
+            </div>
+
+            <!-- நகைக்கடன்கள் ரிஸ்க் & 10-நிலை பட்டியல் (50 வரிகள் மட்டும் திரையில் வரையப்படும்) -->
+            <div class="overflow-x-auto border-2 border-rose-100 rounded-2xl max-h-[34rem] overflow-y-auto">
               <table class="w-full text-left text-xs">
-                <thead class="bg-rose-100 text-rose-950 sticky top-0">
+                <thead class="bg-rose-100 text-rose-950 sticky top-0 z-10">
                   <tr>
                     <th class="p-2.5">கடன் எண் & கிளை</th>
                     <th class="p-2.5">வாடிக்கையாளர்</th>
@@ -19812,6 +19822,8 @@
                 <tbody id="rmsLoansMainTbody" class="divide-y divide-rose-100"></tbody>
               </table>
             </div>
+
+            <div id="rmsPaginationBottomBar" class="flex flex-wrap items-center justify-between gap-2 bg-purple-50 p-3 rounded-2xl border border-purple-200 text-xs font-bold text-brand-violet"></div>
           </div>
         `;
         const refTab = document.getElementById('amsHubTab') || document.getElementById('crmHubTab') || mainDash.lastElementChild;
@@ -19821,17 +19833,17 @@
     }
 
     async function populateRmsBranches() {
-      if (!Array.isArray(branchesCache) || branchesCache.length === 0) {
+      if (!Array.isArray(window.branchesCache) || window.branchesCache.length === 0) {
         try {
           const r = await fetch('/api/admin/branches');
           const d = await r.json();
-          branchesCache = d.data || [];
+          window.branchesCache = d.data || [];
         } catch (e) {}
       }
       const rp = getRmsPerms();
       const fSel = document.getElementById('rms_filter_branch');
       if (fSel && fSel.options.length === 0) {
-        const opts = (branchesCache || []).map(b => `<option value="${b.id}">${b.branch_name} (${b.branch_code})</option>`).join('');
+        const opts = (window.branchesCache || []).map(b => `<option value="${b.id}">${b.branch_name} (${b.branch_code})</option>`).join('');
         fSel.innerHTML = `<option value="0">அனைத்து கிளைகள் (All Branches)</option>` + opts;
         if (!rp.admin && !rp.quality && !rp.notice && rp.u?.branch_id) {
           fSel.value = String(rp.u.branch_id);
@@ -19841,6 +19853,7 @@
     }
 
     window.loadRmsLiveData = async function() {
+      if (rmsIsLoading) return;
       ensureRmsTopTabAndPage();
       await populateRmsBranches();
       const rp = getRmsPerms();
@@ -19850,18 +19863,30 @@
       if (!rp.admin && !rp.quality && !rp.notice && rp.u?.branch_id) brId = rp.u.branch_id;
       const dropVal = parseFloat(document.getElementById('rms_rate_drop_input')?.value) || 0;
 
+      rmsIsLoading = true;
+      const tbody = document.getElementById('rmsLoansMainTbody');
+      if (tbody && rmsLoansCache.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" class="p-6 text-center text-brand-violet font-black">⏳ RMS தரவுகள் ஏற்றப்படுகின்றன...</td></tr>`;
+      }
+
       try {
-        const res = await fetch(`/api/rms/portfolio?branch_id=${brId}&rate_drop_per_gram=${dropVal}&t=` + Date.now());
+        const res = await fetch(`/api/rms/portfolio?branch_id=${brId}&rate_drop_per_gram=${dropVal}`);
         const out = await res.json();
         rmsLoansCache = out.loans || [];
+        window._rmsLatestLoans = rmsLoansCache;
         rmsBranchSummaryCache = out.branch_summary || [];
         rmsLiveRate = out.live_22ct_rate || 7200;
         rmsSimRate = out.simulated_22ct_rate || rmsLiveRate;
+        rmsCurrentPage = 1;
 
-        const totDues = rmsLoansCache.reduce((s, x) => s + (x.total_dues || 0), 0);
-        const totMkt = rmsLoansCache.reduce((s, x) => s + (x.market_value || 0), 0);
-        const critCnt = rmsLoansCache.filter(x => x.risk_zone === 'CRITICAL').length;
-        const highCnt = rmsLoansCache.filter(x => x.risk_zone === 'HIGH_RISK' || x.stage === 'RISK_PACKET').length;
+        let totDues = 0, totMkt = 0, critCnt = 0, highCnt = 0;
+        for (let i = 0; i < rmsLoansCache.length; i++) {
+          const x = rmsLoansCache[i];
+          totDues += (x.total_dues || 0);
+          totMkt += (x.market_value || 0);
+          if (x.risk_zone === 'CRITICAL') critCnt++;
+          if (x.risk_zone === 'HIGH_RISK' || x.stage === 'RISK_PACKET') highCnt++;
+        }
 
         document.getElementById('rms_kpi_rate').innerText = `₹${rmsSimRate.toLocaleString('en-IN')}/g`;
         document.getElementById('rms_kpi_dues').innerText = `₹${Math.round(totDues).toLocaleString('en-IN')}`;
@@ -19869,7 +19894,6 @@
         document.getElementById('rms_kpi_crit').innerText = critCnt;
         document.getElementById('rms_kpi_high').innerText = highCnt;
 
-        // கிளை வாரியான சுருக்க அட்டவணை
         const bTbody = document.getElementById('rmsBranchSummaryTbody');
         if (bTbody) {
           bTbody.innerHTML = rmsBranchSummaryCache.map(b => `
@@ -19886,45 +19910,88 @@
           `).join('');
         }
 
-        // 10-Stage வடிகட்டிப் பொத்தான்கள் (அனைத்து நிலைகளும் தெளிவான வண்ணத்துடன்)
-        const STAGES = [
-          { k: 'ALL', l: '📋 அனைத்தும்' },
-          { k: 'RISK_PACKET', l: '🚨 Risk Packet' },
-          { k: '1ST_CALL', l: '📞 1st Call' },
-          { k: '2ND_CALL', l: '📞 2nd Call' },
-          { k: 'MARGIN_CALL', l: '📉 Margin Call' },
-          { k: 'INTEREST_REMINDER', l: '✉️ Interest Reminder' },
-          { k: 'AUCTION_REMINDER', l: '⚠️ Auction Reminder' },
-          { k: 'READY_FOR_AUCTION', l: '🔨 Ready For Auction' },
-          { k: 'AUCTION_HOLD', l: '⏸️ Auction Hold' },
-          { k: 'AUCTION', l: '🔥 Auction' },
-          { k: 'AUCTIONED', l: '✅ Auctioned' }
-        ];
-        const fBar = document.getElementById('rmsStageFilterBar');
-        if (fBar) {
-          fBar.innerHTML = STAGES.map(st => {
-            const cnt = st.k === 'ALL' ? rmsLoansCache.length : rmsLoansCache.filter(x => x.stage === st.k).length;
-            const active = activeStageFilter === st.k;
-            const btnStyle = active
-              ? 'background-color:#723a91; color:#fef08a; border:2px solid #d4af37;'
-              : 'background-color:#ffffff; color:#1e1b4b; border:1px solid #cbd5e1;';
-            return `<button type="button" onclick="window.setRmsStageFilter('${st.k}')" style="${btnStyle}" class="px-3 py-1.5 rounded-xl font-extrabold text-[11px] cursor-pointer shadow-xs">${st.l} (${cnt})</button>`;
-          }).join('');
-        }
-
+        renderRmsStagePills();
         renderRmsLoansTable();
-      } catch (e) {}
+      } catch (e) {
+      } finally {
+        rmsIsLoading = false;
+      }
     };
 
+    function renderRmsStagePills() {
+      const STAGES = [
+        { k: 'ALL', l: '📋 அனைத்தும்' },
+        { k: 'RISK_PACKET', l: '🚨 Risk Packet' },
+        { k: '1ST_CALL', l: '📞 1st Call' },
+        { k: '2ND_CALL', l: '📞 2nd Call' },
+        { k: 'MARGIN_CALL', l: '📉 Margin Call' },
+        { k: 'INTEREST_REMINDER', l: '✉️ Interest Reminder' },
+        { k: 'AUCTION_REMINDER', l: '⚠️ Auction Reminder' },
+        { k: 'READY_FOR_AUCTION', l: '🔨 Ready For Auction' },
+        { k: 'AUCTION_HOLD', l: '⏸️ Auction Hold' },
+        { k: 'AUCTION', l: '🔥 Auction' },
+        { k: 'AUCTIONED', l: '✅ Auctioned' }
+      ];
+      const stageCounts = {};
+      for (let i = 0; i < rmsLoansCache.length; i++) {
+        const s = rmsLoansCache[i].stage;
+        stageCounts[s] = (stageCounts[s] || 0) + 1;
+      }
+      const fBar = document.getElementById('rmsStageFilterBar');
+      if (fBar) {
+        fBar.innerHTML = STAGES.map(st => {
+          const cnt = st.k === 'ALL' ? rmsLoansCache.length : (stageCounts[st.k] || 0);
+          const active = activeStageFilter === st.k;
+          const btnStyle = active
+            ? 'background-color:#723a91; color:#fef08a; border:2px solid #d4af37;'
+            : 'background-color:#ffffff; color:#1e1b4b; border:1px solid #cbd5e1;';
+          return `<button type="button" onclick="window.setRmsStageFilter('${st.k}')" style="${btnStyle}" class="px-3 py-1.5 rounded-xl font-extrabold text-[11px] cursor-pointer shadow-xs">${st.l} (${cnt})</button>`;
+        }).join('');
+      }
+    }
+
+    // சர்வரை மீண்டும் அழைக்காமல் RAM-லிருந்தே உடனடியாக Stage & Page மாற்றுதல்
     window.setRmsStageFilter = function(st) {
       activeStageFilter = st;
-      window.loadRmsLiveData();
+      rmsCurrentPage = 1;
+      renderRmsStagePills();
+      renderRmsLoansTable();
+    };
+
+    window.onRmsSearchChange = function(val) {
+      rmsSearchQuery = String(val || '').trim().toLowerCase();
+      rmsCurrentPage = 1;
+      renderRmsLoansTable();
+    };
+
+    window.changeRmsPage = function(delta) {
+      rmsCurrentPage = Math.max(1, rmsCurrentPage + delta);
+      renderRmsLoansTable();
     };
 
     function renderRmsLoansTable() {
       const tbody = document.getElementById('rmsLoansMainTbody');
       if (!tbody) return;
-      const list = activeStageFilter === 'ALL' ? rmsLoansCache : rmsLoansCache.filter(x => x.stage === activeStageFilter);
+
+      let filtered = activeStageFilter === 'ALL'
+        ? rmsLoansCache
+        : rmsLoansCache.filter(x => x.stage === activeStageFilter);
+
+      if (rmsSearchQuery) {
+        filtered = filtered.filter(x =>
+          String(x.loan_no || '').toLowerCase().includes(rmsSearchQuery) ||
+          String(x.customer_name || '').toLowerCase().includes(rmsSearchQuery) ||
+          String(x.customer_mobile || '').includes(rmsSearchQuery) ||
+          String(x.branch_name || '').toLowerCase().includes(rmsSearchQuery)
+        );
+      }
+
+      const totalRows = filtered.length;
+      const totalPages = Math.max(1, Math.ceil(totalRows / RMS_PAGE_SIZE));
+      if (rmsCurrentPage > totalPages) rmsCurrentPage = totalPages;
+
+      const startIdx = (rmsCurrentPage - 1) * RMS_PAGE_SIZE;
+      const pageRows = filtered.slice(startIdx, startIdx + RMS_PAGE_SIZE);
 
       const zoneBadge = {
         SAFE: 'background-color:#dcfce7; color:#14532d;',
@@ -19933,9 +20000,9 @@
         CRITICAL: 'background-color:#dc2626; color:#ffffff;'
       };
 
-      tbody.innerHTML = list.length === 0
+      tbody.innerHTML = pageRows.length === 0
         ? `<tr><td colspan="8" class="p-4 text-center text-slate-500 font-bold">இந்த நிலையில் நகைக்கடன்கள் இல்லை</td></tr>`
-        : list.map(ln => {
+        : pageRows.map(ln => {
             const lockBadge = (ln.stage === 'READY_FOR_AUCTION' || ln.stage === 'AUCTION')
               ? (ln.release_req_status === 'APPROVED'
                   ? `<span class="block text-[10px] text-emerald-700 font-black mt-0.5">🔓 HQ Release Approved (Penal: ₹${ln.hq_penal_interest})</span>`
@@ -19958,6 +20025,7 @@
                 <td class="p-2.5 text-right font-mono">
                   <div class="text-slate-900">Mkt: <b>₹${Math.round(ln.market_value).toLocaleString('en-IN')}</b></div>
                   <div class="text-[10px] text-slate-600">Melt: ₹${Math.round(ln.melt_value).toLocaleString('en-IN')} (${ln.net_weight}g | ${ln.purity} @ ₹${ln.applied_gram_rate || rmsSimRate})</div>
+                  <div class="text-[10px] font-bold text-purple-900 mt-0.5">தரம்: ${ln.purity}</div>
                 </td>
                 <td class="p-2.5 text-right font-mono font-black ${ln.safety_margin < 0 ? 'text-rose-700' : 'text-emerald-700'}">
                   ₹${Math.round(ln.safety_margin).toLocaleString('en-IN')}<br><span class="text-[10px]">(${ln.safety_margin_pct}%)</span>
@@ -19979,9 +20047,22 @@
               </tr>
             `;
           }).join('');
+
+      const showFrom = totalRows === 0 ? 0 : startIdx + 1;
+      const showTo = Math.min(startIdx + RMS_PAGE_SIZE, totalRows);
+      const pagerHtml = `
+        <span>காட்டப்படுவது: <b>${showFrom} – ${showTo}</b> / மொத்தம் <b>${totalRows}</b> கடன்கள் (பக்கம் ${rmsCurrentPage} / ${totalPages})</span>
+        <div class="flex gap-2">
+          <button type="button" onclick="window.changeRmsPage(-1)" ${rmsCurrentPage <= 1 ? 'disabled' : ''} style="background-color:${rmsCurrentPage <= 1 ? '#e2e8f0' : '#ffffff'}; color:#723a91; border:1px solid #723a91;" class="px-3 py-1 rounded-xl font-black cursor-pointer">⬅️ முந்தைய 50</button>
+          <button type="button" onclick="window.changeRmsPage(1)" ${rmsCurrentPage >= totalPages ? 'disabled' : ''} style="background-color:${rmsCurrentPage >= totalPages ? '#94a3b8' : '#723a91'}; color:#ffffff;" class="px-3 py-1 rounded-xl font-black cursor-pointer">அடுத்த 50 ➡️</button>
+        </div>
+      `;
+      const topBar = document.getElementById('rmsPaginationTopBar');
+      const botBar = document.getElementById('rmsPaginationBottomBar');
+      if (topBar) topBar.innerHTML = pagerHtml;
+      if (botBar) botBar.innerHTML = pagerHtml;
     }
 
-    // கடன் நடவடிக்கை சாரளம் (அனைத்துப் பொத்தான்களும் தெளிவான வண்ணங்களுடன்)
     window.openRmsLoanActionModal = function(loanId) {
       const ln = rmsLoansCache.find(x => x.loan_id === loanId);
       if (!ln) return;
@@ -19990,11 +20071,44 @@
       document.getElementById('rmsActionModalTitle').innerText = `🛡️ ${ln.loan_no} — ${ln.customer_name} (${ln.stage})`;
       let html = '';
 
-      // 1. Appraiser / Quality Auditor பிரிவு (15B)
+      if ((rp.quality || rp.admin) && Array.isArray(ln.items) && ln.items.length > 0) {
+        html += `
+          <div style="background-color:#faf5ff; border:2px solid #9333ea;" class="p-3 rounded-2xl space-y-2">
+            <div style="color:#581c87;" class="font-black text-xs">💎 நகை உருப்படி வாரியான தரம் (Purity) & நிகர எடை (Net Wt) திருத்தம்:</div>
+            <div class="space-y-1.5">
+              ${ln.items.map((it, idx) => `
+                <div class="p-2 bg-white rounded-xl border border-purple-200 grid grid-cols-1 sm:grid-cols-4 gap-1.5 items-center text-[11px]">
+                  <div>
+                    <b class="text-slate-900">${it.item_type} (${it.item_count})</b>
+                    <span class="block text-[10px] text-slate-500">அசல்: ${it.orig_net_weight}g [${it.orig_purity}]</span>
+                  </div>
+                  <div>
+                    <label class="text-[9px] font-bold text-slate-600 block">தரம் (Purity)</label>
+                    <input type="text" id="rms_it_pur_${idx}" value="${it.purity}" class="w-full border p-1 rounded font-bold text-slate-900">
+                  </div>
+                  <div>
+                    <label class="text-[9px] font-bold text-slate-600 block">நிகர எடை (g)</label>
+                    <input type="number" step="0.001" id="rms_it_wt_${idx}" value="${it.net_weight}" class="w-full border p-1 rounded font-mono text-slate-900">
+                  </div>
+                  <div>
+                    <label class="text-[9px] font-bold text-slate-600 block">குறிப்பு</label>
+                    <input type="text" id="rms_it_rem_${idx}" value="${it.item_remarks || ''}" placeholder="குறைபாடு/குறிப்பு" class="w-full border p-1 rounded text-slate-900">
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <button type="button" onclick="window.saveRmsItemWiseQuality(${ln.loan_id}, false)" style="background-color:#059669; color:#ffffff;" class="px-3 py-1.5 rounded-xl font-extrabold text-xs cursor-pointer">✅ உருப்படி தரம்/எடை சேமி</button>
+              <button type="button" onclick="window.saveRmsItemWiseQuality(${ln.loan_id}, true)" style="background-color:#dc2626; color:#ffffff;" class="px-3 py-1.5 rounded-xl font-black text-xs cursor-pointer">🚨 தரம் குறைவு (Risk Packet)</button>
+            </div>
+          </div>
+        `;
+      }
+
       if (rp.quality || rp.admin) {
         html += `
           <div style="background-color:#faf5ff; border:1px solid #d8b4fe;" class="p-3 rounded-2xl space-y-2">
-            <div style="color:#581c87;" class="font-black text-xs">🔬 1) நகை தரம் திருத்தம் & Risk Packet Flag (Appraiser)</div>
+            <div style="color:#581c87;" class="font-black text-xs">🔬 1) ஒட்டுமொத்த நகை தரம் திருத்தம் & Risk Packet Flag (Appraiser)</div>
             <div class="grid grid-cols-2 gap-2">
               <div>
                 <label class="block text-[10px] font-bold text-slate-700 mb-0.5">திருத்திய தரம் (Purity):</label>
@@ -20014,7 +20128,6 @@
         `;
       }
 
-      // 2. Notice & Recovery Officer பிரிவு (15C): Call Proof, Notice Tracking, 15-Day Hold, Auctioned
       if (rp.notice || rp.admin) {
         html += `
           <div style="background-color:#fffbeb; border:1px solid #fcd34d;" class="p-3 rounded-2xl space-y-2">
@@ -20077,7 +20190,6 @@
         `;
       }
 
-      // 3. Branch RMS & HQ Penal Release Approval (15D & 15A)
       if (rp.branch || rp.admin) {
         html += `
           <div style="background-color:#ecfdf5; border:1px solid #6ee7b7;" class="p-3 rounded-2xl space-y-2">
@@ -20109,6 +20221,28 @@
     window.closeRmsActionModal = function() {
       const m = document.getElementById('rmsLoanActionModal');
       if (m) { m.classList.add('hidden'); m.style.display = 'none'; }
+    };
+
+    window.saveRmsItemWiseQuality = async function(loanId, isLow) {
+      const ln = rmsLoansCache.find(x => x.loan_id === loanId);
+      if (!ln) return;
+      const u = getUserObj();
+      const itemsPayload = (ln.items || []).map((it, idx) => ({
+        id: it.id,
+        audited_purity: document.getElementById(`rms_it_pur_${idx}`)?.value.trim() || it.purity,
+        audited_net_weight: parseFloat(document.getElementById(`rms_it_wt_${idx}`)?.value) || it.net_weight,
+        item_remarks: document.getElementById(`rms_it_rem_${idx}`)?.value.trim() || ''
+      }));
+      const rem = document.getElementById('rms_q_rem')?.value.trim() || itemsPayload.map(x => x.item_remarks).filter(Boolean).join('; ') || (isLow ? 'தரம் குறைந்த நகை' : '');
+
+      const res = await fetch(`/api/rms/loan/${loanId}/items-quality-update`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_low_purity: isLow, quality_remarks: rem, staff_id: u?.id || 1, items: itemsPayload })
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ("❌ " + (out.detail || "பிழை")));
+      if (res.ok) { window.closeRmsActionModal(); await window.loadRmsLiveData(); }
     };
 
     window.submitRmsQuality = async function(loanId, isLow) {
@@ -20220,7 +20354,6 @@
       if (res.ok) { window.closeRmsActionModal(); await window.loadRmsLiveData(); }
     };
 
-    // A4 தமிழ்/ஆங்கில Notice அச்சுப் படிவம்
     window.printRmsCustomerNotice = function(loanId) {
       const ln = rmsLoansCache.find(x => x.loan_id === loanId);
       if (!ln) return;
@@ -20264,7 +20397,6 @@
       setTimeout(() => document.body.classList.remove('printing-rms-notice'), 500);
     };
 
-    // switchTab உடன் 'rmsHubTab'-ஐ இணைத்தல்
     const prevSwitchForRms = window.switchTab;
     window.switchTab = function(tabId) {
       ensureRmsTopTabAndPage();
@@ -20300,22 +20432,27 @@
       }
     };
 
-    setInterval(ensureRmsTopTabAndPage, 950);
+    const bootWatch = setInterval(() => {
+      ensureRmsTopTabAndPage();
+      if (document.getElementById('rmsHubTab') && document.getElementById('btn_rmsHubTab')) {
+        clearInterval(bootWatch);
+      }
+    }, 1000);
     setTimeout(ensureRmsTopTabAndPage, 350);
   })();
 </script>
-<!-- 🎯 COMPLETE V3: CLEAN LOANS TOGGLE + COUNTER ORNAMENTS + RMS ITEM-WISE PURITY WEIGHT & APPRAISER EDIT -->
+
+<!-- 🎯 CLEAN LOANS TOGGLE + COUNTER ORNAMENTS (LIGHTWEIGHT, NO FULL-DOM FREEZE) -->
 <script>
-  (function initCompleteLoansAndRmsV3() {
-    if (window._completeLoansRmsV3Ready) return;
-    window._completeLoansRmsV3Ready = true;
+  (function initCompleteLoansLightweight() {
+    if (window._completeLoansLightweightReady) return;
+    window._completeLoansLightweightReady = true;
 
     let detectedCustId = null;
     let activeLoansFullList = [];
     let closedLoansFullList = [];
-    let currentLoanTabMode = 'ACTIVE'; // 'ACTIVE' or 'CLOSED'
+    let currentLoanTabMode = 'ACTIVE';
 
-    // 1. Fetch & XHR மூலம் வாடிக்கையாளர் ID மற்றும் Active Loans விவரங்களைப் பிடித்தல்
     const nativeFetch = window.fetch;
     window.fetch = async function(resource, config) {
       const urlStr = typeof resource === 'string' ? resource : (resource && resource.url ? resource.url : '');
@@ -20324,59 +20461,29 @@
         const m = urlStr.match(/\/api\/customer\/(\d+)\//);
         if (m && m[1]) {
           const cid = parseInt(m[1], 10);
-          if (cid > 0) {
-            if (cid !== detectedCustId) {
-              detectedCustId = cid;
-              currentLoanTabMode = 'ACTIVE';
-              loadClosedLoansForCust(cid);
-            }
-            if (urlStr.includes('/active-loans')) {
-              const clone = resp.clone();
-              clone.json().then(d => {
-                if (d && Array.isArray(d.data)) {
-                  activeLoansFullList = d.data;
-                  enhanceCounterActiveLoanCards();
-                  syncLoansHeaderBar();
-                }
-              }).catch(() => {});
-            }
+          if (cid > 0 && cid !== detectedCustId) {
+            detectedCustId = cid;
+            currentLoanTabMode = 'ACTIVE';
+            loadClosedLoansForCust(cid);
           }
-        }
-        if (urlStr.includes('/api/customer/visit') && config && config.body) {
-          const b = JSON.parse(config.body);
-          if (b && b.customer_id) {
-            const cid = parseInt(b.customer_id, 10);
-            if (cid > 0 && cid !== detectedCustId) {
-              detectedCustId = cid;
-              currentLoanTabMode = 'ACTIVE';
-              loadClosedLoansForCust(cid);
-            }
+          if (urlStr.includes('/active-loans')) {
+            const clone = resp.clone();
+            clone.json().then(d => {
+              if (d && Array.isArray(d.data)) {
+                activeLoansFullList = d.data;
+                setTimeout(() => { enhanceCounterActiveLoanCards(); syncLoansHeaderBar(); }, 120);
+              }
+            }).catch(() => {});
           }
         }
       } catch (e) {}
       return resp;
     };
 
-    const nativeXhrOpen = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function(method, url) {
-      try {
-        const m = String(url || '').match(/\/api\/customer\/(\d+)\//);
-        if (m && m[1]) {
-          const cid = parseInt(m[1], 10);
-          if (cid > 0 && cid !== detectedCustId) {
-            detectedCustId = cid;
-            currentLoanTabMode = 'ACTIVE';
-            loadClosedLoansForCust(cid);
-          }
-        }
-      } catch (e) {}
-      return nativeXhrOpen.apply(this, arguments);
-    };
-
     async function loadClosedLoansForCust(cid) {
       closedLoansFullList = [];
       try {
-        const res = await nativeFetch(`/api/customer/${cid}/closed-loans?t=` + Date.now());
+        const res = await nativeFetch(`/api/customer/${cid}/closed-loans`);
         if (res.ok) {
           const out = await res.json();
           closedLoansFullList = out.data || [];
@@ -20385,23 +20492,23 @@
       syncLoansHeaderBar();
     }
 
-    // 2. கவுண்டர் Active Loan அட்டைகளில் 'Ornaments: -' இடத்தில் நகை விவரம் & தரம் வாரியான எடையைக் காட்டுதல்
     function enhanceCounterActiveLoanCards() {
-      if (!activeLoansFullList.length) return;
+      const counterTab = document.getElementById('counterTab');
+      if (!counterTab || counterTab.classList.contains('hidden') || !activeLoansFullList.length) return;
       const loanMap = {};
       activeLoansFullList.forEach(ln => {
         if (ln.loan_no) loanMap[String(ln.loan_no).trim()] = ln;
       });
 
-      const allBoldOrMono = document.querySelectorAll('b, strong, span, div');
-      for (const el of allBoldOrMono) {
+      const candidates = counterTab.querySelectorAll('b, strong, span');
+      for (const el of candidates) {
         if (el.children.length > 0) continue;
         const txt = (el.textContent || '').trim();
         const ln = loanMap[txt];
         if (!ln) continue;
 
         const card = el.closest('.rounded-2xl, .border, .bg-white');
-        if (!card) continue;
+        if (!card || card.dataset.ornEnhanced === '1') continue;
 
         const items = Array.isArray(ln.mg_gold_loan_items) ? ln.mg_gold_loan_items : [];
         let ornSummary = '-';
@@ -20416,7 +20523,6 @@
           ornSummary = `Net Wt: ${Number(ln.total_net_weight).toFixed(3)}g`;
         }
 
-        // அட்டைக்குள் 'Ornaments:' என்ற வார்த்தை உள்ள இடத்தைக் கண்டறிந்து புதுப்பித்தல்
         const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT, null, false);
         let node;
         while ((node = walk.nextNode())) {
@@ -20425,33 +20531,34 @@
             const prevText = (node.parentElement.previousElementSibling?.textContent || '');
             if (prevText.includes('Ornaments')) {
               node.nodeValue = ornSummary;
+              card.dataset.ornEnhanced = '1';
               break;
             }
           }
           if (val.includes('Ornaments:') && val.trim().endsWith('-')) {
             node.nodeValue = val.replace(/-\s*$/, ornSummary);
+            card.dataset.ornEnhanced = '1';
             break;
           }
         }
       }
     }
 
-    // 3. 'Active Gold Loans' தலைப்புப் பட்டையில் மொத்த கடன்கள் | நடப்பு கடன்கள் | முடித்த கடன்கள்
     window.switchVisitLoanTabMode = function(mode) {
       currentLoanTabMode = mode;
       syncLoansHeaderBar();
     };
 
     function findActiveGoldLoansSection() {
-      const allEls = document.querySelectorAll('h2, h3, h4, div, span');
+      const counterTab = document.getElementById('counterTab');
+      if (!counterTab || counterTab.classList.contains('hidden')) return null;
+      const allEls = counterTab.querySelectorAll('h2, h3, h4, div, span');
       for (const el of allEls) {
         if (el.offsetParent === null || el.closest('button')) continue;
         const txt = (el.textContent || '').trim();
         if (txt === 'Active Gold Loans' || txt === '📋 Active Gold Loans' || txt.startsWith('Active Gold Loans')) {
           const card = el.closest('.bg-white, .rounded-3xl, .rounded-2xl');
-          if (card && card.offsetWidth > 450) {
-            return { headerEl: el, cardEl: card };
-          }
+          if (card && card.offsetWidth > 450) return { headerEl: el, cardEl: card };
         }
       }
       return null;
@@ -20462,12 +20569,7 @@
       if (!found) return;
 
       const { headerEl, cardEl } = found;
-      let activeCnt = activeLoansFullList.length;
-      if (!activeCnt) {
-        cardEl.querySelectorAll('button').forEach(b => {
-          if ((b.textContent || '').includes('+ Interest')) activeCnt++;
-        });
-      }
+      const activeCnt = activeLoansFullList.length;
       const closedCnt = closedLoansFullList.length;
       const totalCnt = activeCnt + closedCnt;
 
@@ -20572,122 +20674,6 @@
         }
       }
     }
-
-    // 4. RMS அட்டவணையில் நகை விவரம் + தரம் வாரியான எடை & Appraiser உருப்படி வாரியான திருத்தம்
-    const origOpenRmsModal = window.openRmsLoanActionModal;
-    window.openRmsLoanActionModal = function(loanId) {
-      if (typeof origOpenRmsModal === 'function') origOpenRmsModal(loanId);
-      const list = window._rmsLatestLoans || [];
-      const ln = list.find(x => x.loan_id === loanId);
-      if (!ln || !Array.isArray(ln.items) || ln.items.length === 0) return;
-
-      const body = document.getElementById('rmsActionModalBody');
-      if (!body || document.getElementById('rmsItemWiseQualityBox')) return;
-
-      const itemBox = document.createElement('div');
-      itemBox.id = 'rmsItemWiseQualityBox';
-      itemBox.style.cssText = 'background-color:#faf5ff; border:2px solid #9333ea;';
-      itemBox.className = 'p-3 rounded-2xl space-y-2 mt-2';
-      itemBox.innerHTML = `
-        <div style="color:#581c87;" class="font-black text-xs">💎 நகை உருப்படி வாரியான தரம் (Purity) & நிகர எடை (Net Wt) திருத்தம்:</div>
-        <div class="space-y-1.5">
-          ${ln.items.map((it, idx) => `
-            <div class="p-2 bg-white rounded-xl border border-purple-200 grid grid-cols-1 sm:grid-cols-4 gap-1.5 items-center text-[11px]">
-              <div>
-                <b class="text-slate-900">${it.item_type} (${it.item_count})</b>
-                <span class="block text-[10px] text-slate-500">அசல்: ${it.orig_net_weight}g [${it.orig_purity}]</span>
-              </div>
-              <div>
-                <label class="text-[9px] font-bold text-slate-600 block">தரம் (Purity)</label>
-                <input type="text" id="rms_it_pur_${idx}" value="${it.purity}" class="w-full border p-1 rounded font-bold text-slate-900">
-              </div>
-              <div>
-                <label class="text-[9px] font-bold text-slate-600 block">நிகர எடை (g)</label>
-                <input type="number" step="0.001" id="rms_it_wt_${idx}" value="${it.net_weight}" class="w-full border p-1 rounded font-mono text-slate-900">
-              </div>
-              <div>
-                <label class="text-[9px] font-bold text-slate-600 block">குறிப்பு</label>
-                <input type="text" id="rms_it_rem_${idx}" value="${it.item_remarks || ''}" placeholder="குறைபாடு/குறிப்பு" class="w-full border p-1 rounded text-slate-900">
-              </div>
-            </div>
-          `).join('')}
-        </div>
-        <div class="flex flex-wrap gap-2 pt-1">
-          <button type="button" onclick="window.saveRmsItemWiseQuality(${ln.loan_id}, false)" style="background-color:#059669; color:#ffffff;" class="px-3 py-1.5 rounded-xl font-extrabold text-xs cursor-pointer">✅ உருப்படி தரம்/எடை சேமி</button>
-          <button type="button" onclick="window.saveRmsItemWiseQuality(${ln.loan_id}, true)" style="background-color:#dc2626; color:#ffffff;" class="px-3 py-1.5 rounded-xl font-black text-xs cursor-pointer">🚨 தரம் குறைவு (Risk Packet)</button>
-        </div>
-      `;
-      body.prepend(itemBox);
-    };
-
-    window.saveRmsItemWiseQuality = async function(loanId, isLow) {
-      const list = window._rmsLatestLoans || [];
-      const ln = list.find(x => x.loan_id === loanId);
-      if (!ln) return;
-      const u = window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || 'null');
-      const itemsPayload = (ln.items || []).map((it, idx) => ({
-        id: it.id,
-        audited_purity: document.getElementById(`rms_it_pur_${idx}`)?.value.trim() || it.purity,
-        audited_net_weight: parseFloat(document.getElementById(`rms_it_wt_${idx}`)?.value) || it.net_weight,
-        item_remarks: document.getElementById(`rms_it_rem_${idx}`)?.value.trim() || ''
-      }));
-      const rem = document.getElementById('rms_q_rem')?.value.trim() || itemsPayload.map(x => x.item_remarks).filter(Boolean).join('; ') || (isLow ? 'தரம் குறைந்த நகை' : '');
-
-      const res = await nativeFetch(`/api/rms/loan/${loanId}/items-quality-update`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_low_purity: isLow, quality_remarks: rem, staff_id: u?.id || 1, items: itemsPayload })
-      });
-      const out = await res.json();
-      alert(res.ok ? out.message : ("❌ " + (out.detail || "பிழை")));
-      if (res.ok) {
-        if (typeof window.closeRmsActionModal === 'function') window.closeRmsActionModal();
-        if (typeof window.loadRmsLiveData === 'function') await window.loadRmsLiveData();
-      }
-    };
-
-    // RMS அட்டவணையில் தரம் வாரியான எடைச் சுருக்கத்தை இணைத்தல்
-    const origLoadRms = window.loadRmsLiveData;
-    if (typeof origLoadRms === 'function') {
-      window.loadRmsLiveData = async function() {
-        await origLoadRms.apply(this, arguments);
-        try {
-          const brId = parseInt(document.getElementById('rms_filter_branch')?.value) || 0;
-          const dropVal = parseFloat(document.getElementById('rms_rate_drop_input')?.value) || 0;
-          const r = await nativeFetch(`/api/rms/portfolio?branch_id=${brId}&rate_drop_per_gram=${dropVal}&t=` + Date.now());
-          if (r.ok) {
-            const j = await r.json();
-            window._rmsLatestLoans = j.loans || [];
-            const tbody = document.getElementById('rmsLoansMainTbody');
-            if (tbody && Array.isArray(window._rmsLatestLoans)) {
-              const rows = tbody.querySelectorAll('tr');
-              rows.forEach((tr, idx) => {
-                const lnObj = window._rmsLatestLoans[idx];
-                if (lnObj && lnObj.purity && tr.cells[3]) {
-                  if (!tr.cells[3].querySelector('.rms-purity-breakdown-tag')) {
-                    const tag = document.createElement('div');
-                    tag.className = 'rms-purity-breakdown-tag text-[10px] font-bold text-purple-900 mt-0.5';
-                    tag.innerText = `தரம்: ${lnObj.purity}`;
-                    tr.cells[3].appendChild(tag);
-                  }
-                }
-              });
-            }
-          }
-        } catch (e) {}
-      };
-    }
-
-    setInterval(() => {
-      const gCust = window.selectedCustomer || window.currentCustomer || window.activeCustomer;
-      if (gCust && gCust.id && parseInt(gCust.id, 10) !== detectedCustId) {
-        detectedCustId = parseInt(gCust.id, 10);
-        currentLoanTabMode = 'ACTIVE';
-        loadClosedLoansForCust(detectedCustId);
-      }
-      enhanceCounterActiveLoanCards();
-      syncLoansHeaderBar();
-    }, 800);
   })();
 </script>
 <script>

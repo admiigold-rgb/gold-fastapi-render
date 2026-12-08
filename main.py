@@ -3701,6 +3701,7 @@ def update_staff(staff_id: int, data: dict):
             "can_approve_packet_otp_exempt": bool(data.get("can_approve_packet_otp_exempt", False)),
             "can_approve_expenses": bool(data.get("can_approve_expenses", False)),
             "can_manage_treasury": bool(data.get("can_manage_treasury", False)),
+            "can_manage_bank_transfers": bool(user.get("can_manage_bank_transfers", False)),   # Login-ல்
             "can_approve_rebate": bool(data.get("can_approve_rebate", False)),
             "can_manage_gp_stock": bool(data.get("can_manage_gp_stock", False)),
             "can_approve_gss_benefit": bool(data.get("can_approve_gss_benefit", False)),

@@ -1316,6 +1316,7 @@ def _to_ist_hhmm(dt_val):
 # 6. Day Report
 @app.get("/api/cash-day/report")
 def get_cash_day_report(branch_id: int, date_str: str):
+    import re
     try:
         branch_name = "Branch"
         branch_code = "BR"
@@ -1378,6 +1379,29 @@ def get_cash_day_report(branch_id: int, date_str: str):
             except Exception:
                 pass
 
+        # ✅ அன்றைய தேதியில் உருவான உண்மையான நகைக்கடன் எண்களை (Loan No) எடுத்தல்
+        visit_loans_map = {}
+        cust_loans_map = {}
+        try:
+            l_res = (
+                supabase.table("mg_gold_loans")
+                .select("visit_id, customer_id, loan_no")
+                .eq("branch_id", branch_id)
+                .eq("transaction_date", date_str)
+                .order("id", desc=False)
+                .execute()
+            )
+            for ln in (l_res.data or []):
+                lno = ln.get("loan_no")
+                if not lno:
+                    continue
+                if ln.get("visit_id"):
+                    visit_loans_map.setdefault(ln["visit_id"], []).append(lno)
+                if ln.get("customer_id"):
+                    cust_loans_map.setdefault(ln["customer_id"], []).append(lno)
+        except Exception as l_err:
+            print("Day report loans map err:", l_err)
+
         for idx_v, v in enumerate(all_visits, start=1):
             cid = v.get("customer_id")
             cust_info = cust_map.get(cid, {})
@@ -1408,12 +1432,19 @@ def get_cash_day_report(branch_id: int, date_str: str):
             created_t = v.get("created_at")
             t_str = _to_ist_hhmm(created_t)
 
+            # ✅ 'புதிய அடகு #1' என்பதற்குப் பதிலாக உண்மையான கடன் எண்ணை (KMK/xxxx) இணைத்தல்
+            act_text = v.get("actions_summary") or "Pledge (புதிய நகைக் கடன்)"
+            if "புதிய அடகு" in act_text:
+                real_lnos = visit_loans_map.get(v_id_val) or cust_loans_map.get(cid) or []
+                for real_lno in real_lnos:
+                    act_text = re.sub(r"புதிய அடகு #\d+", real_lno, act_text, count=1)
+
             unified_entries.append({
                 "time": t_str,
                 "visit_no": v_code,
                 "entry_type": "வணிக வருகை",
                 "party_name": c_name,
-                "activity": v.get("actions_summary") or "Pledge (புதிய நகைக் கடன்)",
+                "activity": act_text,
                 "gross_in": (c_in + b_in) if (c_in + b_in) > 0 else 0.0,
                 "gross_out": (c_out + b_out) if (c_out + b_out) > 0 else 0.0,
                 "cash_change": (-c_out) if c_out > 0 else (c_in if c_in > 0 else 0.0),

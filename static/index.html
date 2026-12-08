@@ -5667,8 +5667,17 @@
       document.getElementById('po_beneficiary_details').innerText = benDetails;
 
       // பாஸ்புக் & ஒப்புதல் படம் ஏற்றுதல்
-      setupDocImage('po_img_passbook', 'po_no_passbook', item.passbook_photo);
-      setupDocImage('po_img_consent', 'po_no_consent', item.consent_doc_photo);
+      // ⚡ Lazy Load: பாஸ்புக் & ஒப்புதல் படத்தை சர்வரிலிருந்து எடுத்தல்
+      setupDocImage('po_img_passbook', 'po_no_passbook', '');
+      setupDocImage('po_img_consent', 'po_no_consent', '');
+      fetch(`/api/hq/bank-transfer-docs/${item.id}?t=${Date.now()}`)
+        .then(r => r.json())
+        .then(out => {
+          if (out?.data) {
+            setupDocImage('po_img_passbook', 'po_no_passbook', out.data.passbook_photo);
+            setupDocImage('po_img_consent', 'po_no_consent', out.data.consent_doc_photo);
+          }
+        }).catch(() => {});
 
       // நிறுவன வங்கி கணக்குகளை டிராப்டவுனில் நிரப்புதல்
       const bankSelect = document.getElementById('po_company_bank');
@@ -6103,51 +6112,73 @@
         imgWindow.document.close();
       }
     }
+    
+    async function previewBankTransferDoc(transferId, fieldName) {
+      try {
+        const res = await fetch(`/api/hq/bank-transfer-docs/${transferId}?t=${Date.now()}`);
+        const out = await res.json();
+        const imgSrc = out?.data?.[fieldName];
+        if (imgSrc && imgSrc.length > 50) {
+          previewDocImage(imgSrc);
+        } else {
+          alert("⚠️ இந்தப் பதிவிற்கு ஆவணப் படம் இணைக்கப்படவில்லை.");
+        }
+      } catch (e) {
+        alert("❌ படத்தைப் பெறுவதில் பிழை: " + e.message);
+      }
+    }
 
     // 👁️ KYC முழு ஆவணங்களை பாப்-அப் சாளரத்தில் காட்டும் செயல்பாடு
-    function openHqKycViewModal(customerId) {
+    async function openHqKycViewModal(customerId) {
       const kList = window.pendingKycDataCache || [];
-      const k = kList.find(x => x.id === customerId);
-      if (!k) return alert("வாடிக்கையாளர் விபரம் கிடைக்கவில்லை.");
+      let k = kList.find(x => x.id === customerId) || {};
 
-      // 1. விபரங்களை நிரப்புதல்
-      document.getElementById('vkyc_name').innerText = k.name || '-';
+      // உடனே சாளரத்தைத் திறந்து அடிப்படை விபரங்களைக் காட்டுதல்
+      document.getElementById('vkyc_name').innerText = k.name || 'ஏற்றப்படுகிறது...';
       document.getElementById('vkyc_mobile').innerText = k.mobile || '-';
       document.getElementById('vkyc_alt_mobile').innerText = k.alt_mobile || 'இல்லை';
       document.getElementById('vkyc_guardian').innerText = `${k.relation_type || 'உறவினர்'}: ${k.guardian_name || '-'}`;
       document.getElementById('vkyc_proof_info').innerText = `${k.id_proof_type || 'சான்று'}: ${k.id_proof_no || '-'}`;
       document.getElementById('vkyc_nominee').innerText = `${k.nominee_name || 'இல்லை'} (${k.nominee_relation || '-'}) - ${k.nominee_mobile || ''}`;
       document.getElementById('vkyc_address').innerText = k.address || 'முகவரி இல்லை';
-
       document.getElementById('vkyc_ref1').innerText = `${k.ref1_name || 'இல்லை'} - ${k.ref1_mobile || ''}`;
       document.getElementById('vkyc_ref2').innerText = `${k.ref2_name || 'இல்லை'} - ${k.ref2_mobile || ''}`;
 
-      // 2. ஆவணப் படங்கள் (Photos)
-      setupDocImage('vkyc_img_photo', 'vkyc_no_photo', k.customer_photo);
-      setupDocImage('vkyc_img_sign', 'vkyc_no_sign', k.signature_photo);
-      setupDocImage('vkyc_img_proof', 'vkyc_no_proof', k.id_proof_photo);
+      setupDocImage('vkyc_img_photo', 'vkyc_no_photo', '');
+      setupDocImage('vkyc_img_sign', 'vkyc_no_sign', '');
+      setupDocImage('vkyc_img_proof', 'vkyc_no_proof', '');
 
-      // 3. Modal-ல் உள்ள ஒப்புதல் / நிராகரி பட்டன்களுக்கு நேரடி செயல் அமைத்தல்
       const btnApprove = document.getElementById('btnModalApproveKyc');
       const btnReject = document.getElementById('btnModalRejectKyc');
-
-      if (btnApprove) {
-        btnApprove.onclick = () => {
-          closeHqKycViewModal();
-          actionKyc(k.id, 'APPROVE');
-        };
-      }
-
-      if (btnReject) {
-        btnReject.onclick = () => {
-          closeHqKycViewModal();
-          actionKyc(k.id, 'REJECT');
-        };
-      }
+      if (btnApprove) btnApprove.onclick = () => { closeHqKycViewModal(); actionKyc(customerId, 'APPROVE'); };
+      if (btnReject) btnReject.onclick = () => { closeHqKycViewModal(); actionKyc(customerId, 'REJECT'); };
 
       document.getElementById('hqKycViewModal').classList.remove('hidden');
-    }
 
+      // ⚡ Lazy Load: இந்த ஒரு வாடிக்கையாளரின் முழு விபரம் & 3 படங்களை மட்டும் சர்வரிலிருந்து எடுத்தல்
+      try {
+        const res = await fetch(`/api/hq/kyc-docs/${customerId}?t=${Date.now()}`);
+        const out = await res.json();
+        if (res.ok && out.data) {
+          k = out.data;
+          document.getElementById('vkyc_name').innerText = k.name || '-';
+          document.getElementById('vkyc_mobile').innerText = k.mobile || '-';
+          document.getElementById('vkyc_alt_mobile').innerText = k.alt_mobile || 'இல்லை';
+          document.getElementById('vkyc_guardian').innerText = `${k.relation_type || 'உறவினர்'}: ${k.guardian_name || '-'}`;
+          document.getElementById('vkyc_proof_info').innerText = `${k.id_proof_type || 'சான்று'}: ${k.id_proof_no || '-'}`;
+          document.getElementById('vkyc_nominee').innerText = `${k.nominee_name || 'இல்லை'} (${k.nominee_relation || '-'}) - ${k.nominee_mobile || ''}`;
+          document.getElementById('vkyc_address').innerText = k.address || 'முகவரி இல்லை';
+          document.getElementById('vkyc_ref1').innerText = `${k.ref1_name || 'இல்லை'} - ${k.ref1_mobile || ''}`;
+          document.getElementById('vkyc_ref2').innerText = `${k.ref2_name || 'இல்லை'} - ${k.ref2_mobile || ''}`;
+
+          setupDocImage('vkyc_img_photo', 'vkyc_no_photo', k.customer_photo);
+          setupDocImage('vkyc_img_sign', 'vkyc_no_sign', k.signature_photo);
+          setupDocImage('vkyc_img_proof', 'vkyc_no_proof', k.id_proof_photo);
+        }
+      } catch (e) {
+        console.error("KYC docs lazy load error:", e);
+      }
+    }
     function setupDocImage(imgId, noId, src) {
       const img = document.getElementById(imgId);
       const noTxt = document.getElementById(noId);
@@ -6424,8 +6455,8 @@
                 <td class="p-2.5">${p.pay_mode}</td>
                 <td class="p-2.5 text-xs font-mono">${p.pay_mode === 'UPI' ? p.upi_id : (p.account_no + ' (' + p.ifsc_code + ')')}</td>
                 <td class="p-2.5 text-xs space-x-1">
-                  ${p.passbook_photo ? `<button type="button" onclick="previewDocImage('${p.passbook_photo}')" class="text-blue-600 font-bold underline bg-blue-50 px-2 py-0.5 rounded">பாஸ்புக்</button>` : 'இல்லை'}
-                  ${p.consent_doc_photo ? `<button type="button" onclick="previewDocImage('${p.consent_doc_photo}')" class="text-purple-600 font-bold underline bg-purple-50 px-2 py-0.5 rounded">ஒப்புதல்</button>` : ''}
+                  <button type="button" onclick="previewBankTransferDoc(${p.id}, 'passbook_photo')" class="text-blue-600 font-bold underline bg-blue-50 px-2 py-0.5 rounded cursor-pointer">பாஸ்புக்</button>
+                  ${p.is_third_party ? `<button type="button" onclick="previewBankTransferDoc(${p.id}, 'consent_doc_photo')" class="text-purple-600 font-bold underline bg-purple-50 px-2 py-0.5 rounded cursor-pointer">ஒப்புதல்</button>` : ''}
                 </td>
                 <td class="p-2.5 text-center space-x-1 whitespace-nowrap">
                   <!-- 👇 இப்போது இந்த பட்டனை அழுத்தினால் படிவம் திறக்கும் 👇 -->
@@ -6457,7 +6488,7 @@
                 <td class="p-2.5 font-bold text-emerald-600">₹${parseFloat(r.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
                 <td class="p-2.5">${r.company_bank_name || '-'}</td>
                 <td class="p-2.5 font-mono">${r.receipt_ref_no || '-'}</td>
-                <td class="p-2.5 text-xs">${r.receipt_screenshot ? `<button type="button" onclick="previewDocImage('${r.receipt_screenshot}')" class="text-blue-600 font-bold underline bg-blue-50 px-2 py-0.5 rounded">ஸ்கிரீன்ஷாட்</button>` : 'இல்லை'}</td>
+                <td class="p-2.5 text-xs"><button type="button" onclick="previewBankTransferDoc(${r.id}, 'receipt_screenshot')" class="text-blue-600 font-bold underline bg-blue-50 px-2 py-0.5 rounded cursor-pointer">ஸ்கிரீன்ஷாட்</button></td>
                 <td class="p-2.5 text-center space-x-1 whitespace-nowrap">
                   <button type="button" onclick="actionBankTransferDirect(${r.id}, 'APPROVE')" style="background-color: #059669; color: #ffffff;" class="px-2 py-1 rounded-lg font-bold text-xs shadow">✓ வரவு சரிபார்த்தேன்</button>
                   <button type="button" onclick="actionBankTransferDirect(${r.id}, 'REJECT')" style="background-color: #dc2626; color: #ffffff;" class="px-2 py-1 rounded-lg font-bold text-xs shadow">✕ நிராகரி</button>

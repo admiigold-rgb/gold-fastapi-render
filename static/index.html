@@ -23785,5 +23785,189 @@
     };
   })();
 </script>
+  <!-- ⚖️ PARTIAL PACKET NET-WEIGHT SPLIT (BANK LOCKER + HQ VAULT) & MERGE UI -->
+<script>
+  (function initPartialPacketNetWeightSplit() {
+    if (window._partialPacketSplitReady) return;
+    window._partialPacketSplitReady = true;
+
+    let cachedHqPacketsList = [];
+    const origFetch = window.fetch.bind(window);
+
+    // HQ பாக்கெட்டுகளின் மொத்த நிகர எடையை நினைவில் வைத்தல்
+    window.fetch = async function(resource, config) {
+      const urlStr = typeof resource === "string" ? resource : (resource?.url || "");
+      const resp = await origFetch(resource, config);
+      try {
+        if (urlStr.includes("/api/hq/packets") || urlStr.includes("/api/packets")) {
+          resp.clone().json().then(d => {
+            const arr = Array.isArray(d) ? d : (Array.isArray(d?.data) ? d.data : []);
+            if (arr.length) cachedHqPacketsList = arr;
+          }).catch(() => {});
+        }
+      } catch (e) {}
+      return resp;
+    };
+
+    function findPacketByNo(pktNo) {
+      const clean = String(pktNo || "").trim();
+      return cachedHqPacketsList.find(p => String(p.packet_no || "").trim() === clean) || null;
+    }
+
+    function injectPartialSplitControlsIntoModal() {
+      // "வங்கி லாக்கரில் வைத்தல் (Bank Pledge)" சாரளத்தைக் கண்டறிதல்
+      const headings = Array.from(document.querySelectorAll("h2, h3, h4, div"));
+      const modalTitle = headings.find(el =>
+        el.offsetParent !== null && (el.textContent || "").includes("வங்கி லாக்கரில் வைத்தல்")
+      );
+      if (!modalTitle) return;
+
+      const modalCard = modalTitle.closest(".bg-white, .rounded-3xl, .rounded-2xl");
+      if (!modalCard || modalCard.dataset.partialSplitInjected === "1") return;
+
+      const inputs = Array.from(modalCard.querySelectorAll("input"));
+      const pktInput = inputs.find(inp => (inp.value || "").includes("/") || (inp.previousElementSibling?.textContent || "").includes("தேர்வு செய்த பாக்கெட்"));
+      if (!pktInput) return;
+
+      modalCard.dataset.partialSplitInjected = "1";
+      const pktNo = (pktInput.value || "").split(",")[0].trim();
+      const pktObj = findPacketByNo(pktNo);
+      const totalNetWt = Number(pktObj?.net_weight || pktObj?.total_net_weight || 0);
+
+      const splitBox = document.createElement("div");
+      splitBox.id = "hqPartialNetWeightSplitBox";
+      splitBox.style.cssText = "background:#faf5ff; border:1.5px solid #9333ea; border-radius:14px; padding:12px; margin:10px 0;";
+      splitBox.innerHTML = `
+        <div style="font-weight:900; color:#581c87; font-size:12px; margin-bottom:8px;">
+          ⚖️ வங்கி லாக்கர் / HQ லாக்கர் எடைப் பிரிப்பு (Net Weight Split)
+        </div>
+        <div style="display:flex; gap:12px; margin-bottom:8px; font-size:12px; font-weight:700;">
+          <label style="cursor:pointer; display:flex; align-items:center; gap:5px;">
+            <input type="radio" name="hq_pledge_split_mode" value="FULL" checked> முழுப் பாக்கெட் (Full Packet)
+          </label>
+          <label style="cursor:pointer; display:flex; align-items:center; gap:5px; color:#723a91;">
+            <input type="radio" name="hq_pledge_split_mode" value="PARTIAL"> ✂️ பகுதி எடை மட்டும் (Partial Net Weight)
+          </label>
+        </div>
+        <div id="hqPartialWeightFields" style="display:none; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
+          <div>
+            <label style="display:block; font-size:10.5px; font-weight:800; color:#334155;">பாக்கெட் மொத்த நிகர எடை (g):</label>
+            <input type="number" step="0.001" id="sp_total_net_wt" value="${totalNetWt > 0 ? totalNetWt.toFixed(3) : ''}" placeholder="மொத்த எடை (g)" style="width:100%; border:1px solid #cbd5e1; padding:6px; border-radius:8px; font-family:monospace; font-weight:800; background:#f1f5f9;">
+          </div>
+          <div>
+            <label style="display:block; font-size:10.5px; font-weight:800; color:#723a91;">வங்கி லாக்கர் எடை (Bank Net Wt) *:</label>
+            <input type="number" step="0.001" id="sp_bank_net_wt" placeholder="எ.கா: 15.000" style="width:100%; border:1.5px solid #723a91; padding:6px; border-radius:8px; font-family:monospace; font-weight:900; background:#fff;">
+          </div>
+          <div>
+            <label style="display:block; font-size:10.5px; font-weight:800; color:#065f46;">HQ லாக்கர் மீதி எடை (Auto):</label>
+            <input type="number" step="0.001" id="sp_hq_rem_wt" readonly placeholder="0.000" style="width:100%; border:1px solid #6ee7b7; padding:6px; border-radius:8px; font-family:monospace; font-weight:900; background:#ecfdf5; color:#065f46;">
+          </div>
+          <div>
+            <label style="display:block; font-size:10.5px; font-weight:800; color:#334155;">HQ லாக்கர் பெட்டி / Tray எண்:</label>
+            <input type="text" id="sp_hq_box_no" placeholder="எ.கா: HQ-BOX-04" style="width:100%; border:1px solid #cbd5e1; padding:6px; border-radius:8px; font-weight:700; background:#fff;">
+          </div>
+        </div>
+      `;
+
+      pktInput.parentElement.insertAdjacentElement("afterend", splitBox);
+
+      const radios = splitBox.querySelectorAll('input[name="hq_pledge_split_mode"]');
+      const fieldsDiv = document.getElementById("hqPartialWeightFields");
+      const totInp = document.getElementById("sp_total_net_wt");
+      const bankInp = document.getElementById("sp_bank_net_wt");
+      const hqInp = document.getElementById("sp_hq_rem_wt");
+
+      function recalcSplitWeights() {
+        const t = parseFloat(totInp.value) || 0;
+        const b = parseFloat(bankInp.value) || 0;
+        const rem = Math.max(0, t - b);
+        hqInp.value = rem.toFixed(3);
+      }
+
+      totInp.addEventListener("input", recalcSplitWeights);
+      bankInp.addEventListener("input", recalcSplitWeights);
+
+      radios.forEach(r => {
+        r.addEventListener("change", () => {
+          fieldsDiv.style.display = r.value === "PARTIAL" && r.checked ? "grid" : "none";
+        });
+      });
+
+      // Submit பொத்தானை அழுத்தும்போது PARTIAL தேர்ந்தெடுக்கப்பட்டிருந்தால் பகுதிப் பிரிப்பு API-ஐ இயக்குதல்
+      const submitBtn = Array.from(modalCard.querySelectorAll("button")).find(b =>
+        (b.textContent || "").includes("சரிபார்ப்புக்கு அனுப்பு") || (b.textContent || "").includes("Submit")
+      );
+      if (submitBtn && pktObj?.id) {
+        submitBtn.addEventListener("click", async function(ev) {
+          const isPartial = splitBox.querySelector('input[name="hq_pledge_split_mode"]:checked')?.value === "PARTIAL";
+          if (!isPartial) return;
+
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+
+          const bankWt = parseFloat(bankInp.value) || 0;
+          const totWt = parseFloat(totInp.value) || 0;
+          if (bankWt <= 0 || (totWt > 0 && bankWt > totWt)) {
+            alert("❌ வங்கி லாக்கருக்கு மாற்றும் நிகர எடையைச் சரியாக உள்ளிடவும்!");
+            return;
+          }
+
+          const selects = modalCard.querySelectorAll("select");
+          const bankId = parseInt(selects[0]?.value) || 0;
+          const lockerId = parseInt(selects[1]?.value) || null;
+          const refInp = inputs.find(i => (i.placeholder || "").includes("GL-"));
+          const amtInp = inputs.find(i => i.type === "number" && i !== totInp && i !== bankInp && i !== hqInp);
+
+          const res = await origFetch("/api/hq/packet/partial-bank-pledge", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              packet_id: pktObj.id,
+              company_bank_id: bankId,
+              bank_locker_id: lockerId,
+              bank_loan_ref_no: (refInp?.value || "").trim() || "PARTIAL-REF",
+              bank_sanction_amount: parseFloat(amtInp?.value) || 0,
+              bank_pledged_net_wt: bankWt,
+              hq_vault_box_no: (document.getElementById("sp_hq_box_no")?.value || "").trim()
+            })
+          });
+          const out = await res.json();
+          alert(res.ok ? ("✅ " + out.message) : ("❌ " + (out.detail || "பிழை")));
+          if (res.ok) {
+            const closeBtn = Array.from(modalCard.querySelectorAll("button")).find(b => (b.textContent || "").trim() === "✕" || (b.textContent || "").includes("Cancel"));
+            if (closeBtn) closeBtn.click();
+          }
+        }, true);
+      }
+    }
+
+    // கிளை வேண்டுகோள் வரும்போது வங்கி + HQ நகைகளை இணைக்கும் Helper
+    window.openMergeSplitPacketPrompt = async function(packetId, pktNo, bankWt, hqWt) {
+      const expected = (Number(bankWt || 0) + Number(hqWt || 0)).toFixed(3);
+      const entered = prompt(
+        `🔗 பாக்கெட் ${pktNo} இணைப்பு சரிபார்ப்பு:\n` +
+        `• வங்கி லாக்கர் எடை: ${Number(bankWt).toFixed(3)}g\n` +
+        `• HQ லாக்கர் எடை: ${Number(hqWt).toFixed(3)}g\n` +
+        `இரண்டையும் இணைத்த பின் மொத்த நிகர எடையை (g) உள்ளிடவும்:`,
+        expected
+      );
+      if (entered === null) return;
+      const res = await origFetch("/api/hq/packet/merge-split", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          packet_id: packetId,
+          verified_total_net_wt: parseFloat(entered) || 0
+        })
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ("❌ " + (out.detail || "எடை பொருந்தவில்லை")));
+    };
+
+    document.addEventListener("click", () => {
+      setTimeout(injectPartialSplitControlsIntoModal, 120);
+    });
+  })();
+</script>
 </body>
 </html>

@@ -22087,7 +22087,7 @@
     };
   })();
 </script>
-<!-- 🔓 COMPLETE LOGOUT FIX + STRICT BACK BUTTON GUARD -->
+<!-- 🔓 COMPLETE LOGOUT FIX + ZERO-CACHE BACK GUARD -->
 <script>
   (function fixCompleteLogoutAndBackGuard() {
     function hasValidSession() {
@@ -22098,19 +22098,16 @@
       );
     }
 
-    function blockCachedDashboardIfLoggedOut(isBfCache) {
+    function enforceLoggedOutScreen() {
       if (hasValidSession()) return;
       window.currentUser = null;
       const mainDash = document.getElementById('mainDashboard');
       const loginScr = document.getElementById('loginScreen');
-      const dashWasVisible = mainDash && !mainDash.classList.contains('hidden');
-
-      if (mainDash) mainDash.classList.add('hidden');
-      if (loginScr) loginScr.classList.remove('hidden');
-
-      // Back அம்புக்குறி மூலம் பழைய கவுண்ட்டர் பக்கம் வந்தால் உடனடியாகத் தடுத்து Login-க்கு அனுப்புதல்
-      if (isBfCache || dashWasVisible) {
-        window.location.replace('/?logout=' + Date.now());
+      if (mainDash && !mainDash.classList.contains('hidden')) {
+        mainDash.classList.add('hidden');
+      }
+      if (loginScr && loginScr.classList.contains('hidden')) {
+        loginScr.classList.remove('hidden');
       }
     }
 
@@ -22137,28 +22134,17 @@
       try { window.name = ''; } catch (e) {}
       try { window.currentUser = null; } catch (e) {}
 
-      const mainDash = document.getElementById('mainDashboard');
-      const loginScr = document.getElementById('loginScreen');
-      if (mainDash) mainDash.classList.add('hidden');
-      if (loginScr) loginScr.classList.remove('hidden');
-
+      enforceLoggedOutScreen();
       window.location.replace('/?logout=' + Date.now());
     }
 
     window.handleLogout = clearAllSessionDataAndLogout;
 
-    // Back / Forward அம்புக்குறி அழுத்தும்போது உடனடிச் சரிபார்ப்பு
-    window.addEventListener('pageshow', function(event) {
-      const navEntry = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
-      const isBackForward = event.persisted || (navEntry && navEntry.type === 'back_forward');
-      if (isBackForward) {
-        blockCachedDashboardIfLoggedOut(true);
-      }
-    });
-
-    window.addEventListener('popstate', function() {
-      blockCachedDashboardIfLoggedOut(true);
-    });
+    // Back / Forward / Tab Switch எது நடந்தாலும் உடனே Session சரிபார்த்தல்
+    window.addEventListener('pageshow', enforceLoggedOutScreen);
+    window.addEventListener('popstate', enforceLoggedOutScreen);
+    window.addEventListener('focus', enforceLoggedOutScreen);
+    setInterval(enforceLoggedOutScreen, 500);
 
     document.addEventListener('click', function(e) {
       const btn = e.target.closest('button');

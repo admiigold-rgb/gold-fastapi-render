@@ -12,9 +12,28 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from database import supabase
 import re
+import time
+import hashlib
+from concurrent.futures import ThreadPoolExecutor
 
 # இந்திய நேர மண்டலம் (IST = UTC + 5 மணி 30 நிமிடங்கள்)
 IST = timezone(timedelta(hours=5, minutes=30))
+
+def _run_with_errno11_retry(fn, retries: int = 4, base_delay: float = 0.25):
+    last_err = None
+    for attempt in range(retries):
+        try:
+            return fn()
+        except Exception as e:
+            last_err = e
+            msg = str(e).lower()
+            if ("errno 11" in msg or "11" in msg or "temporarily unavailable" in msg or "resource" in msg or "connection" in msg or "timeout" in msg) and attempt < retries - 1:
+                time.sleep(base_delay * (attempt + 1))
+                continue
+            raise
+    raise last_err
+
+_retry_db_call = _run_with_errno11_retry
 
 app = FastAPI(
     title="Muthusise Gold Loan Management - Enterprise Core",
@@ -44,8 +63,6 @@ if os.path.exists("static"):
 # 👇 புதிதாக இணைக்கப்படும் GZip வேகப்படுத்தி & Duplicate தடுப்பு 👇
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
-import hashlib
-import time
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 
@@ -1936,23 +1953,6 @@ def trigger_otp_sms(payload: SendOtpPayload):
         "is_verified": False
     }).execute()
     return {"status": "success", "message": "OTP SMS அனுப்பப்பட்டது."}
-
-import time
-
-def _retry_db_call(fn, retries: int = 3, base_delay: float = 0.4):
-    last_exc = None
-    for attempt in range(retries):
-        try:
-            return fn()
-        except Exception as exc:
-            last_exc = exc
-            err_txt = str(exc).lower()
-            if ("11" in err_txt or "temporarily unavailable" in err_txt or "resource" in err_txt or "timeout" in err_txt) and attempt < retries - 1:
-                time.sleep(base_delay * (attempt + 1))
-                continue
-            raise
-    raise last_exc
-
 
 @app.post("/api/transaction/settle-with-otp")
 def settle_with_otp(data: SettleWithOtpPayload):
@@ -4589,7 +4589,6 @@ def approve_si_closure(data: dict):
 # ==============================================================================
 # 📋 DOCUMENT CHECKLIST MASTER (SCHEME-WISE) & FAST AUDIT APIs (50-50 Pagination)
 # ==============================================================================
-import re
 
 def extract_visit_action_items(actions_summary: str):
     """
@@ -5440,7 +5439,6 @@ class LoanDeviationDecisionPayload(BaseModel):
 
 @app.post("/api/loan/request-deviation")
 def request_loan_deviation(payload: LoanDeviationRequestPayload):
-    import time
     try:
         req_amt = float(payload.requested_loan_amount or 0)
         elig_amt = float(payload.eligible_loan_amount or 0)
@@ -5883,8 +5881,6 @@ def delete_admin_bank_locker(locker_id: int):
         return {"status": "success", "message": "வங்கி லாக்கர் நிரந்தரமாக நீக்கப்பட்டது."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-
-import re
 
 @app.post("/api/audit/master-check-and-sync")
 def master_audit_check_and_sync(payload: dict | None = None):
@@ -8231,10 +8227,6 @@ def _resolve_due_days_stage(due_days: int, reminder_days: int, slabs: list, acti
         return "AUCTION_REMINDER"
     return "READY_FOR_AUCTION"
 
-
-from concurrent.futures import ThreadPoolExecutor
-
-
 def _fetch_all_rows_paginated(table_name: str, select_cols: str = "*", eq_filters: dict = None, order_col: str = "id", desc: bool = False):
     all_rows = []
     step = 1000
@@ -9014,24 +9006,6 @@ def rms_update_individual_items_quality(loan_id: int, data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-
-import time
-
-
-def _run_with_errno11_retry(fn, retries: int = 4, base_delay: float = 0.25):
-    last_err = None
-    for attempt in range(retries):
-        try:
-            return fn()
-        except Exception as e:
-            last_err = e
-            msg = str(e).lower()
-            if ("errno 11" in msg or "temporarily unavailable" in msg or "resource" in msg or "connection" in msg or "timeout" in msg) and attempt < retries - 1:
-                time.sleep(base_delay * (attempt + 1))
-                continue
-            raise
-    raise last_err
-
 
 @app.post("/api/rms/loan/{loan_id}/set-auction-date")
 def rms_set_scheduled_auction_date(loan_id: int, data: dict):

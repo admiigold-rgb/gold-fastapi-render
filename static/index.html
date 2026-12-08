@@ -21068,9 +21068,14 @@
         if (!hasEsmAccess()) {
           return alert("⛔ உங்களுக்கு External Storage Management (ESM) அனுமதி இல்லை!");
         }
-        if (typeof window.openPacketManagementModal === "function") {
-          window.openPacketManagementModal("HQ");
+        const u = getStaffUser();
+        if (u && (u.id || u.username)) {
+          const serialized = JSON.stringify(u);
+          try { localStorage.setItem("gold_app_user", serialized); } catch (err) {}
+          try { sessionStorage.setItem("gold_app_user", serialized); } catch (err) {}
+          try { window.name = "MSG_RMS_USER:" + serialized; } catch (err) {}
         }
+        window.location.href = "/esm?t=" + Date.now();
       };
     }
 

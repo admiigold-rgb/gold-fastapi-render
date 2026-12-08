@@ -12422,18 +12422,12 @@
     if (dateEl) dateEl.addEventListener('change', loadCounterHqApprovalStatus);
   });
 
-  // எந்தப் பட்டனை அழுத்தினாலும் (Hold / கவுண்டர் திரும்புதல் உட்பட) உடனே புதுப்பித்தல்
-  document.addEventListener('click', (e) => {
-    if (e.target.closest('button')) {
-      setTimeout(loadCounterHqApprovalStatus, 1200);
-    }
-  });
-
-  // பின்னணியில் ஒவ்வொரு 15 வினாடிக்கும் தானாகச் சரிபார்த்தல் (ஸ்பின்னர் வராது)
   setInterval(() => {
-    const cView = document.getElementById('counterHqStatusContainer');
-    if (cView) loadCounterHqApprovalStatus();
-  }, 15000);
+    const ct = document.getElementById('counterTab');
+    if (ct && !ct.classList.contains('hidden') && !document.hidden) {
+      loadCounterHqApprovalStatus();
+    }
+  }, 30000);
 </script>
 <script>
   let activeLoanWaiverState = null;
@@ -20963,7 +20957,9 @@
     }
 
     function applyHqChargesInsideModal() {
-      const modalText = document.body.innerText || '';
+      const repModal = document.getElementById('loanRepaymentModal');
+      if (!repModal || repModal.classList.contains('hidden')) return;
+      const modalText = repModal.innerText || '';
       const m = modalText.match(/கடன் எண்:\s*([A-Z0-9\/_-]+)/i);
       if (!m || !m[1]) return;
 
@@ -21131,9 +21127,12 @@
     }, true);
 
     setInterval(() => {
-      syncActiveCardsSteady();
-      applyHqChargesInsideModal();
-    }, 450);
+      const ct = document.getElementById('counterTab');
+      if (ct && !ct.classList.contains('hidden')) {
+        syncActiveCardsSteady();
+        applyHqChargesInsideModal();
+      }
+    }, 2000);
   })();
 </script>
     <!-- ⚡ AUTO-RETRY FOR OTP EXEMPTION ON TRANSIENT ERRNO 11 -->
@@ -22938,9 +22937,14 @@
       }
     }
 
+    let _misObsTimer = null;
     const obs = new MutationObserver(() => {
-      splitMisCheckboxInStaffForm();
-      enforceMisMenuAndCards();
+      if (_misObsTimer) return;
+      _misObsTimer = setTimeout(() => {
+        _misObsTimer = null;
+        splitMisCheckboxInStaffForm();
+        enforceMisMenuAndCards();
+      }, 400);
     });
     obs.observe(document.body, { childList: true, subtree: true });
 
@@ -23462,9 +23466,14 @@
         : `<tr><td colspan="6" class="p-4 text-center text-slate-400">விசாரணைகள் ஏதும் இல்லை</td></tr>`;
     }
 
+    let _cmsObsTimer = null;
     const obs = new MutationObserver(() => {
-      injectWebsiteCmsPermissionCheckbox();
-      injectWebsiteMenuButton();
+      if (_cmsObsTimer) return;
+      _cmsObsTimer = setTimeout(() => {
+        _cmsObsTimer = null;
+        injectWebsiteCmsPermissionCheckbox();
+        injectWebsiteMenuButton();
+      }, 450);
     });
     obs.observe(document.body, { childList: true, subtree: true });
     setTimeout(() => {
@@ -23785,7 +23794,7 @@
     };
   })();
 </script>
-  <!-- ⚖️ PARTIAL PACKET NET-WEIGHT SPLIT (BANK LOCKER + HQ VAULT) & MERGE UI -->
+  <!-- ⚖️ PARTIAL PACKET NET-WEIGHT SPLIT (BANK LOCKER + HQ VAULT) & MERGE UI (FIXED) -->
 <script>
   (function initPartialPacketNetWeightSplit() {
     if (window._partialPacketSplitReady) return;
@@ -23794,12 +23803,11 @@
     let cachedHqPacketsList = [];
     const origFetch = window.fetch.bind(window);
 
-    // HQ பாக்கெட்டுகளின் மொத்த நிகர எடையை நினைவில் வைத்தல்
     window.fetch = async function(resource, config) {
       const urlStr = typeof resource === "string" ? resource : (resource?.url || "");
       const resp = await origFetch(resource, config);
       try {
-        if (urlStr.includes("/api/hq/packets") || urlStr.includes("/api/packets")) {
+        if (urlStr.includes("/api/packets/list")) {
           resp.clone().json().then(d => {
             const arr = Array.isArray(d) ? d : (Array.isArray(d?.data) ? d.data : []);
             if (arr.length) cachedHqPacketsList = arr;
@@ -23809,139 +23817,181 @@
       return resp;
     };
 
-    function findPacketByNo(pktNo) {
-      const clean = String(pktNo || "").trim();
-      return cachedHqPacketsList.find(p => String(p.packet_no || "").trim() === clean) || null;
+    function findPacketByLoanNo(loanNo) {
+      const clean = String(loanNo || "").trim().toUpperCase();
+      const sourceList = (typeof allGoldPacketsCache !== "undefined" && Array.isArray(allGoldPacketsCache) && allGoldPacketsCache.length)
+        ? allGoldPacketsCache
+        : cachedHqPacketsList;
+      return sourceList.find(p => String(p.loan_no || "").trim().toUpperCase() === clean) || null;
     }
 
     function injectPartialSplitControlsIntoModal() {
-      // "வங்கி லாக்கரில் வைத்தல் (Bank Pledge)" சாரளத்தைக் கண்டறிதல்
-      const headings = Array.from(document.querySelectorAll("h2, h3, h4, div"));
-      const modalTitle = headings.find(el =>
-        el.offsetParent !== null && (el.textContent || "").includes("வங்கி லாக்கரில் வைத்தல்")
-      );
-      if (!modalTitle) return;
+      const modal = document.getElementById("hqBankPledgeModal");
+      if (!modal || modal.style.display === "none") return;
 
-      const modalCard = modalTitle.closest(".bg-white, .rounded-3xl, .rounded-2xl");
-      if (!modalCard || modalCard.dataset.partialSplitInjected === "1") return;
+      const loansLbl = document.getElementById("bp_selected_loans_lbl");
+      if (!loansLbl) return;
 
-      const inputs = Array.from(modalCard.querySelectorAll("input"));
-      const pktInput = inputs.find(inp => (inp.value || "").includes("/") || (inp.previousElementSibling?.textContent || "").includes("தேர்வு செய்த பாக்கெட்"));
-      if (!pktInput) return;
-
-      modalCard.dataset.partialSplitInjected = "1";
-      const pktNo = (pktInput.value || "").split(",")[0].trim();
-      const pktObj = findPacketByNo(pktNo);
+      const selectedList = (loansLbl.textContent || "").split(",").map(s => s.trim()).filter(Boolean);
+      const firstLoanNo = selectedList[0] || "";
+      const pktObj = findPacketByLoanNo(firstLoanNo);
       const totalNetWt = Number(pktObj?.net_weight || pktObj?.total_net_weight || 0);
 
-      const splitBox = document.createElement("div");
-      splitBox.id = "hqPartialNetWeightSplitBox";
-      splitBox.style.cssText = "background:#faf5ff; border:1.5px solid #9333ea; border-radius:14px; padding:12px; margin:10px 0;";
-      splitBox.innerHTML = `
-        <div style="font-weight:900; color:#581c87; font-size:12px; margin-bottom:8px;">
-          ⚖️ வங்கி லாக்கர் / HQ லாக்கர் எடைப் பிரிப்பு (Net Weight Split)
-        </div>
-        <div style="display:flex; gap:12px; margin-bottom:8px; font-size:12px; font-weight:700;">
-          <label style="cursor:pointer; display:flex; align-items:center; gap:5px;">
-            <input type="radio" name="hq_pledge_split_mode" value="FULL" checked> முழுப் பாக்கெட் (Full Packet)
-          </label>
-          <label style="cursor:pointer; display:flex; align-items:center; gap:5px; color:#723a91;">
-            <input type="radio" name="hq_pledge_split_mode" value="PARTIAL"> ✂️ பகுதி எடை மட்டும் (Partial Net Weight)
-          </label>
-        </div>
-        <div id="hqPartialWeightFields" style="display:none; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
-          <div>
-            <label style="display:block; font-size:10.5px; font-weight:800; color:#334155;">பாக்கெட் மொத்த நிகர எடை (g):</label>
-            <input type="number" step="0.001" id="sp_total_net_wt" value="${totalNetWt > 0 ? totalNetWt.toFixed(3) : ''}" placeholder="மொத்த எடை (g)" style="width:100%; border:1px solid #cbd5e1; padding:6px; border-radius:8px; font-family:monospace; font-weight:800; background:#f1f5f9;">
+      let splitBox = document.getElementById("hqPartialNetWeightSplitBox");
+      if (!splitBox) {
+        splitBox = document.createElement("div");
+        splitBox.id = "hqPartialNetWeightSplitBox";
+        splitBox.style.cssText = "background:#faf5ff; border:1.5px solid #9333ea; border-radius:14px; padding:10px 12px; margin:6px 0;";
+        splitBox.innerHTML = `
+          <div style="font-weight:900; color:#581c87; font-size:11.5px; margin-bottom:6px;">
+            ⚖️ வங்கி லாக்கர் / HQ லாக்கர் எடைப் பிரிப்பு (Net Weight Split)
           </div>
-          <div>
-            <label style="display:block; font-size:10.5px; font-weight:800; color:#723a91;">வங்கி லாக்கர் எடை (Bank Net Wt) *:</label>
-            <input type="number" step="0.001" id="sp_bank_net_wt" placeholder="எ.கா: 15.000" style="width:100%; border:1.5px solid #723a91; padding:6px; border-radius:8px; font-family:monospace; font-weight:900; background:#fff;">
+          <div style="display:flex; gap:12px; margin-bottom:6px; font-size:11.5px; font-weight:700;">
+            <label style="cursor:pointer; display:flex; align-items:center; gap:5px;">
+              <input type="radio" name="hq_pledge_split_mode" value="FULL" checked> முழுப் பாக்கெட் (Full)
+            </label>
+            <label style="cursor:pointer; display:flex; align-items:center; gap:5px; color:#723a91;">
+              <input type="radio" name="hq_pledge_split_mode" value="PARTIAL"> ✂️ பகுதி எடை மட்டும் (Partial Net Wt)
+            </label>
           </div>
-          <div>
-            <label style="display:block; font-size:10.5px; font-weight:800; color:#065f46;">HQ லாக்கர் மீதி எடை (Auto):</label>
-            <input type="number" step="0.001" id="sp_hq_rem_wt" readonly placeholder="0.000" style="width:100%; border:1px solid #6ee7b7; padding:6px; border-radius:8px; font-family:monospace; font-weight:900; background:#ecfdf5; color:#065f46;">
+          <div id="hqPartialWeightFields" style="display:none; grid-template-columns:1fr 1fr; gap:8px; margin-top:6px;">
+            <div>
+              <label style="display:block; font-size:10px; font-weight:800; color:#334155;">மொத்த நிகர எடை (g) *:</label>
+              <input type="number" step="0.001" id="sp_total_net_wt" placeholder="எ.கா: 25.000" style="width:100%; border:1px solid #cbd5e1; padding:5px; border-radius:8px; font-family:monospace; font-weight:800; background:#f8fafc;">
+            </div>
+            <div>
+              <label style="display:block; font-size:10px; font-weight:800; color:#723a91;">வங்கி லாக்கர் எடை (Bank Wt) *:</label>
+              <input type="number" step="0.001" id="sp_bank_net_wt" placeholder="எ.கா: 15.000" style="width:100%; border:1.5px solid #723a91; padding:5px; border-radius:8px; font-family:monospace; font-weight:900; background:#fff;">
+            </div>
+            <div>
+              <label style="display:block; font-size:10px; font-weight:800; color:#065f46;">HQ லாக்கர் மீதி எடை (Auto):</label>
+              <input type="number" step="0.001" id="sp_hq_rem_wt" readonly placeholder="0.000" style="width:100%; border:1px solid #6ee7b7; padding:5px; border-radius:8px; font-family:monospace; font-weight:900; background:#ecfdf5; color:#065f46;">
+            </div>
+            <div>
+              <label style="display:block; font-size:10px; font-weight:800; color:#334155;">HQ லாக்கர் பெட்டி / Tray எண்:</label>
+              <input type="text" id="sp_hq_box_no" placeholder="எ.கா: HQ-BOX-04" style="width:100%; border:1px solid #cbd5e1; padding:5px; border-radius:8px; font-weight:700; background:#fff;">
+            </div>
           </div>
-          <div>
-            <label style="display:block; font-size:10.5px; font-weight:800; color:#334155;">HQ லாக்கர் பெட்டி / Tray எண்:</label>
-            <input type="text" id="sp_hq_box_no" placeholder="எ.கா: HQ-BOX-04" style="width:100%; border:1px solid #cbd5e1; padding:6px; border-radius:8px; font-weight:700; background:#fff;">
-          </div>
-        </div>
-      `;
+        `;
+        loansLbl.parentElement.insertAdjacentElement("afterend", splitBox);
 
-      pktInput.parentElement.insertAdjacentElement("afterend", splitBox);
+        const totInp = document.getElementById("sp_total_net_wt");
+        const bankInp = document.getElementById("sp_bank_net_wt");
+        const hqInp = document.getElementById("sp_hq_rem_wt");
+        const fieldsDiv = document.getElementById("hqPartialWeightFields");
 
-      const radios = splitBox.querySelectorAll('input[name="hq_pledge_split_mode"]');
+        function recalcSplitWeights() {
+          const t = parseFloat(totInp.value) || 0;
+          const b = parseFloat(bankInp.value) || 0;
+          hqInp.value = Math.max(0, t - b).toFixed(3);
+        }
+
+        totInp.addEventListener("input", recalcSplitWeights);
+        bankInp.addEventListener("input", recalcSplitWeights);
+
+        splitBox.querySelectorAll('input[name="hq_pledge_split_mode"]').forEach(r => {
+          r.addEventListener("change", () => {
+            fieldsDiv.style.display = (r.value === "PARTIAL" && r.checked) ? "grid" : "none";
+          });
+        });
+
+        const submitBtn = document.getElementById("btnSubmitBankPledge");
+        if (submitBtn && submitBtn.dataset.partialHooked !== "1") {
+          submitBtn.dataset.partialHooked = "1";
+          submitBtn.addEventListener("click", async function(ev) {
+            const isPartial = splitBox.querySelector('input[name="hq_pledge_split_mode"]:checked')?.value === "PARTIAL";
+            if (!isPartial) return;
+
+            ev.preventDefault();
+            ev.stopImmediatePropagation();
+
+            const curLoanNo = (document.getElementById("bp_selected_loans_lbl")?.textContent || "").split(",")[0].trim();
+            const curPkt = findPacketByLoanNo(curLoanNo);
+            if (!curPkt || !curPkt.id) {
+              return alert("❌ பாக்கெட் விபரம் கிடைக்கவில்லை. பாக்கெட் பட்டியலைப் புதுப்பித்து மீண்டும் முயலவும்.");
+            }
+
+            const bankWt = parseFloat(document.getElementById("sp_bank_net_wt")?.value) || 0;
+            const totWt = parseFloat(document.getElementById("sp_total_net_wt")?.value) || 0;
+            if (bankWt <= 0 || (totWt > 0 && bankWt > totWt)) {
+              return alert("❌ வங்கி லாக்கருக்கு மாற்றும் நிகர எடையைச் சரியாக உள்ளிடவும்!");
+            }
+
+            const compBankId = parseInt(document.getElementById("bp_company_bank_id")?.value) || 0;
+            const bankRef = (document.getElementById("bp_bank_loan_ref")?.value || "").trim();
+            const amt = parseFloat(document.getElementById("bp_received_amt")?.value) || 0;
+            const chg = parseFloat(document.getElementById("bp_charges_amt")?.value) || 0;
+            if (!compBankId || !bankRef || amt <= 0) {
+              return alert("நிறுவன வங்கி, வங்கி கடன் எண் மற்றும் பெற்ற தொகையை உள்ளிடவும்.");
+            }
+
+            const lockerNameVal = (document.getElementById("bp_locker_name")?.value || "").trim();
+            let matchedLockerId = null;
+            if (typeof adminBankLockersCache !== "undefined" && Array.isArray(adminBankLockersCache)) {
+              const foundL = adminBankLockersCache.find(l => l.locker_name === lockerNameVal);
+              if (foundL) matchedLockerId = foundL.id;
+            }
+
+            const tokenInput = document.getElementById("bp_token_photo");
+            let tokenPhotoB64 = "";
+            if (tokenInput?.files?.[0] && typeof readFileAsBase64 === "function") {
+              tokenPhotoB64 = await readFileAsBase64(tokenInput);
+            }
+
+            submitBtn.disabled = true;
+            submitBtn.innerText = "சேமிக்கப்படுகிறது...";
+            try {
+              const res = await origFetch("/api/hq/packet/partial-bank-pledge", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  packet_id: curPkt.id,
+                  company_bank_id: compBankId,
+                  bank_locker_id: matchedLockerId,
+                  bank_loan_ref_no: bankRef,
+                  bank_sanction_amount: amt,
+                  bank_charges: chg,
+                  bank_pledged_net_wt: bankWt,
+                  hq_vault_box_no: (document.getElementById("sp_hq_box_no")?.value || "").trim(),
+                  bank_token_photo: tokenPhotoB64,
+                  staff_id: window.currentUser?.id || 1
+                })
+              });
+              const out = await res.json();
+              alert(res.ok ? ("✅ " + out.message) : ("❌ " + (out.detail || "பிழை")));
+              if (res.ok) {
+                if (typeof closeHqBankPledgeModal === "function") closeHqBankPledgeModal();
+                if (typeof loadGoldPacketsList === "function") loadGoldPacketsList();
+              }
+            } finally {
+              submitBtn.disabled = false;
+              submitBtn.innerText = "✓ 2-வது HQ சரிபார்ப்புக்கு அனுப்பு";
+            }
+          }, true);
+        }
+      }
+
+      // ஒவ்வொரு முறை Modal திறக்கும்போதும் எடையை Reset செய்தல்
+      const fullRadio = splitBox.querySelector('input[name="hq_pledge_split_mode"][value="FULL"]');
+      if (fullRadio) fullRadio.checked = true;
       const fieldsDiv = document.getElementById("hqPartialWeightFields");
+      if (fieldsDiv) fieldsDiv.style.display = "none";
       const totInp = document.getElementById("sp_total_net_wt");
       const bankInp = document.getElementById("sp_bank_net_wt");
       const hqInp = document.getElementById("sp_hq_rem_wt");
-
-      function recalcSplitWeights() {
-        const t = parseFloat(totInp.value) || 0;
-        const b = parseFloat(bankInp.value) || 0;
-        const rem = Math.max(0, t - b);
-        hqInp.value = rem.toFixed(3);
-      }
-
-      totInp.addEventListener("input", recalcSplitWeights);
-      bankInp.addEventListener("input", recalcSplitWeights);
-
-      radios.forEach(r => {
-        r.addEventListener("change", () => {
-          fieldsDiv.style.display = r.value === "PARTIAL" && r.checked ? "grid" : "none";
-        });
-      });
-
-      // Submit பொத்தானை அழுத்தும்போது PARTIAL தேர்ந்தெடுக்கப்பட்டிருந்தால் பகுதிப் பிரிப்பு API-ஐ இயக்குதல்
-      const submitBtn = Array.from(modalCard.querySelectorAll("button")).find(b =>
-        (b.textContent || "").includes("சரிபார்ப்புக்கு அனுப்பு") || (b.textContent || "").includes("Submit")
-      );
-      if (submitBtn && pktObj?.id) {
-        submitBtn.addEventListener("click", async function(ev) {
-          const isPartial = splitBox.querySelector('input[name="hq_pledge_split_mode"]:checked')?.value === "PARTIAL";
-          if (!isPartial) return;
-
-          ev.preventDefault();
-          ev.stopImmediatePropagation();
-
-          const bankWt = parseFloat(bankInp.value) || 0;
-          const totWt = parseFloat(totInp.value) || 0;
-          if (bankWt <= 0 || (totWt > 0 && bankWt > totWt)) {
-            alert("❌ வங்கி லாக்கருக்கு மாற்றும் நிகர எடையைச் சரியாக உள்ளிடவும்!");
-            return;
-          }
-
-          const selects = modalCard.querySelectorAll("select");
-          const bankId = parseInt(selects[0]?.value) || 0;
-          const lockerId = parseInt(selects[1]?.value) || null;
-          const refInp = inputs.find(i => (i.placeholder || "").includes("GL-"));
-          const amtInp = inputs.find(i => i.type === "number" && i !== totInp && i !== bankInp && i !== hqInp);
-
-          const res = await origFetch("/api/hq/packet/partial-bank-pledge", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              packet_id: pktObj.id,
-              company_bank_id: bankId,
-              bank_locker_id: lockerId,
-              bank_loan_ref_no: (refInp?.value || "").trim() || "PARTIAL-REF",
-              bank_sanction_amount: parseFloat(amtInp?.value) || 0,
-              bank_pledged_net_wt: bankWt,
-              hq_vault_box_no: (document.getElementById("sp_hq_box_no")?.value || "").trim()
-            })
-          });
-          const out = await res.json();
-          alert(res.ok ? ("✅ " + out.message) : ("❌ " + (out.detail || "பிழை")));
-          if (res.ok) {
-            const closeBtn = Array.from(modalCard.querySelectorAll("button")).find(b => (b.textContent || "").trim() === "✕" || (b.textContent || "").includes("Cancel"));
-            if (closeBtn) closeBtn.click();
-          }
-        }, true);
-      }
+      if (totInp) totInp.value = totalNetWt > 0 ? totalNetWt.toFixed(3) : "";
+      if (bankInp) bankInp.value = "";
+      if (hqInp) hqInp.value = "";
     }
 
-    // கிளை வேண்டுகோள் வரும்போது வங்கி + HQ நகைகளை இணைக்கும் Helper
+    const _origOpenPledge = window.openHqBankPledgeModal;
+    if (typeof _origOpenPledge === "function") {
+      window.openHqBankPledgeModal = async function() {
+        await _origOpenPledge.apply(this, arguments);
+        setTimeout(injectPartialSplitControlsIntoModal, 60);
+      };
+    }
+
     window.openMergeSplitPacketPrompt = async function(packetId, pktNo, bankWt, hqWt) {
       const expected = (Number(bankWt || 0) + Number(hqWt || 0)).toFixed(3);
       const entered = prompt(
@@ -23957,16 +24007,14 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           packet_id: packetId,
-          verified_total_net_wt: parseFloat(entered) || 0
+          verified_total_net_wt: parseFloat(entered) || 0,
+          staff_id: window.currentUser?.id || 1
         })
       });
       const out = await res.json();
       alert(res.ok ? out.message : ("❌ " + (out.detail || "எடை பொருந்தவில்லை")));
+      if (res.ok && typeof loadGoldPacketsList === "function") loadGoldPacketsList();
     };
-
-    document.addEventListener("click", () => {
-      setTimeout(injectPartialSplitControlsIntoModal, 120);
-    });
   })();
 </script>
 </body>

@@ -22087,7 +22087,7 @@
     };
   })();
 </script>
-  <!-- 🔓 COMPLETE LOGOUT FIX + BACK BUTTON PROTECTION -->
+<!-- 🔓 COMPLETE LOGOUT FIX + BACK BUTTON PROTECTION (FIXED) -->
 <script>
   (function fixCompleteLogoutAndBackGuard() {
     function hasValidSession() {
@@ -22105,13 +22105,30 @@
         const loginScr = document.getElementById('loginScreen');
         if (mainDash) {
           mainDash.classList.add('hidden');
-          mainDash.style.setProperty('display', 'none', 'important');
+          mainDash.style.removeProperty('display');
         }
         if (loginScr) {
           loginScr.classList.remove('hidden');
           loginScr.style.removeProperty('display');
         }
       }
+    }
+
+    // Login செய்தவுடன் Dashboard கட்டாயம் தெரியும்படி உறுதி செய்தல்
+    const origShowDash = window.showDashboard;
+    if (typeof origShowDash === 'function') {
+      window.showDashboard = function() {
+        const mainDash = document.getElementById('mainDashboard');
+        const loginScr = document.getElementById('loginScreen');
+        if (mainDash) {
+          mainDash.style.removeProperty('display');
+          mainDash.classList.remove('hidden');
+        }
+        if (loginScr) {
+          loginScr.classList.add('hidden');
+        }
+        return origShowDash.apply(this, arguments);
+      };
     }
 
     function clearAllSessionDataAndLogout() {
@@ -22130,9 +22147,8 @@
 
     window.handleLogout = clearAllSessionDataAndLogout;
 
-    // Back அம்புக்குறி அழுத்தும்போது Browser Cache-லிருந்து பழைய கவுண்ட்டர் திரை வருவதைத் தடுத்தல்
     window.addEventListener('pageshow', function(event) {
-      if (event.persisted || !hasValidSession()) {
+      if (event.persisted && !hasValidSession()) {
         enforceLoginScreenIfLoggedOut();
       }
     });

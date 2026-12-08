@@ -769,6 +769,11 @@ def serve_ui():
         return FileResponse("static/index.html")
     return {"message": "FastAPI Server Running"}
 
+@app.get("/rms")
+def serve_rms_page():
+    from fastapi.responses import FileResponse
+    return FileResponse("static/rms.html")
+
 @app.api_route("/health", methods=["GET", "HEAD"])
 def health_check():
     return {"status": "active", "service": "Enterprise API v6.6"}

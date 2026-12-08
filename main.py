@@ -994,52 +994,39 @@ def get_next_loan_no(branch_id: int = Query(...)):
 @app.get("/api/customer/{customer_id}/active-loans")
 def get_customer_active_loans(customer_id: int):
     try:
-        # 🔒 நிராகரிக்கப்பட்ட (REJECTED) வருகைகளில் உருவான கடன்கள் 'ACTIVE' ஆக காட்டப்படுவதைத் தடுத்தல்
+        res = (
+            supabase.table("mg_gold_loans")
+            .select("*, mg_gold_loan_items(*)")
+            .eq("customer_id", customer_id)
+            .eq("status", "ACTIVE")
+            .order("id", desc=False)
+            .execute()
+        )
+        loans = res.data or []
+        if not loans:
+            return {"status": "success", "data": []}
+
+        loan_ids = [ln["id"] for ln in loans if ln.get("id")]
+
+        # ⚡ அனைத்து கடன்களின் வட்டி வரவுகளையும் ஒரே ஒரு Query-ல் எடுத்தல்
+        rep_by_loan = {}
         try:
-            rej_visits = (
-                supabase.table("mg_customer_visits")
-                .select("id")
-                .eq("customer_id", customer_id)
-                .eq("status", "REJECTED")
+            all_reps = (
+                supabase.table("mg_loan_repayments")
+                .select("*")
+                .in_("loan_id", loan_ids)
+                .order("id", desc=False)
                 .execute()
                 .data or []
             )
-            rej_visit_ids = [v["id"] for v in rej_visits if v.get("id")]
-            if rej_visit_ids:
-                supabase.table("mg_gold_loans").update({"status": "CANCELLED"}).eq("customer_id", customer_id).eq("status", "ACTIVE").in_("visit_id", rej_visit_ids).execute()
-                supabase.table("mg_gold_packets").update({"packet_status": "CANCELLED"}).eq("customer_id", customer_id).in_("visit_id", rej_visit_ids).execute()
-                supabase.table("mg_gold_purchases").update({"status": "CANCELLED"}).eq("customer_id", customer_id).in_("visit_id", rej_visit_ids).execute()
-                supabase.table("mg_customer_savings_accounts").update({"status": "CANCELLED"}).eq("customer_id", customer_id).eq("status", "ACTIVE").in_("visit_id", rej_visit_ids).execute()
-                supabase.table("mg_rd_accounts").update({"status": "CANCELLED"}).eq("customer_id", customer_id).eq("status", "ACTIVE").in_("visit_id", rej_visit_ids).execute()
-                supabase.table("mg_si_accounts").update({"status": "CANCELLED"}).eq("customer_id", customer_id).eq("status", "ACTIVE").in_("visit_id", rej_visit_ids).execute()
-        except Exception as sync_err:
-            print("Rejected visit cleanup note:", sync_err)
+            for r in all_reps:
+                rep_by_loan.setdefault(r.get("loan_id"), []).append(r)
+        except Exception:
+            pass
 
-        res = supabase.table("mg_gold_loans") \
-            .select("*, mg_gold_loan_items(*)") \
-            .eq("customer_id", customer_id) \
-            .eq("status", "ACTIVE") \
-            .order("id", desc=False) \
-            .execute()
-        
-        loans = res.data or []
         valid_active_loans = []
         for loan in loans:
-            history = []
-            for tbl_name in ["mg_loan_repayments", "mg_gold_loan_repayments", "mg_gold_loan_transactions"]:
-                try:
-                    h_res = supabase.table(tbl_name) \
-                        .select("*") \
-                        .eq("loan_id", loan["id"]) \
-                        .order("id", desc=False) \
-                        .execute()
-                    if h_res.data:
-                        history = h_res.data
-                        break
-                except Exception:
-                    continue
-
-            # 🛡️ பாதுகாப்புச் சரிபார்ப்பு: வரலாற்றில் FULL_CLOSURE இருந்தாலோ அல்லது அசல் முழுவதும் கட்டப்பட்டிருந்தாலோ தானாகவே CLOSED ஆக்குதல்
+            history = rep_by_loan.get(loan["id"], [])
             total_prin_paid = sum(float(h.get("principal_paid") or 0) for h in history)
             orig_amt = float(loan.get("loan_amount") or 0)
             has_full_closure = any(str(h.get("action_type") or "").upper() == "FULL_CLOSURE" for h in history)
@@ -1057,64 +1044,72 @@ def get_customer_active_loans(customer_id: int):
 
             loan["repayment_history"] = history
             valid_active_loans.append(loan)
-            
-        # 🛡️ வருகையின் நடப்பு நகைக்கடன்களுடன் RMS நிலை, 12-மணி நேர HQ அனுமதி & Penal/இதர கட்டணங்களை இணைத்தல்
-        try:
-            all_ctrls = supabase.table("mg_rms_loan_controls").select("*").execute().data or []
-            ctrl_by_loan = {c.get("loan_id"): c for c in all_ctrls if c.get("loan_id")}
-            now_ist = datetime.now(IST)
-            today_str = now_ist.strftime("%Y-%m-%d")
 
-            for loan in valid_active_loans:
-                c_row = ctrl_by_loan.get(loan["id"]) or {}
-                sched_dt = str(c_row.get("scheduled_auction_date") or "")[:10]
-                is_auction_now = bool(sched_dt and sched_dt <= today_str and c_row.get("current_stage") != "AUCTIONED")
+        # ⚡ முழு நிறுவனத்தின் RMS டேபிளையும் இழுக்காமல், இந்த வாடிக்கையாளரின் கடன்களுக்கு மட்டும் எடுத்தல்
+        valid_ids = [ln["id"] for ln in valid_active_loans if ln.get("id")]
+        if valid_ids:
+            try:
+                ctrls = (
+                    supabase.table("mg_rms_loan_controls")
+                    .select("*")
+                    .in_("loan_id", valid_ids)
+                    .execute()
+                    .data or []
+                )
+                ctrl_by_loan = {c.get("loan_id"): c for c in ctrls if c.get("loan_id")}
+                now_ist = datetime.now(IST)
+                today_str = now_ist.strftime("%Y-%m-%d")
 
-                raw_rel_status = str(c_row.get("release_req_status") or "NONE").upper()
-                penal_val = float(c_row.get("hq_penal_interest") or 0.0)
-                n_chg_val = float(c_row.get("hq_notice_charge") or 0.0)
-                app_at_raw = c_row.get("release_approved_at") or c_row.get("updated_at")
+                for loan in valid_active_loans:
+                    c_row = ctrl_by_loan.get(loan["id"]) or {}
+                    sched_dt = str(c_row.get("scheduled_auction_date") or "")[:10]
+                    is_auction_now = bool(sched_dt and sched_dt <= today_str and c_row.get("current_stage") != "AUCTIONED")
 
-                is_12h_valid = False
-                hours_left = 0.0
-                if raw_rel_status == "APPROVED" and app_at_raw:
-                    try:
-                        s_dt = str(app_at_raw).strip().replace("Z", "+00:00")
-                        dt_parsed = datetime.fromisoformat(s_dt)
-                        if dt_parsed.tzinfo is None:
-                            dt_parsed = dt_parsed.replace(tzinfo=IST)
-                        elapsed_hours = (now_ist - dt_parsed.astimezone(IST)).total_seconds() / 3600.0
-                        if 0 <= elapsed_hours <= 12.0:
-                            is_12h_valid = True
-                            hours_left = round(12.0 - elapsed_hours, 1)
-                        else:
-                            raw_rel_status = "EXPIRED"
-                            if c_row.get("id"):
-                                supabase.table("mg_rms_loan_controls").update({
-                                    "release_req_status": "EXPIRED"
-                                }).eq("id", c_row["id"]).execute()
-                    except Exception:
-                        is_12h_valid = False
+                    raw_rel_status = str(c_row.get("release_req_status") or "NONE").upper()
+                    penal_val = float(c_row.get("hq_penal_interest") or 0.0)
+                    n_chg_val = float(c_row.get("hq_notice_charge") or 0.0)
+                    app_at_raw = c_row.get("release_approved_at") or c_row.get("updated_at")
 
-                loan["rms_info"] = {
-                    "stage": "AUCTION" if is_auction_now else (c_row.get("current_stage") or "NORMAL"),
-                    "scheduled_auction_date": sched_dt or None,
-                    "is_low_purity": bool(c_row.get("is_low_purity", False)),
-                    "quality_remarks": c_row.get("quality_remarks") or "",
-                    "hold_status": c_row.get("hold_status") or "NONE",
-                    "hold_until_date": c_row.get("hold_until_date"),
-                    "release_req_status": raw_rel_status,
-                    "release_12h_valid": is_12h_valid,
-                    "release_hours_left": hours_left,
-                    "release_approved_at": app_at_raw,
-                    "release_req_notes": c_row.get("release_req_notes") or "",
-                    "hq_penal_interest": penal_val,
-                    "hq_notice_charge": n_chg_val,
-                    "auction_sale_amount": float(c_row.get("auction_sale_amount") or 0.0),
-                    "auctioned_date": c_row.get("auctioned_date")
-                }
-        except Exception as rms_link_err:
-            print("RMS active loan attach note:", rms_link_err)
+                    is_12h_valid = False
+                    hours_left = 0.0
+                    if raw_rel_status == "APPROVED" and app_at_raw:
+                        try:
+                            s_dt = str(app_at_raw).strip().replace("Z", "+00:00")
+                            dt_parsed = datetime.fromisoformat(s_dt)
+                            if dt_parsed.tzinfo is None:
+                                dt_parsed = dt_parsed.replace(tzinfo=IST)
+                            elapsed_hours = (now_ist - dt_parsed.astimezone(IST)).total_seconds() / 3600.0
+                            if 0 <= elapsed_hours <= 12.0:
+                                is_12h_valid = True
+                                hours_left = round(12.0 - elapsed_hours, 1)
+                            else:
+                                raw_rel_status = "EXPIRED"
+                                if c_row.get("id"):
+                                    supabase.table("mg_rms_loan_controls").update({
+                                        "release_req_status": "EXPIRED"
+                                    }).eq("id", c_row["id"]).execute()
+                        except Exception:
+                            is_12h_valid = False
+
+                    loan["rms_info"] = {
+                        "stage": "AUCTION" if is_auction_now else (c_row.get("current_stage") or "NORMAL"),
+                        "scheduled_auction_date": sched_dt or None,
+                        "is_low_purity": bool(c_row.get("is_low_purity", False)),
+                        "quality_remarks": c_row.get("quality_remarks") or "",
+                        "hold_status": c_row.get("hold_status") or "NONE",
+                        "hold_until_date": c_row.get("hold_until_date"),
+                        "release_req_status": raw_rel_status,
+                        "release_12h_valid": is_12h_valid,
+                        "release_hours_left": hours_left,
+                        "release_approved_at": app_at_raw,
+                        "release_req_notes": c_row.get("release_req_notes") or "",
+                        "hq_penal_interest": penal_val,
+                        "hq_notice_charge": n_chg_val,
+                        "auction_sale_amount": float(c_row.get("auction_sale_amount") or 0.0),
+                        "auctioned_date": c_row.get("auctioned_date")
+                    }
+            except Exception as rms_link_err:
+                print("RMS active loan attach note:", rms_link_err)
 
         return {"status": "success", "data": valid_active_loans}
     except Exception as e:
@@ -2648,17 +2643,8 @@ def settle_with_otp(data: SettleWithOtpPayload):
 def get_gold_packets(branch_id: Optional[int] = None, role: str = "BRANCH"):
     try:
         # 1. அனைத்து வாடிக்கையாளர்களையும் (id, name, mobile மட்டும்) முழுமையாக எடுத்தல்
-        c_map = {}
-        try:
-            cust_rows = _fetch_all_rows_paginated("mg_customers", "id, name, mobile")
-            for c in cust_rows:
-                c_map[c["id"]] = {
-                    "name": c.get("name") or "-",
-                    "mobile": c.get("mobile") or "-"
-                }
-        except Exception as ce:
-            print("Customer map fallback note:", ce)
-
+        c_map = get_cached_customer_map()
+        
         br_res = supabase.table("mg_branches").select("id, branch_name, branch_code").execute()
         b_map = {b["id"]: b for b in (br_res.data or [])}
 
@@ -7726,21 +7712,25 @@ def get_branch_audit_workspace_data(branch_id: int, period_from: str, period_to:
         p_from = period_from[:10]
         p_to = period_to[:10]
 
-        # A. கிளை கையில் உள்ள Pledge (GL) பாக்கெட்டுகள்
+        # A. கிளை கையில் உள்ள நடப்பு (GL) பாக்கெட்டுகள்
         gl_packets = (
             supabase.table("mg_gold_loans")
-            .select("id, loan_no, customer_id, net_weight, gross_weight, loan_amount, ornament_details, ornament_photo_url, packet_status, status")
+            .select("id, loan_no, customer_id, total_net_weight, total_gross_weight, loan_amount, ornament_photo, status")
             .eq("branch_id", branch_id)
             .in_("status", ["ACTIVE", "OVERDUE", "NPA"])
             .order("id", desc=False)
             .execute()
             .data or []
         )
+        for g in gl_packets:
+            g["net_weight"] = g.get("total_net_weight") or 0
+            g["gross_weight"] = g.get("total_gross_weight") or 0
+            g["ornament_photo_url"] = g.get("ornament_photo")
 
         # B. கிளை கையில் உள்ள GP பாக்கெட்டுகள்
         gp_purchases = (
             supabase.table("mg_gold_purchases")
-            .select("id, purchase_no, purchase_date, customer_name, total_net_weight, total_amount, status")
+            .select("id, gp_no, transaction_date, customer_id, total_net_weight, total_purchase_amount, status")
             .eq("branch_id", branch_id)
             .execute()
             .data or []
@@ -7757,55 +7747,57 @@ def get_branch_audit_workspace_data(branch_id: int, period_from: str, period_to:
                 .data or []
             )
 
-        # C. தேர்வு செய்த நாட்களில் நடந்த அனைத்து கிளை நடவடிக்கைகள் (GL + GP + GSS + Expenses)
+        # C. தேர்வு செய்த நாட்களில் நடந்த அனைத்து கிளை நடவடிக்கைகள் (GL + GP + Expenses)
         txns = []
         gl_period = (
             supabase.table("mg_gold_loans")
-            .select("id, loan_no, loan_date, loan_amount, net_weight, ornament_photo_url, status")
+            .select("id, loan_no, transaction_date, loan_amount, total_net_weight, ornament_photo, status")
             .eq("branch_id", branch_id)
-            .gte("loan_date", p_from)
-            .lte("loan_date", p_to)
+            .gte("transaction_date", p_from)
+            .lte("transaction_date", p_to)
             .execute()
             .data or []
         )
         for g in gl_period:
             txns.append({
-                "date": g.get("loan_date"),
+                "date": g.get("transaction_date"),
                 "type": "GOLD_LOAN",
                 "ref_no": g.get("loan_no"),
                 "amount": g.get("loan_amount"),
-                "details": f"Net Wt: {g.get('net_weight')}g | Status: {g.get('status')}",
-                "doc_url": g.get("ornament_photo_url")
+                "details": f"Net Wt: {g.get('total_net_weight')}g | Status: {g.get('status')}",
+                "doc_url": g.get("ornament_photo")
             })
 
-        gp_period = [x for x in gp_purchases if p_from <= str(x.get("purchase_date") or "")[:10] <= p_to]
+        c_map = get_cached_customer_map()
+        gp_period = [x for x in gp_purchases if p_from <= str(x.get("transaction_date") or "")[:10] <= p_to]
         for p in gp_period:
+            c_name = c_map.get(p.get("customer_id"), {}).get("name", "-")
             txns.append({
-                "date": p.get("purchase_date"),
+                "date": p.get("transaction_date"),
                 "type": "GOLD_PURCHASE",
-                "ref_no": p.get("purchase_no"),
-                "amount": p.get("total_amount"),
-                "details": f"{p.get('customer_name')} | Net Wt: {p.get('total_net_weight')}g",
+                "ref_no": p.get("gp_no"),
+                "amount": p.get("total_purchase_amount"),
+                "details": f"{c_name} | Net Wt: {p.get('total_net_weight')}g",
                 "doc_url": None
             })
 
         exp_period = (
             supabase.table("mg_branch_expenses")
-            .select("id, expense_no, expense_date, category, amount, description, receipt_url, status")
+            .select("id, transaction_date, category, amount, reason, bill_photo, status")
             .eq("branch_id", branch_id)
-            .gte("expense_date", p_from)
-            .lte("expense_date", p_to)
+            .gte("transaction_date", p_from)
+            .lte("transaction_date", p_to)
             .execute()
             .data or []
         )
         for ex in exp_period:
             txns.append({
-                "date": ex.get("expense_date"),
+                "date": ex.get("transaction_date"),
                 "type": "EXPENSE",
-                "ref_no": ex.get("expense_no") or f"EXP-{ex.get('id')}",
+                "ref_no": f"EXP-{ex.get('id')}",
                 "amount": ex.get("amount"),
-                "details": f"{ex.get('category')} - {ex.get('description') or ''}",
-                "doc_url": ex.get("receipt_url")
+                "details": f"{ex.get('category')} - {ex.get('reason') or ''}",
+                "doc_url": ex.get("bill_photo")
             })
 
         txns.sort(key=lambda x: str(x.get("date") or ""))
@@ -7813,7 +7805,7 @@ def get_branch_audit_workspace_data(branch_id: int, period_from: str, period_to:
         # D. தேர்வு செய்த நாட்களில் பதிவான புதிய வாடிக்கையாளர் KYC ஆவணங்கள்
         kyc_list = (
             supabase.table("mg_customers")
-            .select("id, customer_code, full_name, mobile, aadhaar_no, pan_no, photo_url, kyc_doc_url, created_at")
+            .select("id, name, mobile, id_proof_type, id_proof_no, customer_photo, id_proof_photo, created_at")
             .eq("branch_id", branch_id)
             .gte("created_at", f"{p_from}T00:00:00")
             .lte("created_at", f"{p_to}T23:59:59")
@@ -7821,11 +7813,16 @@ def get_branch_audit_workspace_data(branch_id: int, period_from: str, period_to:
             .execute()
             .data or []
         )
+        for k in kyc_list:
+            k["full_name"] = k.get("name") or "-"
+            k["customer_code"] = f"CUST-{k.get('id')}"
+            k["photo_url"] = k.get("customer_photo")
+            k["kyc_doc_url"] = k.get("id_proof_photo")
 
-        # E. கிளை பணியாளர்கள் பட்டியல் (Sign-off & Print அறிக்கைக்கு)
+        # E. கிளை பணியாளர்கள் பட்டியல்
         staff_list = (
             supabase.table("mg_staff_users")
-            .select("id, full_name, username, role_key, is_manager")
+            .select("id, full_name, username, role_key, is_branch_manager")
             .eq("branch_id", branch_id)
             .eq("is_active", True)
             .execute()

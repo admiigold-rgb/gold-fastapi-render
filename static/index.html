@@ -22696,40 +22696,36 @@
 
     function syncEsmMenuAndHideOldButtons() {
       const allowed = hasEsmAccess();
-      const oldVaultBtn = findOriginalVaultLauncherButton();
+      const oldVaultBtn = document.getElementById("btnOpenHqPacketHub") || findOriginalVaultLauncherButton();
 
-      // பழைய இடத்தில் உள்ள பொத்தானை அனைவருக்கும் மறைத்தல் (ESM வழியாக மட்டுமே திறக்க)
+      // பழைய இடத்தில் உள்ள பொத்தானை மறைத்தல் (ESM வழியாக மட்டுமே திறக்க)
       if (oldVaultBtn) {
         oldVaultBtn.style.setProperty("display", "none", "important");
       }
 
-      // அனுமதி இல்லாத கிளைப் பணியாளர்களுக்கு ESM மெனுவையும் மறைத்தல்
+      // அனுமதி இல்லாதவர்களுக்கு ESM மெனுவை மறைத்தல்
       if (!allowed) {
         const esmBtn = document.getElementById("topMenuBtnESM");
         if (esmBtn) esmBtn.remove();
         return;
       }
 
-      // அனுமதி உள்ளவர்களுக்கு மேல் பட்டையில் ESM பொத்தானை அமைத்தல்
+      // ✅ RMS/AMS/MIS இல்லாவிட்டாலும் நேரடியாக navButtonsContainer-ல் ESM பட்டனைச் சேர்த்தல்
+      const navBox = document.getElementById("navButtonsContainer");
+      if (!navBox) return;
+
       let esmBtn = document.getElementById("topMenuBtnESM");
       if (!esmBtn) {
-        const allBtns = Array.from(document.querySelectorAll("button"));
-        const anchorBtn = allBtns.find(b => {
-          const t = (b.innerText || "").trim();
-          return b.offsetParent !== null && (t.includes("RMS") || t.includes("AMS") || t.includes("MIS"));
-        });
-        if (!anchorBtn || !anchorBtn.parentElement) return;
-
         esmBtn = document.createElement("button");
         esmBtn.type = "button";
         esmBtn.id = "topMenuBtnESM";
-        esmBtn.className = anchorBtn.className;
+        esmBtn.className = "px-3.5 py-1.5 text-xs font-black rounded-xl cursor-pointer";
         esmBtn.style.cssText = "background:linear-gradient(135deg,#723a91,#4c1d95);color:#fde047;border:1.5px solid #d4af37;font-weight:900;cursor:pointer;";
         esmBtn.innerHTML = "🔐 ESM";
-        anchorBtn.parentElement.appendChild(esmBtn);
+        navBox.appendChild(esmBtn);
       }
 
-      // ESM பொத்தானை அழுத்தினால் பழைய அசல் சாரளத்தை (Modal) அப்படியே திறத்தல்
+      // ✅ கிளிக் செய்தால் நேரடியாக HQ பாக்கெட் & வங்கி லாக்கர் சாரளத்தைத் திறத்தல்
       esmBtn.onclick = function(e) {
         e.preventDefault();
         e.stopPropagation();
@@ -22738,30 +22734,13 @@
           return alert("⛔ உங்களுக்கு External Storage Management (ESM) அனுமதி இல்லை!");
         }
 
-        const targetBtn = findOriginalVaultLauncherButton();
-        if (targetBtn) {
-          targetBtn.click();
-        } else if (typeof window.openHqPacketsModal === "function") {
-          window.openHqPacketsModal();
-        } else if (typeof window.loadHqPackets === "function") {
-          window.loadHqPackets();
+        if (typeof window.openPacketManagementModal === "function") {
+          window.openPacketManagementModal("HQ");
+        } else if (oldVaultBtn) {
+          oldVaultBtn.click();
         }
       };
     }
-
-    let _esmObsTimer = null;
-    const obs = new MutationObserver(() => {
-      if (_esmObsTimer) return;
-      _esmObsTimer = setTimeout(() => {
-        _esmObsTimer = null;
-        syncEsmMenuAndHideOldButtons();
-      }, 450);
-    });
-    obs.observe(document.body, { childList: true, subtree: true });
-    
-    setTimeout(syncEsmMenuAndHideOldButtons, 400);
-  })();
-</script>
   <!-- 📊 MIS SPLIT ACCESS CONTROL V2: EXACT CARD + TAB + SAVE SYNC -->
 <script>
   (function initMisSplitPermissionEngineV2() {

@@ -774,6 +774,10 @@ def serve_rms_page():
     from fastapi.responses import FileResponse
     return FileResponse("static/rms.html")
 
+@app.get("/esm", include_in_schema=False)
+def serve_esm_page():
+    return FileResponse("static/esm.html")
+
 @app.api_route("/health", methods=["GET", "HEAD"])
 def health_check():
     return {"status": "active", "service": "Enterprise API v6.6"}

@@ -443,6 +443,13 @@
           return false;
         }
 
+        const ctx = getRmsContext();
+        if (!ctx.hasAnyRms) {
+          alert("⛔ உங்களுக்கு RMS பக்கத்தை அணுக அனுமதி இல்லை!");
+          window.location.href = "/";
+          return false;
+        }
+
         document.getElementById('rmsStaffName').innerText = currentUser.full_name || currentUser.username || '-';
         document.getElementById('rmsStaffRole').innerText = currentUser.role_key || currentUser.role || '-';
         document.getElementById('rmsBranchName').innerText = currentUser.branch_name || '-';
@@ -466,7 +473,6 @@
         }
         return true;
       }
-
       async function loadBranches() {
         try {
           const r = await apiFetch('/api/admin/branches?t=' + Date.now());

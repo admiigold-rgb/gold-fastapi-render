@@ -5688,13 +5688,26 @@
 
       // நிறுவன வங்கி கணக்குகளை டிராப்டவுனில் நிரப்புதல்
       const bankSelect = document.getElementById('po_company_bank');
-      bankSelect.innerHTML = '';
-      (companyBanksCache || []).forEach(b => {
-        const opt = document.createElement('option');
-        opt.value = b.id;
-        opt.innerText = `${b.bank_name} - ${b.account_no} (இருப்பு: ₹${parseFloat(b.current_balance || b.opening_balance || 0).toLocaleString('en-IN')})`;
-        bankSelect.appendChild(opt);
-      });
+      const fillBankOpts = (banks) => {
+        bankSelect.innerHTML = '';
+        (banks || []).forEach(b => {
+          const opt = document.createElement('option');
+          opt.value = b.id;
+          opt.innerText = `${b.bank_name} - ${b.account_no} (இருப்பு: ₹${parseFloat(b.current_balance || b.opening_balance || 0).toLocaleString('en-IN')})`;
+          bankSelect.appendChild(opt);
+        });
+      };
+      if (companyBanksCache && companyBanksCache.length > 0) {
+        fillBankOpts(companyBanksCache);
+      } else {
+        bankSelect.innerHTML = '<option value="">வங்கிகள் ஏற்றப்படுகின்றன...</option>';
+        fetch('/api/admin/company-banks?t=' + Date.now())
+          .then(r => r.json())
+          .then(d => {
+            companyBanksCache = d.data || [];
+            fillBankOpts(companyBanksCache);
+          }).catch(() => {});
+      }
 
       document.getElementById('po_utr_ref').value = '';
       document.getElementById('po_notes').value = '';
@@ -23645,7 +23658,8 @@
       if (
         (t.includes("Approve") || t.includes("Reject") || t.includes("ஒப்புதல்") || t.includes("நிராகரி")) &&
         !t.includes("சிறப்பு Approve") &&
-        !t.includes("HQ Approvals")
+        !t.includes("HQ Approvals") &&
+        !t.includes("பட்டுவாடா செய்")
       ) {
         const row = btn.closest("tr");
         if (row && row.closest("table")) {

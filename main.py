@@ -766,8 +766,14 @@ def approve_branch_expense(data: ExpenseApprovalPayload):
 @app.get("/")
 def serve_ui():
     if os.path.exists("static/index.html"):
-        return FileResponse("static/index.html")
-    return {"message": "FastAPI Server Running"}
+        return FileResponse(
+            "static/index.html",
+            headers={
+                "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "Expires": "0",
+            },
+        )
 
 @app.get("/rms")
 def serve_rms_page():

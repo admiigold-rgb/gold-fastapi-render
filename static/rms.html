@@ -386,6 +386,42 @@
       }
 
       // 1. Login & அனுமதி சரிபார்ப்பு
+      function readStoredUserData() {
+        const keys = ['gold_app_user', 'currentUser', 'user', 'staff_user', 'mg_user'];
+        for (const k of keys) {
+          try {
+            const raw = localStorage.getItem(k) || sessionStorage.getItem(k);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (parsed && (parsed.id || parsed.staff_id || parsed.user_id || parsed.username)) {
+                if (!parsed.id) parsed.id = parsed.staff_id || parsed.user_id || 1;
+                return parsed;
+              }
+            }
+          } catch (e) {}
+        }
+        try {
+          if (window.name && window.name.startsWith('MSG_RMS_USER:')) {
+            const parsed = JSON.parse(window.name.slice('MSG_RMS_USER:'.length));
+            if (parsed && (parsed.id || parsed.username)) {
+              if (!parsed.id) parsed.id = 1;
+              return parsed;
+            }
+          }
+        } catch (e) {}
+        return null;
+      }
+
+      function saveUserDataEverywhere(userObj) {
+        if (!userObj) return;
+        const serialized = JSON.stringify(userObj);
+        ['gold_app_user', 'currentUser', 'staff_user'].forEach(k => {
+          try { localStorage.setItem(k, serialized); } catch (e) {}
+          try { sessionStorage.setItem(k, serialized); } catch (e) {}
+        });
+        try { window.name = 'MSG_RMS_USER:' + serialized; } catch (e) {}
+      }
+
       function showRmsInlineLogin() {
         if (document.getElementById('rmsInlineLoginOverlay')) return;
         const ov = document.createElement('div');
@@ -397,9 +433,15 @@
             <input id="rms_login_u" type="text" placeholder="Username" style="width:100%;padding:10px;border:2px solid #e9d5ff;border-radius:10px;margin-bottom:10px;font-size:14px;">
             <input id="rms_login_p" type="password" placeholder="Password" style="width:100%;padding:10px;border:2px solid #e9d5ff;border-radius:10px;margin-bottom:14px;font-size:14px;">
             <button id="rms_login_btn" type="button" style="width:100%;padding:11px;border:none;border-radius:10px;background:#723a91;color:#fde047;font-weight:900;font-size:14px;cursor:pointer;">உள்நுழைக (Sign In) 🔐</button>
+            <button id="rms_back_home_btn" type="button" style="width:100%;margin-top:8px;padding:9px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;color:#334155;font-weight:700;font-size:12px;cursor:pointer;">⬅️ முகப்பு / கவுண்ட்டர் திரும்புக</button>
           </div>
         `;
         document.body.appendChild(ov);
+
+        document.getElementById('rms_back_home_btn').onclick = () => {
+          window.location.replace('/');
+        };
+
         document.getElementById('rms_login_btn').onclick = async () => {
           const u = document.getElementById('rms_login_u').value.trim();
           const p = document.getElementById('rms_login_p').value.trim();
@@ -411,7 +453,7 @@
           });
           const data = await res.json();
           if (res.ok && data.user) {
-            localStorage.setItem('gold_app_user', JSON.stringify(data.user));
+            saveUserDataEverywhere(data.user);
             ov.remove();
             if (bootAuth()) { await loadBranches(); await window.loadRmsLiveData(false); }
           } else {
@@ -421,21 +463,7 @@
       }
 
       function bootAuth() {
-        currentUser = null;
-        const keys = ['gold_app_user', 'currentUser', 'user', 'staff_user', 'mg_user'];
-        for (const k of keys) {
-          try {
-            const raw = localStorage.getItem(k) || sessionStorage.getItem(k);
-            if (raw) {
-              const parsed = JSON.parse(raw);
-              if (parsed && (parsed.id || parsed.staff_id || parsed.user_id || parsed.username)) {
-                currentUser = parsed;
-                if (!currentUser.id) currentUser.id = currentUser.staff_id || currentUser.user_id || 1;
-                break;
-              }
-            }
-          } catch (e) {}
-        }
+        currentUser = readStoredUserData();
         window.currentUser = currentUser;
 
         if (!currentUser) {
@@ -446,7 +474,7 @@
         const ctx = getRmsContext();
         if (!ctx.hasAnyRms) {
           alert("⛔ உங்களுக்கு RMS பக்கத்தை அணுக அனுமதி இல்லை!");
-          window.location.href = "/";
+          window.location.replace("/");
           return false;
         }
 
@@ -454,7 +482,6 @@
         document.getElementById('rmsStaffRole').innerText = currentUser.role_key || currentUser.role || '-';
         document.getElementById('rmsBranchName').innerText = currentUser.branch_name || '-';
 
-        // Bulk Auction Toolbar காட்டுதல் & தேதி அமைத்தல்
         const bulkBar = document.getElementById('bulkAuctionNoticeMasterBar');
         if (bulkBar) {
           if (ctx.hasBulkAuction) {
@@ -467,7 +494,6 @@
           }
         }
 
-        // கிளைப் பயனருக்கு நிதிப் பத்திகளை மறைத்தல்
         if (ctx.hideFinanceCols) {
           document.querySelectorAll('.rms-fin-col').forEach(el => el.style.display = 'none');
         }

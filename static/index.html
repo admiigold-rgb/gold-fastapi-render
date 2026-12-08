@@ -22649,7 +22649,7 @@
     setTimeout(checkHq15Queues, 1500);
   })();
 </script>
-<!-- 🔐 EXTERNAL STORAGE MANAGEMENT (ESM) - ORIGINAL MODAL LAUNCHER -->
+<!-- 🔐 EXTERNAL STORAGE MANAGEMENT (ESM) - CLEAN LAUNCHER -->
 <script>
   (function initOriginalEsmModalLauncher() {
     if (window._originalEsmModalLauncherReady) return;
@@ -22673,9 +22673,6 @@
       const u = getStaffUser();
       const role = String(u.role_key || u.role || "").toUpperCase();
       const perms = u.permissions || u;
-      const headerTxt = (document.body.innerText || "").slice(0, 800).toUpperCase();
-      if (headerTxt.includes("ROLE: HQ ADMIN") || headerTxt.includes("ROLE: ADMIN")) return true;
-
       return (
         ["HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO"].includes(role) ||
         perms.can_access_hq_packets === true ||
@@ -22684,19 +22681,9 @@
       );
     }
 
-    // பழைய இடத்தில் உள்ள "HQ பாக்கெட் & வங்கி லாக்கர் மேலாண்மை" பொத்தானைக் கண்டறிதல்
-    function findOriginalVaultLauncherButton() {
-      const btns = Array.from(document.querySelectorAll("button"));
-      return btns.find(b => {
-        if (b.id === "topMenuBtnESM") return false;
-        const txt = (b.innerText || "").trim();
-        return txt.includes("HQ பாக்கெட் & வங்கி லாக்கர் மேலாண்மை") || txt.includes("HQ பாக்கெட் & வங்கி லாக்கர்");
-      }) || null;
-    }
-
     function syncEsmMenuAndHideOldButtons() {
       const allowed = hasEsmAccess();
-      const oldVaultBtn = document.getElementById("btnOpenHqPacketHub") || findOriginalVaultLauncherButton();
+      const oldVaultBtn = document.getElementById("btnOpenHqPacketHub");
 
       if (oldVaultBtn) {
         oldVaultBtn.style.setProperty("display", "none", "important");
@@ -22709,7 +22696,7 @@
       }
 
       const navBox = document.getElementById("navButtonsContainer");
-      if (!navBox) return;
+      if (!navBox || navBox.children.length === 0) return;
 
       let esmBtn = document.getElementById("topMenuBtnESM");
       if (!esmBtn) {
@@ -22730,11 +22717,24 @@
         }
         if (typeof window.openPacketManagementModal === "function") {
           window.openPacketManagementModal("HQ");
-        } else if (oldVaultBtn) {
-          oldVaultBtn.click();
         }
       };
     }
+
+    let _esmObsTimer = null;
+    const obs = new MutationObserver(() => {
+      if (_esmObsTimer) return;
+      _esmObsTimer = setTimeout(() => {
+        _esmObsTimer = null;
+        syncEsmMenuAndHideOldButtons();
+      }, 450);
+    });
+    if (document.body) obs.observe(document.body, { childList: true, subtree: true });
+
+    setTimeout(syncEsmMenuAndHideOldButtons, 500);
+    setTimeout(syncEsmMenuAndHideOldButtons, 1500);
+  })();
+</script>
   <!-- 📊 MIS SPLIT ACCESS CONTROL V2: EXACT CARD + TAB + SAVE SYNC -->
 <script>
   (function initMisSplitPermissionEngineV2() {

@@ -20720,21 +20720,21 @@
       if (amtInput) amtInput.value = approvedAmt;
 
       // ஏற்கனவே கார்ட்டில் சேர்க்கப்பட்டிருந்தால் இரட்டிப்பதைத் தடுத்தல்
-      if (Array.isArray(window.transactionCart)) {
-        const alreadyInCart = window.transactionCart.some(it => (it.loan_no && it.loan_no === loanNo) || it.deviation_id === dev.id);
+      if (typeof cartItems !== 'undefined' && Array.isArray(cartItems)) {
+        const alreadyInCart = cartItems.some(it => (it.loan_no && it.loan_no === loanNo) || it.deviation_id === dev.id);
         if (alreadyInCart) {
           alert("✅ இந்தக் கடன் ஏற்கனவே பரிவர்த்தனை கூடையில் உள்ளது!");
           return;
         }
 
-        window.transactionCart.push({
+        cartItems.push({
           is_new_pawn: true,
           deviation_id: dev.id,
           loan_no: loanNo,
-          description: `புதிய நகைக்கடன் (${loanNo}) [HQ LTV Approved]`,
+          title: `நகைக்கடன் (${loanNo || 'HQ LTV Approved'})`,
+          details: `HQ LTV Approved | திட்டம்: ${dev.scheme_name || ''} | நிகர எடை: ${parseFloat(dev.total_net_weight || 0).toFixed(3)}g`,
           debit: approvedAmt,
           credit: 0,
-          net_amount: approvedAmt,
           pawn_meta: {
             loan_no: loanNo,
             scheme_name: dev.scheme_name || '',
@@ -21289,6 +21289,17 @@
       if (!tbody) return;
       const mainTable = tbody.closest('table');
       if (!mainTable) return;
+
+      if (document.getElementById('rms_fast_search_input')) {
+        const theadTrOnly = mainTable.querySelector('thead tr');
+        if (theadTrOnly && !theadTrOnly.querySelector('.rms-bulk-th')) {
+          const th = document.createElement('th');
+          th.className = 'p-2.5 text-center rms-bulk-th';
+          th.innerHTML = `<input type="checkbox" id="rmsBulkSelectAllChk" title="அனைத்தையும் தேர்வு செய்">`;
+          theadTrOnly.insertBefore(th, theadTrOnly.firstChild);
+        }
+        return;
+      }
 
       if (!document.getElementById('rmsEnhancedControlBar')) {
         const bar = document.createElement('div');
@@ -22100,14 +22111,19 @@
       return resp;
     };
 
+    let _bulkObsTimer = null;
     const domObs = new MutationObserver(() => {
-      if (findRmsLoansTable()) injectBulkAuctionToolbar();
-      if (document.getElementById("adminPanelTab") && !document.getElementById("adminRmsBulkAuctionPermBox")) {
-        injectAdminBulkAuctionPermBox();
-      }
+      if (_bulkObsTimer) return;
+      _bulkObsTimer = setTimeout(() => {
+        _bulkObsTimer = null;
+        if (findRmsLoansTable()) injectBulkAuctionToolbar();
+        if (document.getElementById("adminPanelTab") && !document.getElementById("adminRmsBulkAuctionPermBox")) {
+          injectAdminBulkAuctionPermBox();
+        }
+      }, 450);
     });
     domObs.observe(document.body, { childList: true, subtree: true });
-
+    
     function openPreparedPrintTab(titleText) {
       const win = window.open("", "_blank");
       if (!win) {
@@ -22160,8 +22176,8 @@
             printWin.close();
             return alert("❌ பிழை: " + (out.detail || "சேமிக்க முடியவில்லை"));
           }
-          if (typeof window.loadRmsPortfolio === "function") {
-            window.loadRmsPortfolio();
+          if (typeof window.loadRmsLiveData === "function") {
+            window.loadRmsLiveData();
           }
         } catch (err) {
           printWin.close();
@@ -22702,8 +22718,16 @@
       };
     }
 
-    const obs = new MutationObserver(syncEsmMenuAndHideOldButtons);
+    let _esmObsTimer = null;
+    const obs = new MutationObserver(() => {
+      if (_esmObsTimer) return;
+      _esmObsTimer = setTimeout(() => {
+        _esmObsTimer = null;
+        syncEsmMenuAndHideOldButtons();
+      }, 450);
+    });
     obs.observe(document.body, { childList: true, subtree: true });
+    
     setTimeout(syncEsmMenuAndHideOldButtons, 400);
   })();
 </script>

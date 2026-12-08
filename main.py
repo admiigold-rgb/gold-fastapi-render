@@ -8913,7 +8913,7 @@ def rms_settle_auctioned(loan_id: int, data: dict):
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/rms/customer/update-address")
-def rms_quick_update_customer_address(data: dict = Body(...)):
+def rms_quick_update_customer_address(data: dict):
     try:
         loan_id = data.get("loan_id")
         cust_id = data.get("customer_id")

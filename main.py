@@ -101,9 +101,11 @@ async def prevent_duplicate_post_middleware(request: Request, call_next):
             response = await call_next(request)
 
             # பதிலைப் பதிவு செய்து அடுத்த 10 வினாடிகளுக்கு அதே கோரிக்கை வந்தால் இதையே திருப்பித் தருதல்
+            # பதிலைப் பாதுகாப்பாகப் படித்துத் திருப்பித் தருதல் (Empty Body / GZip பிழை தடுப்பு)
+            from fastapi.responses import Response
+            resp_chunks = [chunk async for chunk in response.body_iterator]
+            full_resp_bytes = b"".join(resp_chunks)
             try:
-                resp_chunks = [chunk async for chunk in response.body_iterator]
-                full_resp_bytes = b"".join(resp_chunks)
                 parsed_json = json.loads(full_resp_bytes.decode("utf-8"))
                 _RECENT_POST_LOCKS[sig_hash] = {
                     "ts": now_t,
@@ -113,8 +115,12 @@ async def prevent_duplicate_post_middleware(request: Request, call_next):
                 return JSONResponse(content=parsed_json, status_code=response.status_code)
             except Exception:
                 _RECENT_POST_LOCKS.pop(sig_hash, None)
-                return response
-
+                return Response(
+                    content=full_resp_bytes,
+                    status_code=response.status_code,
+                    headers=dict(response.headers),
+                    media_type=response.media_type
+                )
     return await call_next(request)
 
 def send_fast2sms_otp(mobile_no: str, otp_code: str, customer_name: str, amount: float, txn_type: str = "receive"):

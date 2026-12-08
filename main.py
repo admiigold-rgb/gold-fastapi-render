@@ -367,6 +367,7 @@ class StaffPayload(BaseModel):
     can_approve_packet_otp_exempt: bool = False
     can_approve_expenses: bool = False  
     can_manage_treasury: bool = False
+    can_manage_bank_transfers: bool = False
     can_approve_rebate: bool = False
     can_manage_gp_stock: bool = False
     can_approve_gss_benefit: bool = False
@@ -857,6 +858,7 @@ def staff_unified_login(data: dict):
                 "can_approve_packet_otp_exempt": True if is_admin_role else bool(user.get("can_approve_packet_otp_exempt", False)),
                 "can_approve_expenses": True if is_admin_role else bool(user.get("can_approve_expenses", False)),
                 "can_manage_treasury": True if is_admin_role else bool(user.get("can_manage_treasury", False)),
+                "can_manage_bank_transfers": bool(user.get("can_manage_bank_transfers", False)),
                 "can_approve_rebate": True if is_admin_role else bool(user.get("can_approve_rebate", False)),
                 "can_manage_gp_stock": True if is_admin_role else bool(user.get("can_manage_gp_stock", False)),
                 "can_approve_gss_benefit": True if is_admin_role else bool(user.get("can_approve_gss_benefit", False)),

@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🔐 ESM — External Storage Management | Muthusise Gold</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'brand-violet': '#723a91',
+            'brand-gold': '#d4af37'
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: system-ui, -apple-system, 'Noto Sans Tamil', sans-serif; background: #f8fafc; }
+    @keyframes goldSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    .gold-loader-spinner {
+      width: 42px; height: 42px; border: 4px solid #f3e8ff;
+      border-top: 4px solid #723a91; border-right: 4px solid #d4af37;
+      border-radius: 50%; animation: goldSpin 0.8s linear infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen text-slate-800">
+
+  <!-- ⏳ Loading Overlay -->
+  <div id="esmLoadingOverlay" style="display:none; position:fixed; inset:0; background:rgba(30,10,45,0.5); backdrop-filter:blur(2px); z-index:999999; align-items:center; justify-content:center;">
+    <div class="bg-white px-7 py-5 rounded-2xl border-2 border-brand-gold shadow-2xl flex flex-col items-center gap-2.5 text-center">
+      <div class="gold-loader-spinner"></div>
+      <div id="esmLoaderText" class="text-sm font-black text-brand-violet">தரவுகள் ஏற்றப்படுகின்றன...</div>
+    </div>
+  </div>
+
+  <!-- மேல் தலைப்புப் பட்டை -->
+  <header style="background:linear-gradient(135deg,#240538 0%,#723a91 100%);" class="text-white border-b-4 border-brand-gold sticky top-0 z-40 shadow-md">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap justify-between items-center gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-amber-300 text-purple-950 font-black flex items-center justify-center text-lg shadow">🔐</div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-black text-yellow-300">ESM — External Storage Management</h1>
+            <span class="px-2 py-0.5 rounded-lg bg-white/15 text-[10px] font-black text-amber-200 border border-amber-300/40">HQ VAULT &amp; BANK LOCKER</span>
+          </div>
+          <div class="text-[11px] text-purple-100">
+            பணியாளர்: <b id="esmStaffName">-</b> | பதவி: <b id="esmStaffRole">-</b> | கிளை: <b id="esmBranchName">-</b>
+          </div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <a href="/" onclick="event.preventDefault(); window.location.replace('/');" class="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-purple-300/40 text-xs font-black cursor-pointer transition">
+          ⬅️ முகப்பு / கவுண்ட்டர் திரும்புக
+        </a>
+        <button type="button" onclick="loadGoldPacketsList()" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-purple-950 text-xs font-black shadow cursor-pointer transition">
+          🔄 புதுப்பி (Refresh)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- பிரதான உள்ளடக்கம் -->
+  <main class="max-w-7xl mx-auto px-3 sm:px-4 py-4 space-y-4">
+
+    <!-- 4 சுருக்க அட்டைகள் -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+      <div class="p-3.5 rounded-2xl bg-white border-2 border-purple-200 shadow-xs">
+        <span class="text-slate-500 block font-bold">🏢 கிளையில் உள்ளவை:</span>
+        <b id="pkt_stat_branch" class="text-xl font-black text-brand-violet">0</b>
+      </div>
+      <div class="p-3.5 rounded-2xl bg-white border-2 border-indigo-200 shadow-xs">
+        <span class="text-slate-500 block font-bold">🏛️ HQ லாக்கரில் உள்ளவை:</span>
+        <b id="pkt_stat_hq" class="text-xl font-black text-indigo-900">0</b>
+      </div>
+      <div class="p-3.5 rounded-2xl bg-white border-2 border-amber-300 shadow-xs">
+        <span class="text-slate-500 block font-bold">🏦 வங்கி லாக்கரில் உள்ளவை:</span>
+        <b id="pkt_stat_bank" class="text-xl font-black text-amber-800">0</b>
+      </div>
+      <div class="p-3.5 rounded-2xl bg-rose-50 border-2 border-rose-400 shadow-xs">
+        <span class="text-rose-800 block font-black">⚠️ கடன் முடிந்து ஒப்படைக்காதவை:</span>
+        <b id="pkt_stat_pending_handover" class="text-xl font-black text-rose-600">0</b>
+      </div>
+    </div>
+
+    <!-- தேடல், கிளை வடிகட்டி, டேப்கள் & அட்டவணை -->
+    <div class="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border-2 border-purple-200 space-y-3.5">
+
+      <!-- உடனடித் தேடல் & கிளை வடிகட்டி -->
+      <div class="bg-slate-50 p-2.5 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-2 text-xs">
+        <div class="flex-1 min-w-[220px]">
+          <input type="text" id="pktSearchInput" oninput="onPacketSearchOrFilterChange()" placeholder="🔍 கடன் எண் (AVL/0048), வாடிக்கையாளர் பெயர், மொபைல் அல்லது வங்கி கடன் எண் தேடுக..." class="w-full border-2 border-purple-200 px-3 py-2 rounded-xl bg-white font-bold text-slate-800 focus:outline-none focus:border-brand-violet">
+        </div>
+        <div class="min-w-[190px]">
+          <select id="pktHqBranchFilter" onchange="onPacketSearchOrFilterChange()" class="w-full border-2 border-purple-200 px-3 py-2 rounded-xl bg-white font-bold text-brand-violet focus:outline-none">
+            <option value="ALL">🏢 அனைத்துக் கிளைகளும் (All Branches)</option>
+          </select>
+        </div>
+        <button type="button" onclick="resetPacketSearchFilters()" class="px-3.5 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl font-bold cursor-pointer">
+          ✕ தேடல் அழி
+        </button>
+      </div>
+
+      <!-- 7 நிலை வாரியான டேப்கள் -->
+      <div id="pktStatusTabsContainer" class="flex flex-wrap gap-1.5 text-xs border-b border-slate-200 pb-2.5"></div>
+
+      <!-- HQ கூட்டு நடவடிக்கைப் பெட்டி -->
+      <div class="bg-purple-50/90 p-3 rounded-2xl border border-purple-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="font-black text-brand-violet">தேர்வு செய்த பாக்கெட்டுகளுக்கான நடவடிக்கை:</div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="btnHqVerifyVault" onclick="hqVerifyReceivedPackets()" style="background-color:#059669;color:#fff;" class="px-3.5 py-2 rounded-xl font-black shadow cursor-pointer">✓ HQ லாக்கரில் சேர் (Verify)</button>
+          <button type="button" id="btnHqBankPledge" onclick="openHqBankPledgeModal()" style="background-color:#d97706;color:#fff;" class="px-3.5 py-2 rounded-xl font-black shadow cursor-pointer">🏦 வங்கி லாக்கரில் வை (Pledge)</button>
+          <button type="button" id="btnHqBankRedeem" onclick="openHqBankRedeemModal()" style="background-color:#0d9488;color:#fff;" class="px-3.5 py-2 rounded-xl font-black shadow cursor-pointer">🔓 வங்கியிலிருந்து மீட்டு சரிபார் (Redeem)</button>
+          <button type="button" id="btnHqSendBranch" onclick="hqSendPacketsToBranch()" style="background-color:#7c3aed;color:#fff;" class="px-3.5 py-2 rounded-xl font-black shadow cursor-pointer">📦 கிளைக்கு அனுப்பு (Send to Branch)</button>
+        </div>
+      </div>
+
+      <!-- பாக்கெட்டுகள் பட்டியல் அட்டவணை -->
+      <div class="overflow-x-auto border-2 border-purple-100 rounded-2xl">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-purple-100 text-brand-violet border-b border-purple-200">
+            <tr>
+              <th class="p-2.5 text-center"><input type="checkbox" id="pktSelectAllChk" onclick="toggleSelectAllVisiblePackets(this.checked)"></th>
+              <th class="p-2.5 font-extrabold">கடன் எண் (Loan No)</th>
+              <th class="p-2.5 font-extrabold">வாடிக்கையாளர்</th>
+              <th class="p-2.5 font-extrabold">தற்போதைய இடம் &amp; நிலை</th>
+              <th class="p-2.5 font-extrabold">கடன் &amp; ஒப்படைப்பு நிலை</th>
+              <th class="p-2.5 text-center font-extrabold">தனிப்பட்ட செயல்</th>
+            </tr>
+          </thead>
+          <tbody id="goldPacketsTbody" class="divide-y divide-purple-100 text-slate-700">
+            <tr><td colspan="6" class="p-8 text-center text-slate-400 font-bold">தரவுகள் ஏற்றப்படுகின்றன...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 50-50 Pagination -->
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-purple-50/60 px-4 py-2.5 rounded-2xl border border-purple-100 text-xs">
+        <div id="pktPaginationInfo" class="font-bold text-slate-700">காட்டப்படுபவை: 0 - 0 / மொத்தம் 0</div>
+        <div class="flex items-center gap-2">
+          <button type="button" id="btnPktPrevPage" onclick="changePacketPage(-1)" class="px-3.5 py-1.5 bg-white border-2 border-purple-200 hover:bg-purple-100 text-brand-violet font-black rounded-xl disabled:opacity-40 cursor-pointer">
+            ⬅ முந்தைய 50
+          </button>
+          <span id="pktPageNumberBadge" class="px-3 py-1 bg-brand-violet text-white font-black rounded-xl">பக்கம் 1</span>
+          <button type="button" id="btnPktNextPage" onclick="changePacketPage(1)" class="px-3.5 py-1.5 bg-white border-2 border-purple-200 hover:bg-purple-100 text-brand-violet font-black rounded-xl disabled:opacity-40 cursor-pointer">
+            அடுத்த 50 ➡
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- 🏦 வங்கி லாக்கரில் வைக்கும் படிவம் (HQ Bank Pledge + Partial Net-Weight Split) -->
+  <div id="hqBankPledgeModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.78); backdrop-filter:blur(4px); z-index:99999; align-items:center; justify-content:center; padding:14px; overflow-y:auto;">
+    <div class="bg-white rounded-3xl p-5 max-w-md w-full shadow-2xl space-y-3.5 border-2 border-amber-500 my-auto max-h-[94vh] overflow-y-auto">
+      <div class="flex justify-between items-center border-b border-amber-100 pb-2">
+        <h3 class="text-base font-extrabold text-amber-950">🏦 வங்கி லாக்கரில் வைத்தல் (Bank Pledge)</h3>
+        <button type="button" onclick="closeHqBankPledgeModal()" class="text-slate-400 hover:text-slate-700 font-bold text-lg cursor-pointer">✕</button>
+      </div>
+      <div class="bg-amber-50 p-2.5 rounded-xl border border-amber-200 text-xs font-bold text-amber-950">
+        தேர்வு செய்த பாக்கெட்டுகள்: <span id="bp_selected_loans_lbl" class="font-mono text-brand-violet"></span>
+      </div>
+
+      <!-- ⚖️ பகுதி எடைப் பிரிப்பு (Full vs Partial Net Weight Split) -->
+      <div class="bg-purple-50 border-2 border-purple-300 rounded-2xl p-3 space-y-2 text-xs">
+        <div class="font-black text-purple-950">⚖️ வங்கி லாக்கர் / HQ லாக்கர் எடைப் பிரிப்பு (Net Weight Split)</div>
+        <div class="flex gap-4 font-bold">
+          <label class="cursor-pointer flex items-center gap-1.5">
+            <input type="radio" name="hq_pledge_split_mode" value="FULL" checked onchange="togglePartialWeightFields()"> முழுப் பாக்கெட் (Full)
+          </label>
+          <label class="cursor-pointer flex items-center gap-1.5 text-brand-violet">
+            <input type="radio" name="hq_pledge_split_mode" value="PARTIAL" onchange="togglePartialWeightFields()"> ✂️ பகுதி எடை மட்டும் (Partial)
+          </label>
+        </div>
+        <div id="hqPartialWeightFields" class="hidden grid grid-cols-2 gap-2 pt-1">
+          <div>
+            <label class="block text-[10px] font-extrabold text-slate-700">மொத்த நிகர எடை (g) *:</label>
+            <input type="number" step="0.001" id="sp_total_net_wt" oninput="recalcSplitWeights()" placeholder="25.000" class="w-full border border-slate-300 p-1.5 rounded-lg font-mono font-bold bg-slate-50">
+          </div>
+          <div>
+            <label class="block text-[10px] font-extrabold text-brand-violet">வங்கி லாக்கர் எடை (Bank Wt) *:</label>
+            <input type="number" step="0.001" id="sp_bank_net_wt" oninput="recalcSplitWeights()" placeholder="15.000" class="w-full border-2 border-brand-violet p-1.5 rounded-lg font-mono font-black bg-white">
+          </div>
+          <div>
+            <label class="block text-[10px] font-extrabold text-emerald-800">HQ லாக்கர் மீதி எடை (Auto):</label>
+            <input type="number" step="0.001" id="sp_hq_rem_wt" readonly placeholder="0.000" class="w-full border border-emerald-300 p-1.5 rounded-lg font-mono font-black bg-emerald-50 text-emerald-800">
+          </div>
+          <div>
+            <label class="block text-[10px] font-extrabold text-slate-700">HQ லாக்கர் பெட்டி / Tray எண்:</label>
+            <input type="text" id="sp_hq_box_no" placeholder="HQ-BOX-04" class="w-full border border-slate-300 p-1.5 rounded-lg font-bold bg-white">
+          </div>
+        </div>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">நமது நிறுவன வங்கி கணக்கு (வங்கி &amp; வரவு கணக்கு) *</label>
+          <select id="bp_company_bank_id" onchange="filterLockersForSelectedBank()" class="w-full border-2 border-amber-300 p-2 rounded-xl bg-white font-bold text-brand-violet"></select>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">லாக்கர் பெயர் (Locker Name) *</label>
+          <select id="bp_locker_name" class="w-full border-2 border-amber-300 p-2 rounded-xl bg-white font-bold text-amber-950">
+            <option value="">-- முதலில் வங்கியைத் தேர்வு செய்யவும் --</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">வங்கி கடன் / லாக்கர் எண் (Bank Loan Ref No) *</label>
+          <input type="text" id="bp_bank_loan_ref" placeholder="எ.கா: GL-HDFC-9821" class="w-full border-2 border-amber-200 p-2 rounded-xl font-mono font-bold">
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">வங்கியில் பெற்ற தொகை (₹) *</label>
+            <input type="number" id="bp_received_amt" placeholder="500000" class="w-full border-2 border-amber-200 p-2 rounded-xl font-black text-emerald-700">
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">வங்கி சார்ஜஸ் / கட்டணம் (₹)</label>
+            <input type="number" id="bp_charges_amt" value="0" class="w-full border-2 border-amber-200 p-2 rounded-xl font-bold text-rose-600">
+          </div>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">வங்கி அளித்த டோக்கன் புகைப்படம் (Bank Token Photo) * 📸</label>
+          <input type="file" id="bp_token_photo" accept="image/*" class="w-full text-xs bg-amber-50 p-1.5 rounded-xl border border-amber-200">
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-amber-100">
+        <button type="button" onclick="closeHqBankPledgeModal()" class="px-4 py-2 border rounded-xl text-xs font-bold cursor-pointer">ரத்து</button>
+        <button type="button" id="btnSubmitBankPledge" onclick="submitHqBankPledgeForm()" style="background-color:#d97706;color:#fff;" class="px-5 py-2 rounded-xl text-xs font-black shadow cursor-pointer">
+          ✓ 2-வது HQ சரிபார்ப்புக்கு அனுப்பு
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🔓 வங்கி லாக்கரிலிருந்து மீட்கும் படிவம் (HQ Bank Redeem Modal) -->
+  <div id="hqBankRedeemModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.78); backdrop-filter:blur(4px); z-index:99999; align-items:center; justify-content:center; padding:14px;">
+    <div class="bg-white rounded-3xl p-5 max-w-md w-full shadow-2xl space-y-4 border-2 border-teal-500">
+      <div class="flex justify-between items-center border-b border-teal-100 pb-2">
+        <h3 class="text-base font-extrabold text-teal-950">🔓 வங்கி லாக்கரிலிருந்து மீட்டல் (Bank Redeem)</h3>
+        <button type="button" onclick="closeHqBankRedeemModal()" class="text-slate-400 hover:text-slate-700 font-bold text-lg cursor-pointer">✕</button>
+      </div>
+
+      <div class="bg-teal-50 p-3 rounded-2xl border-2 border-teal-200 text-xs space-y-1.5">
+        <div class="font-black text-teal-950">📋 வங்கி கடன் விபரம் சரிபார்ப்பு:</div>
+        <div>வங்கி &amp; கடன் எண்: <b id="br_bank_ref_disp" class="font-mono text-brand-violet">-</b></div>
+        <div>வங்கியில் வாங்கிய அசல் தொகை: <b id="br_prin_disp" class="text-sm font-black text-rose-700 font-mono">₹ 0.00</b></div>
+        <div id="br_confirm_box" class="pt-2">
+          <button type="button" onclick="confirmRedeemPrincipalStep()" style="background-color:#059669;color:#fff;" class="w-full py-2 rounded-xl font-black shadow cursor-pointer">
+            ✓ வங்கி கடன் எண் &amp; அசல் தொகை சரிதான் (OK)
+          </button>
+        </div>
+      </div>
+
+      <div id="br_step2_fields" class="hidden space-y-3 text-xs pt-1">
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">பணம் செலுத்தப்பட்ட நமது நிறுவன வங்கி *</label>
+          <select id="br_company_bank_id" class="w-full border-2 border-teal-300 p-2 rounded-xl bg-white font-bold text-brand-violet"></select>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">வங்கிக்குச் செலுத்திய வட்டி / சார்ஜஸ் (₹) *</label>
+          <input type="number" id="br_interest_amt" value="0" class="w-full border-2 border-teal-200 p-2 rounded-xl font-black text-rose-600">
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">வங்கியிடம் பெற்ற ரசீதுப் படம் (Bank Receipt Photo) * 📄</label>
+          <input type="file" id="br_receipt_photo" accept="image/*" class="w-full text-xs bg-teal-50 p-1.5 rounded-xl border border-teal-200">
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-teal-100">
+          <button type="button" onclick="closeHqBankRedeemModal()" class="px-4 py-2 border rounded-xl text-xs font-bold cursor-pointer">ரத்து</button>
+          <button type="button" id="btnSubmitBankRedeem" onclick="submitHqBankRedeemForm()" style="background-color:#0d9488;color:#fff;" class="px-5 py-2 rounded-xl text-xs font-black shadow cursor-pointer">
+            ✓ 2-வது HQ சரிபார்ப்புக்கு அனுப்பு
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🖼️ ஆவணப் படம் பெரிதாக்கிப் பார்க்கும் சாளரம் -->
+  <div id="docPreviewModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.85); z-index:999999; align-items:center; justify-content:center; padding:16px;" onclick="this.style.display='none'">
+    <div class="bg-white p-3 rounded-2xl max-w-3xl max-h-[90vh] overflow-auto relative" onclick="event.stopPropagation()">
+      <button type="button" onclick="document.getElementById('docPreviewModal').style.display='none'" class="absolute top-2 right-2 bg-rose-600 text-white px-2.5 py-1 rounded-lg text-xs font-black cursor-pointer">✕ மூடு</button>
+      <img id="docPreviewImg" src="" alt="Document" class="max-w-full max-h-[82vh] rounded-xl mx-auto">
+    </div>
+  </div>
+
+  <script>
+    let currentUser = null;
+    let allGoldPacketsCache = [];
+    let filteredGoldPacketsCache = [];
+    let companyBanksCache = [];
+    let adminBankLockersCache = [];
+    let currentPacketStatusTab = 'ALL';
+    let currentPacketPage = 1;
+    const PACKETS_PER_PAGE = 50;
+    let currentRedeemLoanNos = [];
+    let currentRedeemTotalPrincipal = 0;
+
+    function showLoader(msg) {
+      const ov = document.getElementById('esmLoadingOverlay');
+      const tx = document.getElementById('esmLoaderText');
+      if (tx && msg) tx.innerText = msg;
+      if (ov) ov.style.display = 'flex';
+    }
+    function hideLoader() {
+      const ov = document.getElementById('esmLoadingOverlay');
+      if (ov) ov.style.display = 'none';
+    }
+
+    function previewDocImage(src) {
+      if (!src) return;
+      document.getElementById('docPreviewImg').src = src;
+      document.getElementById('docPreviewModal').style.display = 'flex';
+    }
+
+    function readFileAsBase64(inputEl) {
+      return new Promise((resolve, reject) => {
+        const file = inputEl?.files?.[0];
+        if (!file) return resolve('');
+        if (file.type.startsWith('image/') && file.size > 150000) {
+          const img = new Image();
+          const url = URL.createObjectURL(file);
+          img.onload = () => {
+            URL.revokeObjectURL(url);
+            const maxDim = 900;
+            let w = img.width, h = img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w > h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+              else { w = Math.round((w * maxDim) / h); h = maxDim; }
+            }
+            const c = document.createElement('canvas');
+            c.width = w; c.height = h;
+            c.getContext('2d').drawImage(img, 0, 0, w, h);
+            resolve(c.toDataURL('image/jpeg', 0.72));
+          };
+          img.onerror = () => reject(new Error('படம் படிக்க முடியவில்லை'));
+          img.src = url;
+        } else {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result);
+          r.onerror = () => reject(new Error('கோப்பு படிக்க முடியவில்லை'));
+          r.readAsDataURL(file);
+        }
+      });
+    }
+
+    function readStoredUserData() {
+      const keys = ['gold_app_user', 'currentUser', 'user', 'staff_user', 'mg_user'];
+      for (const k of keys) {
+        try {
+          const raw = localStorage.getItem(k) || sessionStorage.getItem(k);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && (parsed.id || parsed.staff_id || parsed.user_id || parsed.username)) {
+              if (!parsed.id) parsed.id = parsed.staff_id || parsed.user_id || 1;
+              return parsed;
+            }
+          }
+        } catch (e) {}
+      }
+      try {
+        if (window.name && window.name.startsWith('MSG_RMS_USER:')) {
+          const parsed = JSON.parse(window.name.slice('MSG_RMS_USER:'.length));
+          if (parsed && (parsed.id || parsed.username)) {
+            if (!parsed.id) parsed.id = 1;
+            return parsed;
+          }
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    function saveUserDataEverywhere(userObj) {
+      if (!userObj) return;
+      const serialized = JSON.stringify(userObj);
+      ['gold_app_user', 'currentUser', 'staff_user'].forEach(k => {
+        try { localStorage.setItem(k, serialized); } catch (e) {}
+        try { sessionStorage.setItem(k, serialized); } catch (e) {}
+      });
+      try { window.name = 'MSG_RMS_USER:' + serialized; } catch (e) {}
+    }
+
+    function hasEsmAccess(u) {
+      if (!u) return false;
+      const role = String(u.role_key || u.role || '').toUpperCase();
+      const perms = u.permissions || u;
+      return (
+        ['HQ_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'MD', 'CEO'].includes(role) ||
+        perms.can_access_hq_packets === true ||
+        perms.can_approve_hq_packets === true ||
+        perms.can_manage_users === true
+      );
+    }
+
+    function showEsmInlineLogin() {
+      if (document.getElementById('esmInlineLoginOverlay')) return;
+      const ov = document.createElement('div');
+      ov.id = 'esmInlineLoginOverlay';
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(36,5,56,0.92);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;';
+      ov.innerHTML = `
+        <div style="background:#fff;border:2px solid #d4af37;border-radius:20px;padding:24px;max-width:360px;width:100%;">
+          <h3 style="margin:0 0 12px;color:#723a91;font-size:18px;font-weight:900;text-align:center;">🔐 ESM உள்நுழைவு (Login)</h3>
+          <input id="esm_login_u" type="text" placeholder="Username" style="width:100%;padding:10px;border:2px solid #e9d5ff;border-radius:10px;margin-bottom:10px;font-size:14px;">
+          <input id="esm_login_p" type="password" placeholder="Password" style="width:100%;padding:10px;border:2px solid #e9d5ff;border-radius:10px;margin-bottom:14px;font-size:14px;">
+          <button id="esm_login_btn" type="button" style="width:100%;padding:11px;border:none;border-radius:10px;background:#723a91;color:#fde047;font-weight:900;font-size:14px;cursor:pointer;">உள்நுழைக (Sign In) 🔐</button>
+          <button type="button" onclick="window.location.replace('/')" style="width:100%;margin-top:8px;padding:9px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;color:#334155;font-weight:700;font-size:12px;cursor:pointer;">⬅️ முகப்பு / கவுண்ட்டர் திரும்புக</button>
+        </div>
+      `;
+      document.body.appendChild(ov);
+      document.getElementById('esm_login_btn').onclick = async () => {
+        const u = document.getElementById('esm_login_u').value.trim();
+        const p = document.getElementById('esm_login_p').value.trim();
+        if (!u || !p) return alert('Username & Password உள்ளிடவும்.');
+        showLoader('உள்நுழைகிறது...');
+        try {
+          const res = await fetch('/api/auth/staff-login', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: u, password: p, device_token: localStorage.getItem('muthusise_trusted_device_id') || '' })
+          });
+          const data = await res.json();
+          if (res.ok && data.user) {
+            saveUserDataEverywhere(data.user);
+            ov.remove();
+            if (bootAuth()) await loadGoldPacketsList();
+          } else {
+            alert('❌ ' + (data.detail || 'Login தோல்வி'));
+          }
+        } finally { hideLoader(); }
+      };
+    }
+
+    function bootAuth() {
+      currentUser = readStoredUserData();
+      window.currentUser = currentUser;
+      if (!currentUser) {
+        showEsmInlineLogin();
+        return false;
+      }
+      if (!hasEsmAccess(currentUser)) {
+        alert('⛔ உங்களுக்கு External Storage Management (ESM) அனுமதி இல்லை!');
+        window.location.replace('/');
+        return false;
+      }
+      document.getElementById('esmStaffName').innerText = currentUser.full_name || currentUser.username || '-';
+      document.getElementById('esmStaffRole').innerText = currentUser.role_key || currentUser.role || '-';
+      document.getElementById('esmBranchName').innerText = currentUser.branch_name || 'Head Office';
+      return true;
+    }
+
+    async function fetchCompanyBanksSafe() {
+      try {
+        const res = await fetch('/api/admin/company-banks?t=' + Date.now());
+        const data = await res.json();
+        companyBanksCache = data.data || [];
+      } catch (e) {}
+      return companyBanksCache;
+    }
+
+    async function loadAdminBankLockers() {
+      try {
+        const res = await fetch('/api/admin/bank-lockers?include_inactive=true&t=' + Date.now());
+        const out = await res.json();
+        adminBankLockersCache = out.data || [];
+      } catch (e) {}
+      return adminBankLockersCache;
+    }
+
+    function filterLockersForSelectedBank() {
+      const bankId = document.getElementById('bp_company_bank_id')?.value;
+      const lockerSel = document.getElementById('bp_locker_name');
+      if (!lockerSel) return;
+      const matched = adminBankLockersCache.filter(l => String(l.company_bank_id) === String(bankId) && l.is_active !== false);
+      if (!matched.length) {
+        lockerSel.innerHTML = `<option value="">-- இந்த வங்கிக்கு Active லாக்கர் இல்லை --</option>`;
+      } else {
+        lockerSel.innerHTML = `<option value="">-- லாக்கர் பெயரைத் தேர்வு செய்க --</option>` +
+          matched.map(l => `<option value="${l.locker_name}">${l.locker_name}${l.locker_no ? ' (' + l.locker_no + ')' : ''}</option>`).join('');
+      }
+    }
+
+    async function loadGoldPacketsList() {
+      showLoader('பாக்கெட் தரவுகள் ஏற்றப்படுகின்றன...');
+      try {
+        const branchId = currentUser?.branch_id || 1;
+        const res = await fetch(`/api/packets/list?branch_id=${branchId}&role=HQ&t=${Date.now()}`, { cache: 'no-store' });
+        const out = await res.json();
+        allGoldPacketsCache = out.data || [];
+
+        const branchCount = allGoldPacketsCache.filter(p => p.current_location === 'BRANCH' && !p.is_handed_over).length;
+        const hqVaultCount = allGoldPacketsCache.filter(p => p.current_location === 'HQ_VAULT' && !p.is_handed_over).length;
+        const bankLockerCount = allGoldPacketsCache.filter(p => p.current_location === 'BANK_LOCKER' && !p.is_handed_over).length;
+        const pendingHandover = allGoldPacketsCache.filter(p => p.is_loan_closed && !p.is_handed_over).length;
+
+        document.getElementById('pkt_stat_branch').innerText = branchCount;
+        document.getElementById('pkt_stat_hq').innerText = hqVaultCount;
+        document.getElementById('pkt_stat_bank').innerText = bankLockerCount;
+        document.getElementById('pkt_stat_pending_handover').innerText = pendingHandover;
+
+        populateHqBranchFilterDropdown();
+        renderPacketStatusTabs();
+        applyPacketFiltersAndPagination();
+      } catch (e) {
+        alert('❌ தரவுகளை ஏற்றுவதில் பிழை: ' + e.message);
+      } finally {
+        hideLoader();
+      }
+    }
+
+    function populateHqBranchFilterDropdown() {
+      const sel = document.getElementById('pktHqBranchFilter');
+      if (!sel) return;
+      const prevVal = sel.value;
+      const branchMap = new Map();
+      allGoldPacketsCache.forEach(p => {
+        if (p.branch_id) branchMap.set(String(p.branch_id), p.mg_branches?.branch_name || `கிளை #${p.branch_id}`);
+      });
+      let opts = `<option value="ALL">🏢 அனைத்துக் கிளைகளும் (All Branches)</option>`;
+      branchMap.forEach((name, id) => { opts += `<option value="${id}">🏢 ${name}</option>`; });
+      sel.innerHTML = opts;
+      if ([...branchMap.keys()].includes(prevVal)) sel.value = prevVal;
+    }
+
+    function renderPacketStatusTabs() {
+      const container = document.getElementById('pktStatusTabsContainer');
+      const list = allGoldPacketsCache;
+      const cAll = list.length;
+      const cBranch = list.filter(p => !p.is_handed_over && p.current_location === 'BRANCH').length;
+      const cTransit = list.filter(p => !p.is_handed_over && (p.current_location === 'TRANSIT' || p.packet_status === 'IN_TRANSIT_TO_HQ' || p.packet_status === 'IN_TRANSIT_TO_BRANCH')).length;
+      const cHqVault = list.filter(p => !p.is_handed_over && p.current_location === 'HQ_VAULT').length;
+      const cBankLocker = list.filter(p => !p.is_handed_over && p.current_location === 'BANK_LOCKER').length;
+      const cHanded = list.filter(p => p.is_handed_over === true).length;
+      const cActionNeeded = list.filter(p => !p.is_handed_over && (p.pending_request_status === 'PENDING' || p.packet_status === 'REQUESTED_BY_BRANCH' || p.bank_verify_status === 'PENDING_PLEDGE_VERIFY' || p.bank_verify_status === 'PENDING_REDEEM_VERIFY')).length;
+
+      const tabs = [
+        { key: 'ALL', label: `அனைத்தும் (${cAll})`, activeCls: 'bg-slate-800 text-white', idleCls: 'bg-slate-100 text-slate-800' },
+        { key: 'AT_BRANCH', label: `🏢 கிளையில் உள்ளவை (${cBranch})`, activeCls: 'bg-purple-700 text-white', idleCls: 'bg-purple-50 text-purple-900 border border-purple-200' },
+        { key: 'IN_TRANSIT', label: `🚚 வழியில் உள்ளவை (${cTransit})`, activeCls: 'bg-blue-700 text-white', idleCls: 'bg-blue-50 text-blue-900 border border-blue-200' },
+        { key: 'HQ_VAULT', label: `🏛️ HQ லாக்கர் (${cHqVault})`, activeCls: 'bg-indigo-700 text-white', idleCls: 'bg-indigo-50 text-indigo-900 border border-indigo-200' },
+        { key: 'BANK_LOCKER', label: `🏦 வங்கி லாக்கர் (${cBankLocker})`, activeCls: 'bg-amber-700 text-white', idleCls: 'bg-amber-50 text-amber-950 border border-amber-300' },
+        { key: 'HANDED_OVER', label: `✅ ஒப்படைக்கப்பட்டவை (${cHanded})`, activeCls: 'bg-emerald-700 text-white', idleCls: 'bg-emerald-50 text-emerald-900 border border-emerald-200' },
+        { key: 'HQ_PENDING_ACTIONS', label: `🛡️ ஒப்புதல் & கிளை கோரியவை (${cActionNeeded})`, activeCls: 'bg-rose-700 text-white', idleCls: 'bg-rose-100 text-rose-900 border border-rose-300 font-black' }
+      ];
+
+      container.innerHTML = tabs.map(t => {
+        const isActive = currentPacketStatusTab === t.key;
+        return `<button type="button" onclick="selectPacketStatusTab('${t.key}')" class="px-3 py-1.5 rounded-xl font-bold cursor-pointer transition ${isActive ? t.activeCls + ' shadow-sm' : t.idleCls}">${t.label}</button>`;
+      }).join('');
+    }
+
+    function selectPacketStatusTab(tabKey) {
+      currentPacketStatusTab = tabKey;
+      currentPacketPage = 1;
+      renderPacketStatusTabs();
+      applyPacketFiltersAndPagination();
+    }
+
+    function onPacketSearchOrFilterChange() {
+      currentPacketPage = 1;
+      applyPacketFiltersAndPagination();
+    }
+
+    function resetPacketSearchFilters() {
+      document.getElementById('pktSearchInput').value = '';
+      document.getElementById('pktHqBranchFilter').value = 'ALL';
+      currentPacketStatusTab = 'ALL';
+      currentPacketPage = 1;
+      renderPacketStatusTabs();
+      applyPacketFiltersAndPagination();
+    }
+
+    function applyPacketFiltersAndPagination() {
+      let list = [...allGoldPacketsCache];
+
+      if (currentPacketStatusTab === 'AT_BRANCH') {
+        list = list.filter(p => !p.is_handed_over && p.current_location === 'BRANCH');
+      } else if (currentPacketStatusTab === 'IN_TRANSIT') {
+        list = list.filter(p => !p.is_handed_over && (p.current_location === 'TRANSIT' || p.packet_status === 'IN_TRANSIT_TO_HQ' || p.packet_status === 'IN_TRANSIT_TO_BRANCH'));
+      } else if (currentPacketStatusTab === 'HQ_VAULT') {
+        list = list.filter(p => !p.is_handed_over && p.current_location === 'HQ_VAULT');
+      } else if (currentPacketStatusTab === 'BANK_LOCKER') {
+        list = list.filter(p => !p.is_handed_over && p.current_location === 'BANK_LOCKER');
+      } else if (currentPacketStatusTab === 'HANDED_OVER') {
+        list = list.filter(p => p.is_handed_over === true);
+      } else if (currentPacketStatusTab === 'HQ_PENDING_ACTIONS') {
+        list = list.filter(p => !p.is_handed_over && (p.pending_request_status === 'PENDING' || p.packet_status === 'REQUESTED_BY_BRANCH' || p.bank_verify_status === 'PENDING_PLEDGE_VERIFY' || p.bank_verify_status === 'PENDING_REDEEM_VERIFY'));
+      }
+
+      const selBranch = document.getElementById('pktHqBranchFilter')?.value || 'ALL';
+      if (selBranch !== 'ALL') list = list.filter(p => String(p.branch_id) === String(selBranch));
+
+      const q = (document.getElementById('pktSearchInput')?.value || '').trim().toLowerCase();
+      if (q) {
+        list = list.filter(p => {
+          const lno = (p.loan_no || '').toLowerCase();
+          const prevLno = (p.previous_loan_no || '').toLowerCase();
+          const cName = (p.mg_customers?.name || '').toLowerCase();
+          const cMob = (p.mg_customers?.mobile || '').toLowerCase();
+          const bRef = (p.bank_loan_ref || '').toLowerCase();
+          return lno.includes(q) || prevLno.includes(q) || cName.includes(q) || cMob.includes(q) || bRef.includes(q);
+        });
+      }
+
+      filteredGoldPacketsCache = list;
+      const totalItems = filteredGoldPacketsCache.length;
+      const totalPages = Math.max(1, Math.ceil(totalItems / PACKETS_PER_PAGE));
+      if (currentPacketPage > totalPages) currentPacketPage = totalPages;
+
+      const startIdx = (currentPacketPage - 1) * PACKETS_PER_PAGE;
+      const endIdx = Math.min(startIdx + PACKETS_PER_PAGE, totalItems);
+      const pageSlice = filteredGoldPacketsCache.slice(startIdx, endIdx);
+
+      document.getElementById('pktPaginationInfo').innerText = totalItems === 0
+        ? 'காட்டப்படுபவை: 0 / மொத்தம் 0'
+        : `காட்டப்படுபவை: ${startIdx + 1} - ${endIdx} / மொத்தம் ${totalItems} பாக்கெட்டுகள்`;
+      document.getElementById('pktPageNumberBadge').innerText = `பக்கம் ${currentPacketPage} / ${totalPages}`;
+      document.getElementById('btnPktPrevPage').disabled = currentPacketPage <= 1;
+      document.getElementById('btnPktNextPage').disabled = currentPacketPage >= totalPages;
+      document.getElementById('pktSelectAllChk').checked = false;
+
+      renderPacketsTable(pageSlice);
+      updateBulkActionButtonsState();
+    }
+
+    function changePacketPage(delta) {
+      currentPacketPage = Math.max(1, currentPacketPage + delta);
+      applyPacketFiltersAndPagination();
+    }
+
+    function toggleSelectAllVisiblePackets(checked) {
+      document.querySelectorAll('.pkt-chk:not(:disabled)').forEach(c => { c.checked = checked; });
+      updateBulkActionButtonsState();
+    }
+
+    function getSelectedPacketLoanNos() {
+      return Array.from(document.querySelectorAll('.pkt-chk:checked')).map(c => c.value);
+    }
+
+    function updateBulkActionButtonsState() {
+      const selectedLnos = getSelectedPacketLoanNos();
+      const selectedPkts = allGoldPacketsCache.filter(p => selectedLnos.includes(p.loan_no));
+      const setBtn = (id, enabled) => {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        btn.disabled = !enabled;
+        btn.style.opacity = enabled ? '1' : '0.35';
+        btn.style.cursor = enabled ? 'pointer' : 'not-allowed';
+      };
+
+      if (!selectedPkts.length) {
+        ['btnHqVerifyVault', 'btnHqBankPledge', 'btnHqBankRedeem', 'btnHqSendBranch'].forEach(id => setBtn(id, false));
+        return;
+      }
+
+      setBtn('btnHqVerifyVault', selectedPkts.every(p => p.packet_status === 'IN_TRANSIT_TO_HQ'));
+      setBtn('btnHqBankPledge', selectedPkts.every(p => p.current_location === 'HQ_VAULT' && p.packet_status === 'AT_HQ_VAULT'));
+      setBtn('btnHqBankRedeem', selectedPkts.every(p => p.current_location === 'BANK_LOCKER' && p.packet_status === 'PLEDGED_IN_BANK'));
+      setBtn('btnHqSendBranch', selectedPkts.every(p => p.packet_status === 'REQUESTED_BY_BRANCH' && p.current_location === 'HQ_VAULT'));
+    }
+
+    function renderPacketsTable(list) {
+      const tbody = document.getElementById('goldPacketsTbody');
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-slate-400 font-bold">இந்தப் பிரிவில் பாக்கெட் பதிவுகள் ஏதுமில்லை</td></tr>`;
+        return;
+      }
+
+      const roleUp = String(currentUser?.role_key || currentUser?.role || '').toUpperCase();
+      const canApprovePackets = ['HQ_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'MD', 'CEO'].includes(roleUp) || currentUser?.permissions?.can_approve_hq_packets === true;
+
+      tbody.innerHTML = list.map(p => {
+        const isClosed = Boolean(p.is_loan_closed);
+        const isHanded = Boolean(p.is_handed_over);
+        const loc = p.current_location;
+        const st = p.packet_status;
+        const bVer = p.bank_verify_status || 'NONE';
+        const branchName = p.mg_branches?.branch_name || '';
+
+        let statusBadge = `<span class="px-2 py-0.5 bg-blue-50 text-blue-800 rounded font-bold text-[10px]">நடப்புக் கடன் (Active)</span>`;
+        if (isHanded) statusBadge = `<span class="px-2 py-0.5 bg-emerald-100 text-emerald-900 border border-emerald-300 rounded font-black text-[10px]">✅ வாடிக்கையாளரிடம் ஒப்படைக்கப்பட்டது</span>`;
+        else if (isClosed) statusBadge = `<span class="px-2 py-0.5 bg-rose-100 text-rose-800 border border-rose-300 rounded font-black text-[10px] animate-pulse">⚠️ கடன் முடிந்தது - ஒப்படைப்பு நிலுவை!</span>`;
+
+        const branchTag = branchName ? `<span class="inline-block ml-1 px-1.5 py-0.2 bg-purple-100 text-purple-900 rounded text-[10px] font-bold">🏢 ${branchName}</span>` : '';
+        const prevNote = p.previous_loan_no ? `<span class="block text-[10px] text-amber-800 font-bold">🔄 பழைய எண்: ${p.previous_loan_no}</span>` : '';
+        const reqInfo = (p.pending_request_data && p.pending_request_data.new_loan_no) ? ` (புதிய எண்: <b>${p.pending_request_data.new_loan_no}</b>)` : '';
+
+        let docLinksHtml = '';
+        if (p.bank_token_photo) docLinksHtml += `<button type="button" onclick="previewDocImage('${p.bank_token_photo}')" class="mt-1 mr-1 px-2 py-0.5 bg-amber-100 text-amber-900 rounded text-[10px] font-bold underline cursor-pointer">🎫 வங்கி டோக்கன்</button>`;
+        if (p.bank_redeem_receipt_photo) docLinksHtml += `<button type="button" onclick="previewDocImage('${p.bank_redeem_receipt_photo}')" class="mt-1 px-2 py-0.5 bg-teal-100 text-teal-900 rounded text-[10px] font-bold underline cursor-pointer">📄 மீட்பு ரசீது</button>`;
+
+        let specBadge = '';
+        if (st === 'REQUESTED_BY_BRANCH') specBadge += `<span class="block mt-1 px-2 py-0.5 bg-indigo-100 text-indigo-950 border border-indigo-300 rounded font-black text-[10px]">📥 கிளை பாக்கெட் கேட்டுள்ளது!</span>`;
+        if (bVer === 'PENDING_PLEDGE_VERIFY' || bVer === 'PENDING_REDEEM_VERIFY') {
+          const lbl = bVer === 'PENDING_PLEDGE_VERIFY' ? 'வங்கி லாக்கர் வைப்பு' : 'வங்கி லாக்கர் மீட்பு';
+          specBadge += `<span class="block mt-1 px-2 py-0.5 bg-amber-200 text-amber-950 border border-amber-400 rounded font-black text-[10px]">🛡️ 2-வது HQ சரிபார்ப்பு நிலுவை (${lbl})</span>`;
+        } else if (p.pending_request_status === 'PENDING') {
+          specBadge += `<span class="block mt-1 px-2 py-0.5 bg-yellow-200 text-amber-950 rounded font-black text-[10px]">⏳ HQ ஒப்புதல் நிலுவை: ${p.pending_request_type}${reqInfo}</span>`;
+        }
+
+        const canSelectCheckbox = !isHanded && bVer !== 'PENDING_PLEDGE_VERIFY' && bVer !== 'PENDING_REDEEM_VERIFY' &&
+          (st === 'IN_TRANSIT_TO_HQ' || st === 'AT_HQ_VAULT' || st === 'PLEDGED_IN_BANK' || st === 'REQUESTED_BY_BRANCH');
+        const checkboxHtml = canSelectCheckbox
+          ? `<input type="checkbox" class="pkt-chk" value="${p.loan_no}" onchange="updateBulkActionButtonsState()">`
+          : `<span class="text-slate-300">🔒</span>`;
+
+        let actionBtns = '';
+        if (isHanded) {
+          actionBtns = `<span class="text-[11px] font-bold text-slate-400">🔒 நிறைவடைந்தது</span>`;
+        } else if (bVer === 'PENDING_PLEDGE_VERIFY' || bVer === 'PENDING_REDEEM_VERIFY') {
+          const isSameStaff = p.bank_initiated_by && Number(p.bank_initiated_by) === Number(currentUser?.id);
+          if (!canApprovePackets) {
+            actionBtns = `<span class="text-[10px] text-rose-700 font-bold bg-rose-50 px-2 py-1 rounded border border-rose-200 block">🔒 2-வது சரிபார்ப்பு அதிகாரம் இல்லை</span>`;
+          } else if (isSameStaff) {
+            actionBtns = `<span class="text-[10px] text-amber-800 font-bold bg-amber-50 px-2 py-1 rounded border border-amber-300 block">⏳ மற்றொரு HQ பணியாளர் சரிபார்க்க வேண்டும்</span>`;
+          } else {
+            actionBtns = `
+              <button type="button" onclick="hqVerifyBankAction('${p.loan_no}', 'APPROVE')" style="background-color:#059669;color:#fff;" class="px-2.5 py-1 rounded-lg font-black text-[10px] mr-1 shadow cursor-pointer">✓ 2-வது HQ உறுதி செய்</button>
+              <button type="button" onclick="hqVerifyBankAction('${p.loan_no}', 'REJECT')" style="background-color:#dc2626;color:#fff;" class="px-2 py-1 rounded-lg font-bold text-[10px] cursor-pointer">✕ நிராகரி</button>
+            `;
+          }
+        } else if (p.pending_request_status === 'PENDING') {
+          if (!canApprovePackets) {
+            actionBtns = `<span class="text-[10px] text-rose-700 font-bold bg-rose-50 px-2 py-1 rounded border border-rose-200 block">🔒 சிறப்பு ஒப்புதல் அதிகாரம் இல்லை</span>`;
+          } else {
+            const btnLabel = p.pending_request_type === 'REPLEDGE_TRANSFER' ? '✓ மறு-அடகு எண் மாற்ற அனுமதி' : '✓ சிறப்பு அனுமதி வழங்கு';
+            actionBtns = `
+              <button type="button" onclick="hqApproveSpecial('${p.loan_no}', 'APPROVE_SPECIAL')" style="background-color:#059669;color:#fff;" class="px-2.5 py-1 rounded-lg font-black text-[10px] mr-1 shadow cursor-pointer">${btnLabel}</button>
+              <button type="button" onclick="hqApproveSpecial('${p.loan_no}', 'REJECT_SPECIAL')" style="background-color:#dc2626;color:#fff;" class="px-2 py-1 rounded-lg font-bold text-[10px] cursor-pointer">✕ நிராகரி</button>
+            `;
+          }
+        } else if (p.is_split_packet && p.bank_pledged_net_wt > 0 && p.hq_vault_net_wt > 0) {
+          actionBtns = `<button type="button" onclick="openMergeSplitPacketPrompt(${p.id}, '${p.loan_no}', ${p.bank_pledged_net_wt}, ${p.hq_vault_net_wt})" style="background-color:#723a91;color:#fff;" class="px-2.5 py-1 rounded-lg font-black text-[10px] shadow cursor-pointer">🔗 பிரித்த பாக்கெட் இணை (Merge)</button>`;
+        } else if (st === 'REQUESTED_BY_BRANCH' && loc === 'HQ_VAULT') {
+          actionBtns = `<span class="text-[10px] text-indigo-800 font-black">📥 கிளை கேட்டுள்ளது (தேர்வு செய்து அனுப்பவும்)</span>`;
+        } else if (st === 'REQUESTED_BY_BRANCH' && loc === 'BANK_LOCKER') {
+          actionBtns = `<span class="text-[10px] text-rose-700 font-black">🏦 வங்கியில் உள்ளது (முதலில் Redeem செய்யவும்)</span>`;
+        }
+
+        return `
+          <tr class="${isHanded ? 'bg-slate-50 opacity-75' : (st === 'REQUESTED_BY_BRANCH' ? 'bg-indigo-50/70' : 'hover:bg-purple-50/40')}">
+            <td class="p-2.5 text-center">${checkboxHtml}</td>
+            <td class="p-2.5 font-mono font-black text-brand-violet">${p.loan_no}${branchTag}${prevNote}</td>
+            <td class="p-2.5"><b>${p.mg_customers?.name || '-'}</b><br><span class="font-mono text-[11px]">${p.mg_customers?.mobile || '-'}</span></td>
+            <td class="p-2.5"><b>${loc}</b><br><span class="text-[11px] text-purple-800 font-bold">${st}</span>${specBadge}${docLinksHtml}</td>
+            <td class="p-2.5">${statusBadge}<br><span class="text-[10px] text-slate-500">${p.audit_notes || ''}</span></td>
+            <td class="p-2.5 text-center">${actionBtns || '-'}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function hqVerifyReceivedPackets() {
+      const lnos = getSelectedPacketLoanNos();
+      if (!lnos.length) return alert('சரிபார்க்க வேண்டிய பாக்கெட்டுகளைத் தேர்வு செய்யவும்.');
+      if (!confirm(`${lnos.length} பாக்கெட்டுகளையும் நேரில் சரிபார்த்து HQ லாக்கரில் வைக்கிறீர்களா?`)) return;
+      showLoader('HQ லாக்கரில் சேர்க்கப்படுகிறது...');
+      try {
+        const res = await fetch('/api/hq/packets/receive-vault', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ loan_nos: lnos, staff_id: currentUser?.id || 1 })
+        });
+        const out = await res.json();
+        alert(res.ok ? '✅ ' + out.message : '❌ ' + (out.detail || 'பிழை'));
+        await loadGoldPacketsList();
+      } finally { hideLoader(); }
+    }
+
+    function togglePartialWeightFields() {
+      const mode = document.querySelector('input[name="hq_pledge_split_mode"]:checked')?.value || 'FULL';
+      const box = document.getElementById('hqPartialWeightFields');
+      if (box) box.classList.toggle('hidden', mode !== 'PARTIAL');
+    }
+
+    function recalcSplitWeights() {
+      const t = parseFloat(document.getElementById('sp_total_net_wt')?.value) || 0;
+      const b = parseFloat(document.getElementById('sp_bank_net_wt')?.value) || 0;
+      const hqEl = document.getElementById('sp_hq_rem_wt');
+      if (hqEl) hqEl.value = Math.max(0, t - b).toFixed(3);
+    }
+
+    async function openHqBankPledgeModal() {
+      const lnos = getSelectedPacketLoanNos();
+      if (!lnos.length) return alert('வங்கி லாக்கரில் வைக்க வேண்டிய பாக்கெட்டுகளைத் தேர்வு செய்யவும்.');
+
+      document.getElementById('bp_selected_loans_lbl').innerText = lnos.join(', ');
+      document.getElementById('bp_bank_loan_ref').value = '';
+      document.getElementById('bp_received_amt').value = '';
+      document.getElementById('bp_charges_amt').value = '0';
+      document.getElementById('bp_token_photo').value = '';
+
+      const fullRad = document.querySelector('input[name="hq_pledge_split_mode"][value="FULL"]');
+      if (fullRad) fullRad.checked = true;
+      togglePartialWeightFields();
+
+      const firstPkt = allGoldPacketsCache.find(p => p.loan_no === lnos[0]);
+      const totWt = Number(firstPkt?.net_weight || firstPkt?.total_net_weight || 0);
+      document.getElementById('sp_total_net_wt').value = totWt > 0 ? totWt.toFixed(3) : '';
+      document.getElementById('sp_bank_net_wt').value = '';
+      document.getElementById('sp_hq_rem_wt').value = '';
+      document.getElementById('sp_hq_box_no').value = '';
+
+      document.getElementById('hqBankPledgeModal').style.display = 'flex';
+
+      const sel = document.getElementById('bp_company_bank_id');
+      sel.innerHTML = `<option value="">வங்கிகள் ஏற்றப்படுகின்றன...</option>`;
+      const [banks] = await Promise.all([fetchCompanyBanksSafe(), loadAdminBankLockers()]);
+      sel.innerHTML = banks.length
+        ? banks.map(b => `<option value="${b.id}">${b.bank_name} - ${b.account_no} (${b.branch_name || ''})</option>`).join('')
+        : `<option value="">-- முதலில் நிர்வாகம் பகுதியில் நிறுவன வங்கி சேர்க்கவும் --</option>`;
+      filterLockersForSelectedBank();
+    }
+
+    function closeHqBankPledgeModal() {
+      document.getElementById('hqBankPledgeModal').style.display = 'none';
+    }
+
+    async function submitHqBankPledgeForm() {
+      const lnos = getSelectedPacketLoanNos();
+      const compBankId = document.getElementById('bp_company_bank_id').value;
+      const lockerName = document.getElementById('bp_locker_name')?.value.trim();
+      const bankRef = document.getElementById('bp_bank_loan_ref').value.trim();
+      const amt = parseFloat(document.getElementById('bp_received_amt').value) || 0;
+      const chg = parseFloat(document.getElementById('bp_charges_amt').value) || 0;
+      const tokenInput = document.getElementById('bp_token_photo');
+      const isPartial = document.querySelector('input[name="hq_pledge_split_mode"]:checked')?.value === 'PARTIAL';
+
+      if (!compBankId || !bankRef || amt <= 0) return alert('நிறுவன வங்கி, கடன் எண் மற்றும் பெற்ற தொகையை உள்ளிடவும்.');
+      if (!isPartial && !lockerName) return alert('🔐 தயவுசெய்து லாக்கர் பெயரைக் (Locker Name) கட்டாயம் தேர்வு செய்யவும்!');
+      if (!isPartial && (!tokenInput?.files?.[0])) return alert('📸 வங்கி அளித்த டோக்கன் படத்தைக் கட்டாயம் இணைக்கவும்!');
+
+      const btn = document.getElementById('btnSubmitBankPledge');
+      btn.disabled = true; btn.innerText = 'சேமிக்கப்படுகிறது...';
+      showLoader('வங்கி லாக்கர் பதிவு செய்யப்படுகிறது...');
+
+      try {
+        const tokenBase64 = tokenInput?.files?.[0] ? await readFileAsBase64(tokenInput) : '';
+
+        if (isPartial) {
+          const curPkt = allGoldPacketsCache.find(p => p.loan_no === lnos[0]);
+          const bankWt = parseFloat(document.getElementById('sp_bank_net_wt')?.value) || 0;
+          const totWt = parseFloat(document.getElementById('sp_total_net_wt')?.value) || 0;
+          if (!curPkt?.id || bankWt <= 0 || (totWt > 0 && bankWt > totWt)) {
+            return alert('❌ வங்கி லாக்கருக்கு மாற்றும் நிகர எடையைச் சரியாக உள்ளிடவும்!');
+          }
+          const foundL = adminBankLockersCache.find(l => l.locker_name === lockerName);
+          const res = await fetch('/api/hq/packet/partial-bank-pledge', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              packet_id: curPkt.id, company_bank_id: parseInt(compBankId),
+              bank_locker_id: foundL ? foundL.id : null, bank_loan_ref_no: bankRef,
+              bank_sanction_amount: amt, bank_charges: chg, bank_pledged_net_wt: bankWt,
+              hq_vault_box_no: (document.getElementById('sp_hq_box_no')?.value || '').trim(),
+              bank_token_photo: tokenBase64, staff_id: currentUser?.id || 1
+            })
+          });
+          const out = await res.json();
+          alert(res.ok ? '✅ ' + out.message : '❌ ' + (out.detail || 'பிழை'));
+          if (res.ok) { closeHqBankPledgeModal(); await loadGoldPacketsList(); }
+        } else {
+          const res = await fetch('/api/hq/packets/bank-pledge', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              loan_nos: lnos, company_bank_id: parseInt(compBankId), bank_locker_name: lockerName,
+              bank_loan_ref: bankRef, total_received_amount: amt, bank_charges: chg,
+              token_photo: tokenBase64, staff_id: currentUser?.id || 1
+            })
+          });
+          const out = await res.json();
+          alert(res.ok ? '✅ ' + out.message : '❌ ' + (out.detail || 'பிழை'));
+          if (res.ok) { closeHqBankPledgeModal(); await loadGoldPacketsList(); }
+        }
+      } catch (e) {
+        alert('❌ இணைப்புப் பிழை: ' + e.message);
+      } finally {
+        hideLoader();
+        btn.disabled = false; btn.innerText = '✓ 2-வது HQ சரிபார்ப்புக்கு அனுப்பு';
+      }
+    }
+
+    async function openHqBankRedeemModal() {
+      const lnos = getSelectedPacketLoanNos();
+      if (!lnos.length) return alert('வங்கியிலிருந்து மீட்க வேண்டிய பாக்கெட்டுகளைத் தேர்வு செய்யவும்.');
+
+      const pkts = allGoldPacketsCache.filter(p => lnos.includes(p.loan_no));
+      currentRedeemLoanNos = lnos;
+      currentRedeemTotalPrincipal = pkts.reduce((sum, p) => sum + parseFloat(p.bank_pledge_amount || 0), 0);
+
+      const bankRefs = [...new Set(pkts.map(p => `${p.bank_name || '-'} [கடன் எண்: ${p.bank_loan_ref || '-'}]`).filter(Boolean))];
+      document.getElementById('br_bank_ref_disp').innerText = bankRefs.join(', ');
+      document.getElementById('br_prin_disp').innerText = `₹ ${currentRedeemTotalPrincipal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+
+      document.getElementById('br_confirm_box').classList.remove('hidden');
+      document.getElementById('br_step2_fields').classList.add('hidden');
+      document.getElementById('br_interest_amt').value = '0';
+      document.getElementById('br_receipt_photo').value = '';
+      document.getElementById('hqBankRedeemModal').style.display = 'flex';
+
+      const banks = await fetchCompanyBanksSafe();
+      document.getElementById('br_company_bank_id').innerHTML = banks.map(b =>
+        `<option value="${b.id}">${b.bank_name} - ${b.account_no} (${b.branch_name || ''})</option>`
+      ).join('');
+    }
+
+    function confirmRedeemPrincipalStep() {
+      document.getElementById('br_confirm_box').classList.add('hidden');
+      document.getElementById('br_step2_fields').classList.remove('hidden');
+    }
+
+    function closeHqBankRedeemModal() {
+      document.getElementById('hqBankRedeemModal').style.display = 'none';
+    }
+
+    async function submitHqBankRedeemForm() {
+      const compBankId = document.getElementById('br_company_bank_id').value;
+      const intr = parseFloat(document.getElementById('br_interest_amt').value) || 0;
+      const receiptInput = document.getElementById('br_receipt_photo');
+      if (!receiptInput?.files?.[0]) return alert('📄 வங்கியிடம் பெற்ற ரசீதுப் படத்தைக் கட்டாயம் பதிவேற்றவும்!');
+
+      const btn = document.getElementById('btnSubmitBankRedeem');
+      btn.disabled = true; btn.innerText = 'அனுப்பப்படுகிறது...';
+      showLoader('வங்கி மீட்புப் பதிவு செய்யப்படுகிறது...');
+      try {
+        const receiptBase64 = await readFileAsBase64(receiptInput);
+        const res = await fetch('/api/hq/packets/bank-redeem', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            loan_nos: currentRedeemLoanNos, principal_paid: currentRedeemTotalPrincipal,
+            interest_paid: intr, company_bank_id: parseInt(compBankId),
+            receipt_photo: receiptBase64, staff_id: currentUser?.id || 1
+          })
+        });
+        const out = await res.json();
+        alert(res.ok ? '✅ ' + out.message : '❌ ' + (out.detail || 'பிழை'));
+        if (res.ok) { closeHqBankRedeemModal(); await loadGoldPacketsList(); }
+      } catch (e) {
+        alert('❌ இணைப்புப் பிழை: ' + e.message);
+      } finally {
+        hideLoader();
+        btn.disabled = false; btn.innerText = '✓ 2-வது HQ சரிபார்ப்புக்கு அனுப்பு';
+      }
+    }
+
+    async function hqVerifyBankAction(loanNo, action) {
+      if (!confirm(action === 'APPROVE' ? `பாக்கெட் (${loanNo}) வங்கி லாக்கர் நடவடிக்கையை உறுதி செய்கிறீர்களா?` : `பாக்கெட் (${loanNo}) நடவடிக்கையை நிராகரிக்கிறீர்களா?`)) return;
+      showLoader('சரிபார்ப்பு சேமிக்கப்படுகிறது...');
+      try {
+        const res = await fetch('/api/hq/packets/verify-bank-action', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ loan_no: loanNo, action: action, verifier_id: currentUser?.id || 1 })
+        });
+        const out = await res.json();
+        alert(res.ok ? out.message : '❌ ' + (out.detail || 'பிழை'));
+        await loadGoldPacketsList();
+      } finally { hideLoader(); }
+    }
+
+    async function hqSendPacketsToBranch() {
+      const lnos = getSelectedPacketLoanNos();
+      if (!lnos.length) return alert('கிளைக்கு அனுப்ப வேண்டிய பாக்கெட்டுகளைத் தேர்வு செய்யவும்.');
+      const carrier = prompt('கிளைக்கு எடுத்துச் செல்லும் பணியாளர் பெயர்:');
+      if (!carrier) return;
+      showLoader('கிளைக்கு அனுப்பப்படுகிறது...');
+      try {
+        for (const lno of lnos) {
+          const r = await fetch('/api/hq/packets/action', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ loan_no: lno, action_type: 'SEND_TO_BRANCH', carrier_person: carrier, admin_id: currentUser?.id || 1 })
+          });
+          if (!r.ok) { const err = await r.json(); return alert('❌ ' + (err.detail || 'பிழை')); }
+        }
+        alert('✅ பாக்கெட்டுகள் கிளைக்கு அனுப்பப்பட்டன.');
+        await loadGoldPacketsList();
+      } finally { hideLoader(); }
+    }
+
+    async function hqApproveSpecial(loanNo, actionType) {
+      if (!confirm('உறுதி செய்கிறீர்களா?')) return;
+      showLoader('செயல்படுத்தப்படுகிறது...');
+      try {
+        const res = await fetch('/api/hq/packets/action', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ loan_no: loanNo, action_type: actionType, admin_id: currentUser?.id || 1 })
+        });
+        const out = await res.json();
+        alert(res.ok ? '✅ ' + (out.message || 'நிறைவேற்றப்பட்டது!') : '❌ ' + (out.detail || 'பிழை'));
+        await loadGoldPacketsList();
+      } finally { hideLoader(); }
+    }
+
+    async function openMergeSplitPacketPrompt(packetId, pktNo, bankWt, hqWt) {
+      const expected = (Number(bankWt || 0) + Number(hqWt || 0)).toFixed(3);
+      const entered = prompt(
+        `🔗 பாக்கெட் ${pktNo} இணைப்பு சரிபார்ப்பு:\n• வங்கி லாக்கர் எடை: ${Number(bankWt).toFixed(3)}g\n• HQ லாக்கர் எடை: ${Number(hqWt).toFixed(3)}g\nமொத்த நிகர எடையை (g) உள்ளிடவும்:`,
+        expected
+      );
+      if (entered === null) return;
+      showLoader('பாக்கெட் இணைக்கப்படுகிறது...');
+      try {
+        const res = await fetch('/api/hq/packet/merge-split', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ packet_id: packetId, verified_total_net_wt: parseFloat(entered) || 0, staff_id: currentUser?.id || 1 })
+        });
+        const out = await res.json();
+        alert(res.ok ? out.message : '❌ ' + (out.detail || 'எடை பொருந்தவில்லை'));
+        if (res.ok) await loadGoldPacketsList();
+      } finally { hideLoader(); }
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      if (bootAuth()) loadGoldPacketsList();
+    });
+  </script>
+</body>
+</html>

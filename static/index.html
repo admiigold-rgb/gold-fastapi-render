@@ -3305,6 +3305,8 @@
       if (res.ok) {
         currentUser = data.user;
         localStorage.setItem('gold_app_user', JSON.stringify(currentUser));
+        sessionStorage.setItem('gold_app_user', JSON.stringify(currentUser));
+        window.name = 'MSG_RMS_USER:' + JSON.stringify(currentUser);
         showDashboard(currentUser);
       } else alert("❌ " + data.detail);
     }
@@ -3391,10 +3393,20 @@
     }
 
     window.onload = function() {
-      const saved = localStorage.getItem('gold_app_user');
+      let saved = localStorage.getItem('gold_app_user') || sessionStorage.getItem('gold_app_user');
+      if (!saved && window.name && window.name.startsWith('MSG_RMS_USER:')) {
+        saved = window.name.slice('MSG_RMS_USER:'.length);
+      }
       if (saved) {
-        currentUser = JSON.parse(saved);
-        showDashboard(currentUser);
+        try {
+          currentUser = JSON.parse(saved);
+          if (currentUser && (currentUser.id || currentUser.username)) {
+            if (!currentUser.id) currentUser.id = currentUser.staff_id || currentUser.user_id || 1;
+            localStorage.setItem('gold_app_user', JSON.stringify(currentUser));
+            sessionStorage.setItem('gold_app_user', JSON.stringify(currentUser));
+            showDashboard(currentUser);
+          }
+        } catch (e) {}
       }
     };
 

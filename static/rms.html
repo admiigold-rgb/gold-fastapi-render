@@ -387,12 +387,24 @@
 
       // 1. Login & அனுமதி சரிபார்ப்பு
       function bootAuth() {
-        try {
-          currentUser = JSON.parse(localStorage.getItem('gold_app_user') || 'null');
-          window.currentUser = currentUser;
-        } catch (e) { currentUser = null; }
+        currentUser = null;
+        const keys = ['gold_app_user', 'currentUser', 'user', 'staff_user', 'mg_user'];
+        for (const k of keys) {
+          try {
+            const raw = localStorage.getItem(k) || sessionStorage.getItem(k);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (parsed && (parsed.id || parsed.staff_id || parsed.user_id || parsed.username)) {
+                currentUser = parsed;
+                if (!currentUser.id) currentUser.id = currentUser.staff_id || currentUser.user_id || 1;
+                break;
+              }
+            }
+          } catch (e) {}
+        }
+        window.currentUser = currentUser;
 
-        if (!currentUser || !currentUser.id) {
+        if (!currentUser) {
           alert("⚠️ தயவுசெய்து முதலில் Login செய்யவும்.");
           window.location.href = "/";
           return false;

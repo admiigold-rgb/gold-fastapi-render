@@ -8912,6 +8912,41 @@ def rms_settle_auctioned(loan_id: int, data: dict):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.post("/api/rms/customer/update-address")
+def rms_quick_update_customer_address(data: dict = Body(...)):
+    try:
+        loan_id = data.get("loan_id")
+        cust_id = data.get("customer_id")
+        new_address = str(data.get("address") or "").strip()
+
+        if not new_address:
+            raise HTTPException(status_code=400, detail="முகவரியை உள்ளிடவும்.")
+
+        if not cust_id and loan_id:
+            l_res = supabase.table("mg_gold_loans").select("customer_id").eq("id", int(loan_id)).limit(1).execute()
+            if l_res.data:
+                cust_id = l_res.data[0].get("customer_id")
+
+        if not cust_id:
+            raise HTTPException(status_code=404, detail="வாடிக்கையாளர் விவரம் கிடைக்கவில்லை.")
+
+        supabase.table("mg_customers").update({"address": new_address}).eq("id", int(cust_id)).execute()
+
+        # RMS Cache இருந்தால் புதுப்பித்தல்
+        if "_RMS_PORTFOLIO_CACHE" in globals() and isinstance(globals()["_RMS_PORTFOLIO_CACHE"], dict):
+            globals()["_RMS_PORTFOLIO_CACHE"].clear()
+
+        return {
+            "status": "success",
+            "customer_id": int(cust_id),
+            "address": new_address,
+            "message": "✅ வாடிக்கையாளர் முகவரி நிரந்தரமாகப் புதுப்பிக்கப்பட்டது!"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"முகவரி புதுப்பிப்புப் பிழை: {str(e)}")
+
 # ==============================================================================
 # 📜 வாடிக்கையாளரின் மூடிய நகைக்கடன்கள் பட்டியல் (Customer Closed Gold Loans API)
 # ==============================================================================

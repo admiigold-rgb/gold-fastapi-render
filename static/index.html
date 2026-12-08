@@ -22087,5 +22087,39 @@
     };
   })();
 </script>
+  <!-- 🔓 COMPLETE LOGOUT FIX (Clears localStorage, sessionStorage & window.name) -->
+<script>
+  (function fixCompleteLogout() {
+    function clearAllSessionDataAndLogout() {
+      const keys = ['gold_app_user', 'currentUser', 'user', 'staff_user', 'mg_user', 'gold_app_tab_active', 'gold_app_page_refreshing'];
+      keys.forEach(k => {
+        try { localStorage.removeItem(k); } catch (e) {}
+        try { sessionStorage.removeItem(k); } catch (e) {}
+      });
+      try { window.name = ''; } catch (e) {}
+      try { window.currentUser = null; } catch (e) {}
+
+      const mainDash = document.getElementById('mainDashboard');
+      const loginScr = document.getElementById('loginScreen');
+      if (mainDash) mainDash.classList.add('hidden');
+      if (loginScr) loginScr.classList.remove('hidden');
+
+      window.location.replace('/');
+    }
+
+    window.handleLogout = clearAllSessionDataAndLogout;
+
+    document.addEventListener('click', function(e) {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const txt = (btn.innerText || '').trim().toLowerCase();
+      if (txt === 'logout' || txt === 'வெளியேறு' || txt.includes('logout') || txt.includes('வெளியேறு')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        clearAllSessionDataAndLogout();
+      }
+    }, true);
+  })();
+</script>
 </body>
 </html>

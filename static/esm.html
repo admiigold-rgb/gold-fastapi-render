@@ -334,6 +334,32 @@
     </div>
   </div>
 
+  <!-- 🛡️ 2-வது HQ சரிபார்ப்பு விவரப் பார்வை சாளரம் (2nd HQ Review & Verify Modal) -->
+  <div id="hqBankVerifyReviewModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.8); backdrop-filter:blur(4px); z-index:99999; align-items:center; justify-content:center; padding:14px; overflow-y:auto;">
+    <div class="bg-white rounded-3xl p-5 max-w-lg w-full shadow-2xl space-y-4 border-2 border-brand-violet my-auto max-h-[94vh] overflow-y-auto">
+      <div class="flex justify-between items-center border-b border-purple-100 pb-2.5">
+        <div>
+          <h3 id="vr_modal_title" class="text-base font-extrabold text-brand-violet">🛡️ 2-வது HQ சரிபார்ப்பு விவரங்கள்</h3>
+          <p class="text-[11px] text-slate-500">முதல் HQ பணியாளர் பதிவு செய்த விவரங்களைச் சரிபார்த்து உறுதி செய்க</p>
+        </div>
+        <button type="button" onclick="closeHqVerifyReviewModal()" class="text-slate-400 hover:text-slate-700 font-bold text-lg cursor-pointer">✕</button>
+      </div>
+
+      <div id="vr_details_box" class="bg-purple-50/70 p-3.5 rounded-2xl border border-purple-200 text-xs space-y-2"></div>
+
+      <div id="vr_photo_box" class="hidden space-y-1.5 text-xs">
+        <div id="vr_photo_label" class="font-black text-amber-950">📸 இணைக்கப்பட்ட ஆவணப் படம் (பெரிதாக்க கிளிக் செய்க):</div>
+        <img id="vr_photo_img" src="" alt="Proof" onclick="previewDocImage(this.src)" class="w-full max-h-60 object-contain rounded-xl border-2 border-amber-300 bg-slate-50 cursor-pointer">
+      </div>
+
+      <div class="flex flex-wrap justify-end gap-2 pt-2 border-t border-purple-100">
+        <button type="button" onclick="closeHqVerifyReviewModal()" class="px-4 py-2 border rounded-xl text-xs font-bold cursor-pointer">மூடு</button>
+        <button type="button" id="vr_btn_reject" style="background-color:#dc2626;color:#fff;" class="px-4 py-2 rounded-xl text-xs font-black shadow cursor-pointer">✕ நிராகரி (Reject)</button>
+        <button type="button" id="vr_btn_approve" style="background-color:#059669;color:#fff;" class="px-5 py-2 rounded-xl text-xs font-black shadow cursor-pointer">✓ சரிபார்த்து உறுதி செய் (Approve)</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 🖼️ ஆவணப் படம் பெரிதாக்கிப் பார்க்கும் சாளரம் -->
   <div id="docPreviewModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.85); z-index:999999; align-items:center; justify-content:center; padding:16px;" onclick="this.style.display='none'">
     <div class="bg-white p-3 rounded-2xl max-w-3xl max-h-[90vh] overflow-auto relative" onclick="event.stopPropagation()">
@@ -770,10 +796,7 @@
           } else if (isSameStaff) {
             actionBtns = `<span class="text-[10px] text-amber-800 font-bold bg-amber-50 px-2 py-1 rounded border border-amber-300 block">⏳ மற்றொரு HQ பணியாளர் சரிபார்க்க வேண்டும்</span>`;
           } else {
-            actionBtns = `
-              <button type="button" onclick="hqVerifyBankAction('${p.loan_no}', 'APPROVE')" style="background-color:#059669;color:#fff;" class="px-2.5 py-1 rounded-lg font-black text-[10px] mr-1 shadow cursor-pointer">✓ 2-வது HQ உறுதி செய்</button>
-              <button type="button" onclick="hqVerifyBankAction('${p.loan_no}', 'REJECT')" style="background-color:#dc2626;color:#fff;" class="px-2 py-1 rounded-lg font-bold text-[10px] cursor-pointer">✕ நிராகரி</button>
-            `;
+            actionBtns = `<button type="button" onclick="openHqVerifyReviewModal('${p.loan_no}')" style="background-color:#723a91;color:#fde047;" class="px-3 py-1.5 rounded-lg font-black text-[11px] shadow cursor-pointer border border-amber-400">🔍 விவரம் பார்த்து சரிபார்</button>`;
           }
         } else if (p.pending_request_status === 'PENDING') {
           if (!canApprovePackets) {
@@ -995,6 +1018,66 @@
         hideLoader();
         btn.disabled = false; btn.innerText = '✓ 2-வது HQ சரிபார்ப்புக்கு அனுப்பு';
       }
+    }
+
+    function openHqVerifyReviewModal(loanNo) {
+      const p = allGoldPacketsCache.find(x => x.loan_no === loanNo);
+      if (!p) return alert('பாக்கெட் விபரம் கிடைக்கவில்லை.');
+
+      const isPledge = p.bank_verify_status === 'PENDING_PLEDGE_VERIFY';
+      document.getElementById('vr_modal_title').innerText = isPledge
+        ? `🏦 வங்கி லாக்கர் வைப்பு சரிபார்ப்பு — ${p.loan_no}`
+        : `🔓 வங்கி லாக்கர் மீட்பு சரிபார்ப்பு — ${p.loan_no}`;
+
+      const fmtAmt = (v) => `₹ ${Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+      const rows = [
+        ['கடன் எண் (Loan No)', `<span class="font-mono font-black text-brand-violet">${p.loan_no}</span>`],
+        ['கிளை & வாடிக்கையாளர்', `${p.mg_branches?.branch_name || '-'} — <b>${p.mg_customers?.name || '-'}</b> (${p.mg_customers?.mobile || '-'})`],
+        ['வங்கி பெயர் (Bank)', `<b>${p.bank_name || '-'}</b>`],
+        ['லாக்கர் பெயர் (Locker)', `<b>${p.bank_locker_name || '-'}</b>`],
+        ['வங்கி கடன் எண் (Bank Ref)', `<span class="font-mono font-black text-indigo-900">${p.bank_loan_ref || '-'}</span>`],
+        ['வங்கி தொகை (Principal / Pledge)', `<b class="text-emerald-700 font-mono">${fmtAmt(p.bank_pledge_amount)}</b>`]
+      ];
+
+      if (Number(p.bank_charges || 0) > 0) rows.push(['வங்கி சார்ஜஸ் / கட்டணம்', `<b class="text-rose-600 font-mono">${fmtAmt(p.bank_charges)}</b>`]);
+      if (!isPledge && Number(p.bank_redeem_interest || 0) > 0) rows.push(['செலுத்திய வட்டி / சார்ஜஸ்', `<b class="text-rose-600 font-mono">${fmtAmt(p.bank_redeem_interest)}</b>`]);
+      if (p.is_split_packet) {
+        rows.push(['பகுதி எடைப் பிரிப்பு', `வங்கி: <b>${Number(p.bank_pledged_net_wt || 0).toFixed(3)}g</b> | HQ: <b>${Number(p.hq_vault_net_wt || 0).toFixed(3)}g</b> (Box: ${p.hq_vault_box_no || '-'})`]);
+      }
+      if (p.audit_notes) rows.push(['பதிவாளர் குறிப்பு', `<span class="text-slate-700">${p.audit_notes}</span>`]);
+
+      document.getElementById('vr_details_box').innerHTML = rows.map(([k, v]) => `
+        <div class="flex justify-between items-start gap-3 border-b border-purple-100 pb-1.5 last:border-b-0 last:pb-0">
+          <span class="text-slate-600 font-bold shrink-0">${k}:</span>
+          <span class="text-right">${v}</span>
+        </div>
+      `).join('');
+
+      const photoSrc = isPledge ? (p.bank_token_photo || '') : (p.bank_redeem_receipt_photo || p.bank_token_photo || '');
+      const photoBox = document.getElementById('vr_photo_box');
+      if (photoSrc) {
+        document.getElementById('vr_photo_label').innerText = isPledge ? '🎫 வங்கி டோக்கன் புகைப்படம் (பெரிதாக்க கிளிக் செய்க):' : '📄 வங்கி மீட்பு ரசீதுப் படம் (பெரிதாக்க கிளிக் செய்க):';
+        document.getElementById('vr_photo_img').src = photoSrc;
+        photoBox.classList.remove('hidden');
+      } else {
+        photoBox.classList.add('hidden');
+      }
+
+      document.getElementById('vr_btn_approve').onclick = async () => {
+        closeHqVerifyReviewModal();
+        await hqVerifyBankAction(p.loan_no, 'APPROVE');
+      };
+      document.getElementById('vr_btn_reject').onclick = async () => {
+        closeHqVerifyReviewModal();
+        await hqVerifyBankAction(p.loan_no, 'REJECT');
+      };
+
+      document.getElementById('hqBankVerifyReviewModal').style.display = 'flex';
+    }
+
+    function closeHqVerifyReviewModal() {
+      const m = document.getElementById('hqBankVerifyReviewModal');
+      if (m) m.style.display = 'none';
     }
 
     async function hqVerifyBankAction(loanNo, action) {

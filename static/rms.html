@@ -386,6 +386,40 @@
       }
 
       // 1. Login & அனுமதி சரிபார்ப்பு
+      function showRmsInlineLogin() {
+        if (document.getElementById('rmsInlineLoginOverlay')) return;
+        const ov = document.createElement('div');
+        ov.id = 'rmsInlineLoginOverlay';
+        ov.style.cssText = 'position:fixed;inset:0;background:rgba(36,5,56,0.92);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;';
+        ov.innerHTML = `
+          <div style="background:#fff;border:2px solid #d4af37;border-radius:20px;padding:24px;max-width:360px;width:100%;font-family:sans-serif;">
+            <h3 style="margin:0 0 12px;color:#723a91;font-size:18px;font-weight:900;text-align:center;">🛡️ RMS உள்நுழைவு (Login)</h3>
+            <input id="rms_login_u" type="text" placeholder="Username" style="width:100%;padding:10px;border:2px solid #e9d5ff;border-radius:10px;margin-bottom:10px;font-size:14px;">
+            <input id="rms_login_p" type="password" placeholder="Password" style="width:100%;padding:10px;border:2px solid #e9d5ff;border-radius:10px;margin-bottom:14px;font-size:14px;">
+            <button id="rms_login_btn" type="button" style="width:100%;padding:11px;border:none;border-radius:10px;background:#723a91;color:#fde047;font-weight:900;font-size:14px;cursor:pointer;">உள்நுழைக (Sign In) 🔐</button>
+          </div>
+        `;
+        document.body.appendChild(ov);
+        document.getElementById('rms_login_btn').onclick = async () => {
+          const u = document.getElementById('rms_login_u').value.trim();
+          const p = document.getElementById('rms_login_p').value.trim();
+          if (!u || !p) return alert('Username & Password உள்ளிடவும்.');
+          const res = await fetch('/api/auth/staff-login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: u, password: p, device_token: localStorage.getItem('muthusise_trusted_device_id') || '' })
+          });
+          const data = await res.json();
+          if (res.ok && data.user) {
+            localStorage.setItem('gold_app_user', JSON.stringify(data.user));
+            ov.remove();
+            if (bootAuth()) { await loadBranches(); await window.loadRmsLiveData(false); }
+          } else {
+            alert('❌ ' + (data.detail || 'Login தோல்வி'));
+          }
+        };
+      }
+
       function bootAuth() {
         currentUser = null;
         const keys = ['gold_app_user', 'currentUser', 'user', 'staff_user', 'mg_user'];
@@ -405,15 +439,7 @@
         window.currentUser = currentUser;
 
         if (!currentUser) {
-          alert("⚠️ தயவுசெய்து முதலில் Login செய்யவும்.");
-          window.location.href = "/";
-          return false;
-        }
-
-        const ctx = getRmsContext();
-        if (!ctx.hasAnyRms) {
-          alert("⛔ உங்களுக்கு RMS பக்கத்தை அணுக அனுமதி இல்லை!");
-          window.location.href = "/";
+          showRmsInlineLogin();
           return false;
         }
 

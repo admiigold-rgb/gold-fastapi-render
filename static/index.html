@@ -20092,7 +20092,6 @@
                 <td class="p-2.5">
                   <div class="flex flex-col gap-1">
                     <button type="button" onclick="window.openRmsLoanActionModal(${ln.loan_id})" style="background-color:#723a91; color:#ffffff;" class="px-2.5 py-1 rounded-lg font-extrabold text-[11px] cursor-pointer shadow-xs">⚙️ நடவடிக்கை</button>
-                    <button type="button" onclick="window.printRmsCustomerNotice(${ln.loan_id})" style="background-color:#fef3c7; color:#78350f; border:1px solid #f59e0b;" class="px-2.5 py-1 rounded-lg font-extrabold text-[11px] cursor-pointer">🖨️ Notice</button>
                   </div>
                 </td>
               </tr>
@@ -21904,7 +21903,7 @@
     setTimeout(injectAdminDeviceManagerBox, 700);
   })();
 </script>
-<!-- 🔥 PERMISSION-CONTROLLED BULK AUCTION UPDATE + A4 NOTICE & STICKER SUITE (mg_staff_users) -->
+<!-- 🔥 PERMISSION-CONTROLLED BULK AUCTION UPDATE + 4-TYPE A4 NOTICE & STICKER SUITE -->
 <script>
   (function initPermissionControlledBulkAuctionSuiteV2() {
     if (window._permControlledBulkAuctionV2Ready) return;
@@ -21953,6 +21952,29 @@
       }) || null;
     }
 
+    window.syncBulkNoticeTypeControls = function() {
+      const typeVal = document.getElementById("bulkNoticeTypeSelect")?.value || "INTEREST_REMINDER";
+      const isFinalAuction = (typeVal === "FINAL_AUCTION");
+
+      const btnUpdatePrint = document.getElementById("btnBulkUpdateAndPrint");
+      if (btnUpdatePrint) {
+        btnUpdatePrint.disabled = !isFinalAuction;
+        btnUpdatePrint.style.opacity = isFinalAuction ? "1" : "0.4";
+        btnUpdatePrint.style.cursor = isFinalAuction ? "pointer" : "not-allowed";
+        btnUpdatePrint.title = isFinalAuction
+          ? "தேர்வு செய்த கடன்களுக்கு ஏலத் தேதியை அப்டேட் செய்து A4 நோட்டீஸ் பிரிண்ட் செய்"
+          : "கடைசி ஏல நோட்டீஸ் தேர்வு செய்யும்போது மட்டுமே இந்தப் பொத்தான் செயல்படும்";
+      }
+
+      const dtInput = document.getElementById("bulkAuctionDateInput");
+      if (dtInput) {
+        dtInput.disabled = !isFinalAuction;
+        dtInput.style.opacity = isFinalAuction ? "1" : "0.5";
+        dtInput.style.backgroundColor = isFinalAuction ? "#ffffff" : "#f1f5f9";
+        dtInput.style.cursor = isFinalAuction ? "" : "not-allowed";
+      }
+    };
+
     function injectBulkAuctionToolbar() {
       const existingBar = document.getElementById("bulkAuctionNoticeMasterBar");
       if (!hasBulkAuctionAccess()) {
@@ -21987,11 +22009,16 @@
             <input type="date" id="bulkAuctionDateInput" class="w-full px-3 py-1.5 rounded-xl border-2 border-purple-300 bg-white text-xs font-bold text-slate-900">
           </div>
           <div class="md:col-span-3">
-            <label class="block text-[11px] font-extrabold text-purple-950 mb-1">📍 ஏல இடம் & நேரம்</label>
-            <input type="text" id="bulkAuctionVenueInput" value="தலைமையகம், நாகர்கோவில் - காலை 11:00 மணி" class="w-full px-3 py-1.5 rounded-xl border border-purple-300 bg-white text-xs font-semibold text-slate-800">
+            <label class="block text-[11px] font-extrabold text-purple-950 mb-1">📋 நோட்டீஸ் வகை (Notice Type) *</label>
+            <select id="bulkNoticeTypeSelect" onchange="window.syncBulkNoticeTypeControls()" class="w-full px-3 py-1.5 rounded-xl border-2 border-purple-400 bg-white text-xs font-extrabold text-purple-950">
+              <option value="INTEREST_REMINDER">✉️ வட்டி நினைவூட்டல்</option>
+              <option value="AUCTION_REMINDER">⚠️ ஏல நினைவூட்டல்</option>
+              <option value="FINAL_AUCTION">🔥 கடைசி ஏல நோட்டீஸ்</option>
+              <option value="MARGIN_CALL">📉 மார்ஜின் நோட்டீஸ்</option>
+            </select>
           </div>
           <div class="md:col-span-6 flex flex-wrap gap-2">
-            <button type="button" onclick="window.executeBulkAuctionUpdateAndPrint('NOTICE_AND_UPDATE')" style="background:#723a91;color:#fff;" class="flex-1 min-w-[165px] px-3 py-2 rounded-xl text-xs font-black shadow hover:opacity-95 cursor-pointer">
+            <button type="button" id="btnBulkUpdateAndPrint" onclick="window.executeBulkAuctionUpdateAndPrint('NOTICE_AND_UPDATE')" style="background:#723a91;color:#fff;" class="flex-1 min-w-[165px] px-3 py-2 rounded-xl text-xs font-black shadow hover:opacity-95 cursor-pointer">
               📄 அப்டேட் + A4 நோட்டீஸ் பிரிண்ட்
             </button>
             <button type="button" onclick="window.executeBulkAuctionUpdateAndPrint('NOTICE_ONLY')" style="background:#991b1b;color:#fff;" class="flex-1 min-w-[155px] px-3 py-2 rounded-xl text-xs font-black shadow hover:opacity-95 cursor-pointer">
@@ -22009,6 +22036,7 @@
       if (dtInput && !dtInput.value) {
         dtInput.value = new Date().toISOString().split("T")[0];
       }
+      window.syncBulkNoticeTypeControls();
       updateSelectedCountBadge();
     }
 
@@ -22106,7 +22134,7 @@
       if (!tbody) return [];
 
       const checkedBoxes = Array.from(tbody.querySelectorAll("input[type='checkbox']:checked"));
-      const allLoans = window._rmsCachedLoans || [];
+      const allLoans = window._rmsCachedLoans || window._rmsLatestLoans || [];
       const matchedLoans = [];
 
       checkedBoxes.forEach(cb => {
@@ -22180,7 +22208,7 @@
       }, 450);
     });
     domObs.observe(document.body, { childList: true, subtree: true });
-    
+
     function openPreparedPrintTab(titleText) {
       const win = window.open("", "_blank");
       if (!win) {
@@ -22196,6 +22224,12 @@
         return alert("⛔ உங்களுக்கு மொத்த ஏல நடவடிக்கை & A4 பிரிண்ட் அனுமதி இல்லை!");
       }
 
+      const noticeType = document.getElementById("bulkNoticeTypeSelect")?.value || "INTEREST_REMINDER";
+
+      if (printMode === "NOTICE_AND_UPDATE" && noticeType !== "FINAL_AUCTION") {
+        return alert("⚠️ 'கடைசி ஏல நோட்டீஸ்' தேர்வு செய்யும்போது மட்டுமே அப்டேட் + பிரிண்ட் செயல்படும்!");
+      }
+
       const selectedLoans = getSelectedRmsLoansFromTable();
       if (!selectedLoans.length) {
         return alert("⚠️ முதலில் அட்டவணையில் உள்ள தேர்வுப் பெட்டிகள் (Checkbox) மூலம் நகைக்கடன்களைத் தேர்வு செய்யவும்!");
@@ -22204,14 +22238,13 @@
       const u = getLoggedInStaff();
       const selectedIds = selectedLoans.map(l => Number(l.loan_id));
       const auctDate = (document.getElementById("bulkAuctionDateInput")?.value || "").trim();
-      const auctVenue = (document.getElementById("bulkAuctionVenueInput")?.value || "தலைமையகம், நாகர்கோவில் - காலை 11:00 மணி").trim();
 
-      if ((printMode === "NOTICE_AND_UPDATE" || printMode === "NOTICE_ONLY") && !auctDate) {
+      if (noticeType === "FINAL_AUCTION" && (printMode === "NOTICE_AND_UPDATE" || printMode === "NOTICE_ONLY") && !auctDate) {
         return alert("⚠️ தயவுசெய்து ஏலத் தேதியை (Auction Date) தேர்வு செய்யவும்!");
       }
 
       const printWin = openPreparedPrintTab(
-        printMode === "STICKER" ? "A4 Address Sticker Sheet" : "A4 Auction Notices"
+        printMode === "STICKER" ? "A4 Address Sticker Sheet" : "A4 Customer Notices"
       );
       if (!printWin) return;
 
@@ -22224,7 +22257,6 @@
               staff_id: u.id,
               loan_ids: selectedIds,
               scheduled_auction_date: auctDate,
-              auction_venue: auctVenue,
               record_notice_history: true
             })
           });
@@ -22240,15 +22272,93 @@
           printWin.close();
           return alert("❌ இணையத் தொடர்புப் பிழை: " + err.message);
         }
-        renderA4AuctionNoticesIntoWindow(printWin, selectedLoans, auctDate, auctVenue);
+        renderA4NoticesByType(printWin, selectedLoans, noticeType, auctDate);
       } else if (printMode === "NOTICE_ONLY") {
-        renderA4AuctionNoticesIntoWindow(printWin, selectedLoans, auctDate, auctVenue);
+        renderA4NoticesByType(printWin, selectedLoans, noticeType, auctDate);
       } else if (printMode === "STICKER") {
         renderA4AddressStickersIntoWindow(printWin, selectedLoans);
       }
     };
 
-    function renderA4AuctionNoticesIntoWindow(win, loansList, auctDate, auctVenue) {
+    function getNoticeTemplateConfig(noticeType, ln, auctDateFmt) {
+      const brName = escapeHtml(ln.branch_name || "-");
+      const dueDays = ln.due_days || 0;
+      const ltvPct = Number(ln.ltv_pct || 0).toFixed(2);
+      const mktVal = Number(ln.market_value || 0).toLocaleString("en-IN");
+
+      if (noticeType === "INTEREST_REMINDER") {
+        return {
+          badgeLeft: "வட்டி நினைவூட்டல் கடிதம் (INTEREST REMINDER)",
+          heading: "நகைக்கடன் வட்டி செலுத்துவதற்கான அன்பான நினைவூட்டல்",
+          headingColor: "#1d4ed8",
+          headingBg: "#eff6ff",
+          headingBorder: "#bfdbfe",
+          introPara: `தாங்கள் எமது <b>${COMPANY_PRIMARY} (${COMPANY_ALIAS})</b> நிறுவனத்தின் <b>${brName}</b> கிளையில் கீழ்க்கண்ட விவரப்படி தங்க நகைகளை அடகு வைத்து நகைக்கடன் பெற்றுள்ளீர்கள். தங்களது கடனுக்கு இதுவரை <b>${dueDays} நாட்களாக</b> வட்டி நிலுவையில் உள்ளது என்பதை அன்புடன் நினைவூட்டுகிறோம்.`,
+          boxBg: "#eff6ff",
+          boxBorder: "#3b82f6",
+          boxTitleColor: "#1e40af",
+          boxTitle: "📌 வட்டி செலுத்துதல் & கூடுதல் வட்டி தவிர்ப்பு",
+          boxBody: `கூடுதல் வட்டி அடுக்கு மற்றும் அபராதக் கட்டணங்களைத் தவிர்க்க, இந்தக் கடிதம் கண்ட <b>7 நாட்களுக்குள்</b> கிளைக்கு நேரில் வருகை தந்து நிலுவையில் உள்ள வட்டியைச் செலுத்துமாறு அன்புடன் கேட்டுக்கொள்கிறோம். ஏற்கனவே வட்டி செலுத்தியிருந்தால் இந்த நினைவூட்டலைத் தவிர்க்கவும்.`,
+          extraRow: "",
+          footerNote: "குறிப்பு: குறித்த காலத்திற்குள் வட்டி செலுத்துவதன் மூலம் குறைந்த வட்டி விகிதப் பயனைத் தொடர்ந்து பெறலாம்."
+        };
+      }
+
+      if (noticeType === "AUCTION_REMINDER") {
+        return {
+          badgeLeft: "முதல் ஏல நினைவூட்டல் கடிதம் (1ST AUCTION REMINDER)",
+          heading: "நகைக்கடன் ஏல நினைவூட்டல் அறிவிப்பு (AUCTION REMINDER)",
+          headingColor: "#b45309",
+          headingBg: "#fffbeb",
+          headingBorder: "#fde68a",
+          introPara: `தாங்கள் எமது <b>${COMPANY_PRIMARY} (${COMPANY_ALIAS})</b> நிறுவனத்தின் <b>${brName}</b> கிளையில் அடகு வைத்துள்ள நகைக்கடனின் காலம் முடிவடைந்தும் / நீண்ட நாட்களாக (${dueDays} நாட்கள்) வட்டி செலுத்தப்படாமலும் நிலுவையில் உள்ளது. பலமுறை தொலைபேசி மூலம் நினைவூட்டியும் கணக்கு புதுப்பிக்கப்படவில்லை.`,
+          boxBg: "#fffbeb",
+          boxBorder: "#d97706",
+          boxTitleColor: "#92400e",
+          boxTitle: "⚠️ முதல் ஏல எச்சரிக்கை அறிவிப்பு",
+          boxBody: `இந்த அறிவிப்பு கண்ட <b>7 நாட்களுக்குள்</b> கிளைக்கு நேரில் வந்து நிலுவை வட்டி மற்றும் அசலைச் செலுத்தி நகையை மீட்டுக் கொள்ளவோ அல்லது கணக்கைப் புதுப்பிக்கவோ கேட்டுக்கொள்கிறோம். தவறும் பட்சத்தில் தங்களது நகைக்கடன் <b>இறுதி ஏல நடவடிக்கைக்கு (Final Auction)</b> மாற்றப்படும் என்பதைத் தெரிவித்துக்கொள்கிறோம்.`,
+          extraRow: "",
+          footerNote: "குறிப்பு: இறுதி ஏல நடவடிக்கை தொடங்கப்பட்டால் கூடுதல் நோட்டீஸ் மற்றும் ஏலக் கட்டணங்கள் வசூலிக்கப்படும்."
+        };
+      }
+
+      if (noticeType === "MARGIN_CALL") {
+        return {
+          badgeLeft: "அவசர மார்ஜின் அறிவிப்பு (MARGIN CALL NOTICE)",
+          heading: "நகைக்கடன் மார்ஜின் தொகை செலுத்துவதற்கான அறிவிப்பு (MARGIN NOTICE)",
+          headingColor: "#7e22ce",
+          headingBg: "#faf5ff",
+          headingBorder: "#d8b4fe",
+          introPara: `தாங்கள் எமது <b>${COMPANY_PRIMARY} (${COMPANY_ALIAS})</b> நிறுவனத்தின் <b>${brName}</b> கிளையில் பெற்றுள்ள நகைக்கடனின் மொத்த நிலுவைத் தொகை, அடகு வைத்த நகைகளின் தற்போதைய சந்தை மதிப்பை (₹ ${mktVal}/-) ஒப்பிடும்போது அனுமதிக்கப்பட்ட பாதுகாப்பு வரம்பை (தற்போதைய LTV: <b>${ltvPct}%</b>) நெருங்கியுள்ளது / தாண்டியுள்ளது.`,
+          boxBg: "#faf5ff",
+          boxBorder: "#9333ea",
+          boxTitleColor: "#581c87",
+          boxTitle: "📉 உடனடி மார்ஜின் தொகை செலுத்துதல் அவசியம்",
+          boxBody: `தங்க விலை மாற்றம் மற்றும் வட்டி அதிகரிப்பால் ஏற்படும் இடரைத் தவிர்க்க, இந்த அறிவிப்பு கண்ட <b>5 நாட்களுக்குள்</b> கிளைக்கு நேரில் வந்து உரிய <b>பகுதி அசல் மற்றும் நிலுவை வட்டியைச்</b> செலுத்தி கடன் வரம்பைச் சீராக்குமாறு கேட்டுக்கொள்கிறோம். தவறும் பட்சத்தில் நிறுவன விதிமுறைகளின்படி ஏல நடவடிக்கை எடுக்கப்படும்.`,
+          extraRow: "",
+          footerNote: "குறிப்பு: பகுதி அசல் செலுத்தி கடன் வரம்பை (LTV) குறைப்பதன் மூலம் தங்களது நகைகளைப் பாதுகாப்பாகத் தொடரலாம்."
+        };
+      }
+
+      // Default: FINAL_AUCTION (கடைசி ஏல நோட்டீஸ் — ஏல இடம் & நேரம் இல்லாமல் ஏலத் தேதி மட்டும்)
+      return {
+        badgeLeft: "பதிவு அஞ்சல் (RPAD) / இறுதி ஏல அறிவிப்பு",
+        heading: "நகைக்கடன் இறுதி ஏல அறிவிப்பு நோட்டீஸ் (FINAL AUCTION NOTICE)",
+        headingColor: "#991b1b",
+        headingBg: "#fef2f2",
+        headingBorder: "#fecaca",
+        introPara: `தாங்கள் எமது <b>${COMPANY_PRIMARY} (${COMPANY_ALIAS})</b> நிறுவனத்தின் <b>${brName}</b> கிளையில் கீழ்க்கண்ட விவரப்படி தங்க நகைகளை அடகு வைத்து நகைக்கடன் பெற்றுள்ளீர்கள். பலமுறை நினைவூட்டல்கள் அனுப்பியும் தாங்கள் இதுவரை அசல் மற்றும் வட்டித் தொகையைச் செலுத்தி நகையை மீட்கவோ அல்லது புதுப்பிக்கவோ இல்லை.`,
+        boxBg: "#fff1f2",
+        boxBorder: "#dc2626",
+        boxTitleColor: "#b91c1c",
+        boxTitle: "⚠️ இறுதி ஏல எச்சரிக்கை (FINAL PUBLIC AUCTION)",
+        boxBody: `இந்த அறிவிப்பு கண்ட <b>7 நாட்களுக்குள்</b> தாங்கள் மேற்குறிப்பிட்ட மொத்த நிலுவைத் தொகையையும் வட்டியையும் கிளையில் செலுத்தி தங்களது நகைகளை மீட்டுக் கொள்ளுமாறு இறுதியாக அறிவுறுத்தப்படுகிறீர்கள். தவறும் பட்சத்தில், எவ்வித முன்னறிவிப்புமின்றி கீழ்க்கண்ட தேதியில் தங்களது நகைகள் <b>பொது ஏலத்தில் (Public Auction)</b> விற்பனை செய்யப்படும் என்பதை இதன் மூலம் உறுதியாகத் தெரிவித்துக் கொள்கிறோம்.`,
+        extraRow: `<div class="ah-grid"><div>📅 <b>ஏலத் தேதி (Auction Date):</b> ${auctDateFmt}</div></div>`,
+        footerNote: "குறிப்பு: ஏல விற்பனையில் வரும் தொகை கடன் நிலுவைக்குப் போதாமல் இருந்தால், மீதத் தொகையைச் சட்டப்படி வசூலிக்க நிறுவனத்திற்கு முழு உரிமை உண்டு."
+      };
+    }
+
+    function renderA4NoticesByType(win, loansList, noticeType, auctDate) {
       const todayFmt = formatDisplayDate(new Date().toISOString().split("T")[0]);
       const auctDateFmt = formatDisplayDate(auctDate);
 
@@ -22256,6 +22366,7 @@
         const principal = Number(ln.principal || 0).toLocaleString("en-IN");
         const interest = Number(ln.accrued_interest || 0).toLocaleString("en-IN");
         const totalDues = Number(ln.total_dues || 0).toLocaleString("en-IN");
+        const cfg = getNoticeTemplateConfig(noticeType, ln, auctDateFmt);
 
         return `
           <div class="a4-notice-page">
@@ -22267,11 +22378,13 @@
             </div>
 
             <div class="notice-badge-row">
-              <span>பதிவு அஞ்சல் (RPAD) / இறுதி ஏல அறிவிப்பு</span>
+              <span><b>${cfg.badgeLeft}</b></span>
               <span>தேதி: <b>${todayFmt}</b></span>
             </div>
 
-            <div class="doc-heading">நகைக்கடன் இறுதி ஏல அறிவிப்பு நோட்டீஸ் (FINAL AUCTION NOTICE)</div>
+            <div class="doc-heading" style="color:${cfg.headingColor};background:${cfg.headingBg};border-color:${cfg.headingBorder};">
+              ${cfg.heading}
+            </div>
 
             <div class="to-box">
               <div class="to-label">பெறுநர் (To):</div>
@@ -22281,9 +22394,7 @@
             </div>
 
             <p class="salutation">அன்புடையீர்,</p>
-            <p class="body-para">
-              தாங்கள் எமது <b>${COMPANY_PRIMARY} (${COMPANY_ALIAS})</b> நிறுவனத்தின் <b>${escapeHtml(ln.branch_name || "-")}</b> கிளையில் கீழ்க்கண்ட விவரப்படி தங்க நகைகளை அடகு வைத்து நகைக்கடன் பெற்றுள்ளீர்கள். பலமுறை நினைவூட்டல்கள் அனுப்பியும் தாங்கள் இதுவரை அசல் மற்றும் வட்டித் தொகையைச் செலுத்தி நகையை மீட்கவோ அல்லது புதுப்பிக்கவோ இல்லை.
-            </p>
+            <p class="body-para">${cfg.introPara}</p>
 
             <table class="loan-info-table">
               <tr>
@@ -22304,25 +22415,18 @@
               </tr>
               <tr class="total-row">
                 <th colspan="2">இன்றைய தேதி வரை செலுத்த வேண்டிய மொத்த நிலுவைத் தொகை</th>
-                <td colspan="2"><b>₹ ${totalDues}/-</b> (மேலும் ஏல நாள் வரையிலான வட்டி & ஏலச் செலவுகள் தனி)</td>
+                <td colspan="2"><b>₹ ${totalDues}/-</b> (மேலும் செலுத்தும் நாள் வரையிலான வட்டி & கட்டணங்கள் தனி)</td>
               </tr>
             </table>
 
-            <div class="auction-highlight-box">
-              <div class="ah-title">⚠️ இறுதி ஏல எச்சரிக்கை (PUBLIC AUCTION SCHEDULE)</div>
-              <p>
-                இந்த அறிவிப்பு கண்ட <b>7 நாட்களுக்குள்</b> தாங்கள் மேற்குறிப்பிட்ட மொத்த நிலுவைத் தொகையையும் வட்டியையும் கிளையில் செலுத்தி தங்களது நகைகளை மீட்டுக் கொள்ளுமாறு இறுதியாக அறிவுறுத்தப்படுகிறீர்கள். தவறும் பட்சத்தில், எவ்வித முன்னறிவிப்புமின்றி கீழ்க்கண்ட தேதி மற்றும் இடத்தில் தங்களது நகைகள் <b>பொது ஏலத்தில் (Public Auction)</b> விற்பனை செய்யப்படும் என்பதை இதன் மூலம் உறுதியாகத் தெரிவித்துக் கொள்கிறோம்.
-              </p>
-              <div class="ah-grid">
-                <div>📅 <b>ஏலத் தேதி:</b> ${auctDateFmt}</div>
-                <div>📍 <b>ஏல இடம் & நேரம்:</b> ${escapeHtml(auctVenue)}</div>
-              </div>
+            <div class="auction-highlight-box" style="background:${cfg.boxBg};border-color:${cfg.boxBorder};">
+              <div class="ah-title" style="color:${cfg.boxTitleColor};">${cfg.boxTitle}</div>
+              <p>${cfg.boxBody}</p>
+              ${cfg.extraRow}
             </div>
 
             <div class="sign-footer">
-              <div class="note-left">
-                * குறிப்பு: ஏல விற்பனையில் வரும் தொகை கடன் நிலுவைக்குப் போதாமல் இருந்தால், மீதத் தொகையைச் சட்டப்படி வசூலிக்க நிறுவனத்திற்கு முழு உரிமை உண்டு.
-              </div>
+              <div class="note-left">${cfg.footerNote}</div>
               <div class="sign-right">
                 <div>இப்படிக்கு,</div>
                 <div class="sign-comp">${COMPANY_PRIMARY}</div>
@@ -22340,7 +22444,7 @@
         <html lang="ta">
         <head>
           <meta charset="UTF-8">
-          <title>A4 Auction Notices (${loansList.length}) - ${COMPANY_PRIMARY}</title>
+          <title>A4 Notices (${loansList.length}) - ${COMPANY_PRIMARY}</title>
           <style>
             @page { size: A4 portrait; margin: 10mm; }
             * { box-sizing: border-box; }
@@ -22373,8 +22477,8 @@
               margin-top: 10px; padding-bottom: 6px; border-bottom: 1px dashed #cbd5e1;
             }
             .doc-heading {
-              text-align: center; font-size: 15px; font-weight: 900; color: #991b1b;
-              background: #fef2f2; border: 1.5px solid #fecaca; padding: 7px; margin: 10px 0; border-radius: 6px;
+              text-align: center; font-size: 15px; font-weight: 900;
+              border: 1.5px solid; padding: 7px; margin: 10px 0; border-radius: 6px;
             }
             .to-box {
               border: 1px solid #cbd5e1; background: #f8fafc; padding: 10px 12px; border-radius: 6px; margin-bottom: 10px;
@@ -22390,13 +22494,13 @@
             .loan-info-table th { background: #f3e8ff; color: #4c1d95; font-weight: 800; width: 23%; }
             .loan-info-table .total-row th, .loan-info-table .total-row td { background: #fffbeb; color: #92400e; font-size: 12.5px; }
             .auction-highlight-box {
-              border: 2px solid #dc2626; background: #fff1f2; padding: 10px 12px; border-radius: 8px; margin-bottom: 14px;
+              border: 2px solid; padding: 10px 12px; border-radius: 8px; margin-bottom: 14px;
             }
-            .ah-title { font-size: 13px; font-weight: 900; color: #b91c1c; margin-bottom: 5px; }
+            .ah-title { font-size: 13px; font-weight: 900; margin-bottom: 5px; }
             .auction-highlight-box p { font-size: 12px; line-height: 1.6; margin: 0 0 8px; text-align: justify; }
             .ah-grid {
-              display: flex; justify-content: space-between; background: #fff; border: 1px solid #fda4af;
-              padding: 7px 10px; border-radius: 6px; font-size: 12.5px; color: #881337;
+              display: flex; justify-content: center; background: #fff; border: 1px solid #fda4af;
+              padding: 7px 10px; border-radius: 6px; font-size: 13px; color: #881337;
             }
             .sign-footer { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 14px; padding-top: 10px; border-top: 1px solid #cbd5e1; }
             .note-left { width: 56%; font-size: 10.5px; color: #475569; line-height: 1.45; }
@@ -22413,7 +22517,7 @@
         </head>
         <body>
           <div class="no-print-bar">
-            <div>📄 <b>A4 ஏல நோட்டீஸ் தயார்:</b> மொத்தம் ${loansList.length} கடன் நோட்டீஸ்கள் (1 கடன் = 1 A4 பக்கம்)</div>
+            <div>📄 <b>A4 நோட்டீஸ் தயார்:</b> மொத்தம் ${loansList.length} கடன் நோட்டீஸ்கள் (1 கடன் = 1 A4 பக்கம்)</div>
             <button class="print-btn" onclick="window.print()">🖨️ இப்போதே A4 நோட்டீஸ் பிரிண்ட் செய்</button>
           </div>
           ${pagesHtml}

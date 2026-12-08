@@ -22358,15 +22358,28 @@
       };
     }
 
+    function getBranchContactPhone(ln) {
+      if (ln.branch_phone || ln.branch_mobile || ln.branch_contact) {
+        return ln.branch_phone || ln.branch_mobile || ln.branch_contact;
+      }
+      const bList = Array.isArray(window.branchesCache)
+        ? window.branchesCache
+        : (typeof branchesCache !== "undefined" && Array.isArray(branchesCache) ? branchesCache : []);
+      const br = bList.find(b =>
+        (ln.branch_id && Number(b.id) === Number(ln.branch_id)) ||
+        (ln.branch_name && String(b.branch_name || "").trim().toLowerCase() === String(ln.branch_name || "").trim().toLowerCase())
+      );
+      return br?.phone || br?.mobile || br?.contact_no || br?.phone_no || "-";
+    }
+
     function renderA4NoticesByType(win, loansList, noticeType, auctDate) {
       const todayFmt = formatDisplayDate(new Date().toISOString().split("T")[0]);
       const auctDateFmt = formatDisplayDate(auctDate);
 
       const pagesHtml = loansList.map(ln => {
         const principal = Number(ln.principal || 0).toLocaleString("en-IN");
-        const interest = Number(ln.accrued_interest || 0).toLocaleString("en-IN");
-        const totalDues = Number(ln.total_dues || 0).toLocaleString("en-IN");
         const cfg = getNoticeTemplateConfig(noticeType, ln, auctDateFmt);
+        const branchPhone = escapeHtml(getBranchContactPhone(ln));
 
         return `
           <div class="a4-notice-page">
@@ -22405,17 +22418,11 @@
               </tr>
               <tr>
                 <th>அடகு வைத்த நகை விவரம்</th>
-                <td colspan="3"><b>${escapeHtml(ln.ornaments_text || "-")}</b> (நிகர எடை: <b>${Number(ln.net_weight || 0).toFixed(3)} கிராம்</b> | தரம்: ${escapeHtml(ln.purity || "-")})</td>
-              </tr>
-              <tr>
-                <th>நிலுவை அசல் (Principal)</th>
-                <td>₹ ${principal}/-</td>
-                <th>நிலுவை வட்டி & கட்டணங்கள்</th>
-                <td>₹ ${interest}/-</td>
+                <td colspan="3"><b>${escapeHtml(ln.ornaments_text || "-")}</b></td>
               </tr>
               <tr class="total-row">
-                <th colspan="2">இன்றைய தேதி வரை செலுத்த வேண்டிய மொத்த நிலுவைத் தொகை</th>
-                <td colspan="2"><b>₹ ${totalDues}/-</b> (மேலும் செலுத்தும் நாள் வரையிலான வட்டி & கட்டணங்கள் தனி)</td>
+                <th>நிலுவை அசல் (Principal)</th>
+                <td colspan="3"><b>₹ ${principal}/-</b></td>
               </tr>
             </table>
 
@@ -22423,6 +22430,11 @@
               <div class="ah-title" style="color:${cfg.boxTitleColor};">${cfg.boxTitle}</div>
               <p>${cfg.boxBody}</p>
               ${cfg.extraRow}
+            </div>
+
+            <div class="branch-contact-box">
+              <div class="bc-label">மேலும் இது தொடர்பான விபரங்களுக்கு:</div>
+              <div class="bc-number">📞 ${escapeHtml(ln.branch_name || "-")} கிளை — தொடர்பு எண்: ${branchPhone}</div>
             </div>
 
             <div class="sign-footer">
@@ -22489,12 +22501,12 @@
             .to-mob { font-size: 12px; color: #0f172a; margin-top: 3px; }
             .salutation { font-size: 12.5px; font-weight: 700; margin: 6px 0 4px; }
             .body-para { font-size: 12.2px; line-height: 1.65; text-align: justify; margin: 0 0 10px; }
-            .loan-info-table { width: 100%; border-collapse: collapse; font-size: 11.8px; margin-bottom: 12px; }
-            .loan-info-table th, .loan-info-table td { border: 1px solid #94a3b8; padding: 7px 8px; text-align: left; }
-            .loan-info-table th { background: #f3e8ff; color: #4c1d95; font-weight: 800; width: 23%; }
-            .loan-info-table .total-row th, .loan-info-table .total-row td { background: #fffbeb; color: #92400e; font-size: 12.5px; }
+            .loan-info-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 12px; }
+            .loan-info-table th, .loan-info-table td { border: 1px solid #94a3b8; padding: 8px 10px; text-align: left; }
+            .loan-info-table th { background: #f3e8ff; color: #4c1d95; font-weight: 800; width: 25%; }
+            .loan-info-table .total-row th, .loan-info-table .total-row td { background: #fffbeb; color: #92400e; font-size: 13.5px; }
             .auction-highlight-box {
-              border: 2px solid; padding: 10px 12px; border-radius: 8px; margin-bottom: 14px;
+              border: 2px solid; padding: 10px 12px; border-radius: 8px; margin-bottom: 12px;
             }
             .ah-title { font-size: 13px; font-weight: 900; margin-bottom: 5px; }
             .auction-highlight-box p { font-size: 12px; line-height: 1.6; margin: 0 0 8px; text-align: justify; }
@@ -22502,7 +22514,13 @@
               display: flex; justify-content: center; background: #fff; border: 1px solid #fda4af;
               padding: 7px 10px; border-radius: 6px; font-size: 13px; color: #881337;
             }
-            .sign-footer { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 14px; padding-top: 10px; border-top: 1px solid #cbd5e1; }
+            .branch-contact-box {
+              border: 2.5px solid #723a91; background: #f5f3ff; border-radius: 8px;
+              padding: 10px 14px; text-align: center; margin-bottom: 12px;
+            }
+            .bc-label { font-size: 13px; font-weight: 800; color: #4c1d95; margin-bottom: 4px; }
+            .bc-number { font-size: 17px; font-weight: 900; color: #0f172a; letter-spacing: 0.4px; }
+            .sign-footer { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 10px; padding-top: 10px; border-top: 1px solid #cbd5e1; }
             .note-left { width: 56%; font-size: 10.5px; color: #475569; line-height: 1.45; }
             .sign-right { width: 40%; text-align: right; font-size: 12px; }
             .sign-comp { font-weight: 900; color: #723a91; font-size: 13px; margin-top: 2px; }
@@ -22543,9 +22561,9 @@
             </div>
             <div class="st-cust-name">திரு / திருமதி. ${escapeHtml(ln.customer_name || "-")}</div>
             <div class="st-cust-addr">${escapeHtml(ln.customer_address || "-")}</div>
-            <div class="st-cust-mob">📞 <b>${escapeHtml(ln.customer_mobile || "-")}</b> &nbsp;|&nbsp; கிளை: ${escapeHtml(ln.branch_name || "-")}</div>
+            <div class="st-cust-mob">📞 <b>${escapeHtml(ln.customer_mobile || "-")}</b></div>
             <div class="st-from-bar">
-              <b>From:</b> ${COMPANY_PRIMARY} (${COMPANY_ALIAS}) - ${escapeHtml(ln.branch_name || "Nagercoil")}
+              <b>From:</b> ${COMPANY_PRIMARY} (${COMPANY_ALIAS})
             </div>
           </div>
         `).join("");

@@ -22087,9 +22087,33 @@
     };
   })();
 </script>
-  <!-- 🔓 COMPLETE LOGOUT FIX (Clears localStorage, sessionStorage & window.name) -->
+  <!-- 🔓 COMPLETE LOGOUT FIX + BACK BUTTON PROTECTION -->
 <script>
-  (function fixCompleteLogout() {
+  (function fixCompleteLogoutAndBackGuard() {
+    function hasValidSession() {
+      return Boolean(
+        localStorage.getItem('gold_app_user') ||
+        sessionStorage.getItem('gold_app_user') ||
+        (window.name && window.name.startsWith('MSG_RMS_USER:'))
+      );
+    }
+
+    function enforceLoginScreenIfLoggedOut() {
+      if (!hasValidSession()) {
+        window.currentUser = null;
+        const mainDash = document.getElementById('mainDashboard');
+        const loginScr = document.getElementById('loginScreen');
+        if (mainDash) {
+          mainDash.classList.add('hidden');
+          mainDash.style.setProperty('display', 'none', 'important');
+        }
+        if (loginScr) {
+          loginScr.classList.remove('hidden');
+          loginScr.style.removeProperty('display');
+        }
+      }
+    }
+
     function clearAllSessionDataAndLogout() {
       const keys = ['gold_app_user', 'currentUser', 'user', 'staff_user', 'mg_user', 'gold_app_tab_active', 'gold_app_page_refreshing'];
       keys.forEach(k => {
@@ -22099,15 +22123,23 @@
       try { window.name = ''; } catch (e) {}
       try { window.currentUser = null; } catch (e) {}
 
-      const mainDash = document.getElementById('mainDashboard');
-      const loginScr = document.getElementById('loginScreen');
-      if (mainDash) mainDash.classList.add('hidden');
-      if (loginScr) loginScr.classList.remove('hidden');
-
-      window.location.replace('/');
+      enforceLoginScreenIfLoggedOut();
+      try { window.history.pushState(null, '', '/'); } catch (e) {}
+      window.location.replace('/?logout=' + Date.now());
     }
 
     window.handleLogout = clearAllSessionDataAndLogout;
+
+    // Back அம்புக்குறி அழுத்தும்போது Browser Cache-லிருந்து பழைய கவுண்ட்டர் திரை வருவதைத் தடுத்தல்
+    window.addEventListener('pageshow', function(event) {
+      if (event.persisted || !hasValidSession()) {
+        enforceLoginScreenIfLoggedOut();
+      }
+    });
+
+    window.addEventListener('popstate', function() {
+      enforceLoginScreenIfLoggedOut();
+    });
 
     document.addEventListener('click', function(e) {
       const btn = e.target.closest('button');

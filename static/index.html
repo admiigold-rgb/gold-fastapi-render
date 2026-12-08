@@ -1644,7 +1644,12 @@
         
               <label class="flex items-center space-x-2.5 font-bold text-amber-950 p-2 bg-amber-50 rounded-xl border border-amber-200 hover:bg-amber-100/60 cursor-pointer shadow-xs">
                 <input type="checkbox" id="perm_treasury" class="w-4 h-4 text-amber-600 rounded">
-                <span class="text-xs font-bold">6. உள்-பணப் பரிமாற்றம் & வங்கி மேலாண்மை</span>
+                <span class="text-xs font-bold">6A. 🔄 உள்-பணப் பரிமாற்ற ஒப்புதல் (Treasury Hub)</span>
+              </label>
+
+              <label class="flex items-center space-x-2.5 font-bold text-emerald-950 p-2 bg-emerald-50 rounded-xl border border-emerald-200 hover:bg-emerald-100/60 cursor-pointer shadow-xs">
+                <input type="checkbox" id="perm_bank_transfers" class="w-4 h-4 text-emerald-600 rounded">
+                <span class="text-xs font-bold">6B. 🏦 வங்கிப் பட்டுவாடா & வரவு சரிபார்ப்பு (Bank Payout & Receipt)</span>
               </label>
         
               <label class="flex items-center space-x-2.5 font-bold text-amber-900 col-span-1 sm:col-span-2 bg-yellow-100/80 p-2 rounded-xl border border-yellow-300 hover:bg-yellow-100 cursor-pointer shadow-xs">
@@ -3315,6 +3320,8 @@
         p.can_approve_kyc === true ||
         p.can_approve_updates === true ||
         p.can_approve_otp_exempt === true ||
+        p.can_manage_treasury === true ||
+        p.can_manage_bank_transfers === true ||
         p.can_approve_rebate === true ||
         p.can_approve_gss_benefit === true ||
         p.can_access_hq_packets === true ||
@@ -6653,6 +6660,8 @@
       if (elPktOtpEdit) elPktOtpEdit.checked = !!s.can_approve_packet_otp_exempt;
       document.getElementById('perm_expenses').checked = !!s.can_approve_expenses;
       document.getElementById('perm_treasury').checked = !!s.can_manage_treasury;
+      const elBankTrfEdit = document.getElementById('perm_bank_transfers');
+      if (elBankTrfEdit) elBankTrfEdit.checked = !!s.can_manage_bank_transfers;
       document.getElementById('staffFormTitle').innerText = "✏️ பணியாளர் திருத்துதல்";
       document.getElementById('btnSubmitStaff').innerText = "புதுப்பி";
       document.getElementById('btnCancelStaffEdit').classList.remove('hidden');
@@ -6711,6 +6720,8 @@
       if (elPktOtpCancel) elPktOtpCancel.checked = false;
       document.getElementById('perm_expenses').checked = false;
       document.getElementById('perm_treasury').checked = false;
+      const elBankTrfCancel = document.getElementById('perm_bank_transfers');
+      if (elBankTrfCancel) elBankTrfCancel.checked = false;
       document.getElementById('staffFormTitle').innerText = "👤 புதிய பணியாளர் உருவாக்கம்";
       document.getElementById('btnSubmitStaff').innerText = "+ பணியாளரை உருவாக்கு";
       document.getElementById('btnCancelStaffEdit').classList.add('hidden');
@@ -6765,6 +6776,7 @@
         can_approve_packet_otp_exempt: document.getElementById('perm_packet_otp_exempt')?.checked || false,
         can_approve_expenses: document.getElementById('perm_expenses').checked,
         can_manage_treasury: document.getElementById('perm_treasury').checked,
+        can_manage_bank_transfers: document.getElementById('perm_bank_transfers')?.checked || false,
         can_approve_rebate: document.getElementById('perm_rebate').checked,
         can_manage_gp_stock: document.getElementById('perm_gp_stock').checked,
         can_approve_gss_benefit: document.getElementById('perm_gss_benefit').checked,
@@ -15876,8 +15888,8 @@
       });
 
       const tableParentRules = [
-        { tbodyId: 'pendingPayoutsTableBody', allow: isSuperAdmin || Boolean(perms.can_manage_treasury) },
-        { tbodyId: 'pendingReceiptsTableBody', allow: isSuperAdmin || Boolean(perms.can_manage_treasury) },
+        { tbodyId: 'pendingPayoutsTableBody', allow: isSuperAdmin || Boolean(perms.can_manage_bank_transfers) },
+        { tbodyId: 'pendingReceiptsTableBody', allow: isSuperAdmin || Boolean(perms.can_manage_bank_transfers) },
         { tbodyId: 'pendingVisitsTableBody', allow: isSuperAdmin || (!isBranchOnly && Boolean(perms.can_access_counter)) },
         { tbodyId: 'pendingKycTableBody', allow: isSuperAdmin || Boolean(perms.can_approve_kyc) },
         { tbodyId: 'pendingUpdatesTableBody', allow: isSuperAdmin || Boolean(perms.can_approve_updates) },
@@ -15913,6 +15925,7 @@
         perms.can_approve_packet_otp_exempt ||
         perms.can_approve_expenses ||
         perms.can_manage_treasury ||
+        perms.can_manage_bank_transfers ||
         perms.can_approve_rebate ||
         perms.can_manage_gp_stock ||
         perms.can_approve_gss_benefit ||

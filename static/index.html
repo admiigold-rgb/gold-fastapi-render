@@ -22568,19 +22568,33 @@
         sheetChunks.push(loansList.slice(i, i + perPage));
       }
 
-      const sheetsHtml = sheetChunks.map(chunk => {
+      // 1. பெறுநர் (TO) ஸ்டிக்கர் பக்கங்கள்
+      const toSheetsHtml = sheetChunks.map(chunk => {
         const cards = chunk.map(ln => `
           <div class="sticker-cell">
             <div class="sticker-top">
-              <span class="st-to-tag">TO (RPAD / POST):</span>
+              <span class="st-to-tag">TO (பெறுநர் / RPAD):</span>
               <span class="st-loan-tag">Loan: ${escapeHtml(ln.loan_no || "-")}</span>
             </div>
             <div class="st-cust-name">திரு / திருமதி. ${escapeHtml(ln.customer_name || "-")}</div>
             <div class="st-cust-addr">${escapeHtml(ln.customer_address || "-")}</div>
             <div class="st-cust-mob">📞 <b>${escapeHtml(ln.customer_mobile || "-")}</b></div>
-            <div class="st-from-bar">
-              <b>From:</b> ${COMPANY_PRIMARY} (${COMPANY_ALIAS})
+          </div>
+        `).join("");
+        return `<div class="a4-sticker-sheet">${cards}</div>`;
+      }).join("");
+
+      // 2. அதே எண்ணிக்கையில் அனுப்புநர் (FROM - தலைமையக முகவரி) ஸ்டிக்கர் பக்கங்கள்
+      const fromSheetsHtml = sheetChunks.map(chunk => {
+        const cards = chunk.map(() => `
+          <div class="sticker-cell from-cell">
+            <div class="sticker-top">
+              <span class="st-from-tag">FROM (அனுப்புநர்):</span>
+              <span class="st-hq-tag">HEAD OFFICE</span>
             </div>
+            <div class="st-comp-name">${COMPANY_PRIMARY}</div>
+            <div class="st-comp-alias">(${COMPANY_ALIAS})</div>
+            <div class="st-hq-addr">${HQ_ADDRESS}</div>
           </div>
         `).join("");
         return `<div class="a4-sticker-sheet">${cards}</div>`;
@@ -22592,7 +22606,7 @@
         <html lang="ta">
         <head>
           <meta charset="UTF-8">
-          <title>A4 Address Sticker Sheet (${loansList.length}) - ${COMPANY_PRIMARY}</title>
+          <title>A4 TO & FROM Stickers (${loansList.length} + ${loansList.length}) - ${COMPANY_PRIMARY}</title>
           <style>
             @page { size: A4 portrait; margin: 6mm; }
             * { box-sizing: border-box; }
@@ -22612,29 +22626,36 @@
             }
             .a4-sticker-sheet:last-child { page-break-after: auto; }
             .sticker-cell {
-              border: 1.5px dashed #64748b; border-radius: 6px; padding: 7px 10px;
+              border: 1.5px dashed #64748b; border-radius: 6px; padding: 8px 11px;
               display: flex; flex-direction: column; justify-content: space-between;
               background: #fff; overflow: hidden;
             }
+            .from-cell {
+              border-color: #723a91;
+            }
             .sticker-top {
               display: flex; justify-content: space-between; align-items: center;
-              border-bottom: 1px solid #e2e8f0; padding-bottom: 3px;
+              border-bottom: 1px solid #e2e8f0; padding-bottom: 4px;
             }
-            .st-to-tag { font-size: 9.5px; font-weight: 800; color: #64748b; }
+            .st-to-tag { font-size: 10px; font-weight: 800; color: #64748b; }
             .st-loan-tag {
               font-size: 10.5px; font-weight: 900; color: #723a91;
               background: #f3e8ff; border: 1px solid #d8b4fe; padding: 1px 6px; border-radius: 4px;
             }
-            .st-cust-name { font-size: 12.5px; font-weight: 900; color: #0f172a; margin-top: 2px; }
+            .st-cust-name { font-size: 13px; font-weight: 900; color: #0f172a; margin-top: 3px; }
             .st-cust-addr {
-              font-size: 10.8px; color: #1e293b; line-height: 1.35;
+              font-size: 11px; color: #1e293b; line-height: 1.4;
               display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
             }
-            .st-cust-mob { font-size: 10.5px; color: #0f172a; }
-            .st-from-bar {
-              font-size: 8.8px; color: #475569; background: #f8fafc;
-              border-top: 1px solid #e2e8f0; padding-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+            .st-cust-mob { font-size: 11px; color: #0f172a; border-top: 1px solid #f1f5f9; padding-top: 3px; }
+            .st-from-tag { font-size: 10px; font-weight: 900; color: #723a91; }
+            .st-hq-tag {
+              font-size: 9.5px; font-weight: 900; color: #92400e;
+              background: #fef3c7; border: 1px solid #fcd34d; padding: 1px 6px; border-radius: 4px;
             }
+            .st-comp-name { font-size: 13.5px; font-weight: 900; color: #723a91; margin-top: 3px; }
+            .st-comp-alias { font-size: 10px; font-weight: 700; color: #475569; }
+            .st-hq-addr { font-size: 11px; color: #1e293b; line-height: 1.4; margin-top: 3px; }
             @media print {
               body { background: #fff; }
               .no-print-bar { display: none !important; }
@@ -22644,16 +22665,16 @@
         </head>
         <body>
           <div class="no-print-bar">
-            <div>🏷️ <b>A4 ஸ்டிக்கர் ஷீட் தயார்:</b> மொத்தம் ${loansList.length} முகவரிகள் (${sheetChunks.length} A4 ஷீட்கள் - பக்கத்திற்கு 12 ஸ்டிக்கர்கள்)</div>
-            <button class="print-btn" onclick="window.print()">🖨️ A4 ஸ்டிக்கர் ஷீட் பிரிண்ட் செய்</button>
+            <div>🏷️ <b>A4 ஸ்டிக்கர் தயார்:</b> ${loansList.length} பெறுநர் (TO) + ${loansList.length} அனுப்புநர் (FROM) = மொத்தம் ${sheetChunks.length * 2} A4 ஷீட்கள்</div>
+            <button class="print-btn" onclick="window.print()">🖨️ A4 ஸ்டிக்கர் பிரிண்ட் செய்</button>
           </div>
-          ${sheetsHtml}
+          ${toSheetsHtml}
+          ${fromSheetsHtml}
         </body>
         </html>
       `);
       win.document.close();
     }
-
     setTimeout(() => {
       injectBulkAuctionToolbar();
       injectAdminBulkAuctionPermBox();

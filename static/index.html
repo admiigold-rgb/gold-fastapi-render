@@ -22371,6 +22371,22 @@
       );
       return br?.phone || br?.mobile || br?.contact_no || br?.phone_no || "-";
     }
+    function getCleanOrnamentsOnly(ln) {
+      if (Array.isArray(ln.items) && ln.items.length > 0) {
+        return ln.items
+          .map(it => `${it.item_type || "Gold"} (${it.item_count || 1})`)
+          .join(", ");
+      }
+      let txt = String(ln.ornaments_text || "-");
+      txt = txt
+        .replace(/\s*[-–|]?\s*\d+(?:\.\d+)?\s*(?:g|gm|gms|grams|கிராம்)\b/gi, "")
+        .replace(/\s*[\[\(]\s*(?:916|22CT|22K|20CT|18CT|24CT|KDM|HALLMARK|[\d.]+%?)[^\]\)]*[\]\)]/gi, "")
+        .replace(/\b(?:916|22CT|22K|20CT|18CT|24CT)\b/gi, "")
+        .replace(/\s*[-–|]\s*(?=,|$)/g, "")
+        .replace(/\s{2,}/g, " ")
+        .trim();
+      return txt || "-";
+    }
 
     function renderA4NoticesByType(win, loansList, noticeType, auctDate) {
       const todayFmt = formatDisplayDate(new Date().toISOString().split("T")[0]);
@@ -22418,7 +22434,7 @@
               </tr>
               <tr>
                 <th>அடகு வைத்த நகை விவரம்</th>
-                <td colspan="3"><b>${escapeHtml(ln.ornaments_text || "-")}</b></td>
+                <td colspan="3"><b>${escapeHtml(getCleanOrnamentsOnly(ln))}</b></td>
               </tr>
               <tr class="total-row">
                 <th>நிலுவை அசல் (Principal)</th>

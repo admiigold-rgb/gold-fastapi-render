@@ -7241,7 +7241,7 @@
       let auctionChg = 0;
       if (schemeObj) {
         const tenureDays = ((schemeObj.tenure_months || 12) * 30) + (schemeObj.auction_grace_days || 30);
-        if (totalLoanDays > tenureDays) {
+        if (calcDays > tenureDays) {
           auctionChg = parseFloat(schemeObj.auction_charge_amount || 0);
         }
       }

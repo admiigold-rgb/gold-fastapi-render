@@ -3862,7 +3862,37 @@ def process_hq_bank_transfer(data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"வங்கி ஒப்புதல் பிழை: {str(e)}")
+@app.get("/api/hq/kyc-docs/{customer_id}")
+def get_single_kyc_docs_for_hq(customer_id: int):
+    try:
+        res = supabase.table("mg_customers").select("*").eq("id", customer_id).limit(1).execute()
+        if not res.data:
+            raise HTTPException(status_code=404, detail="வாடிக்கையாளர் விபரம் கிடைக்கவில்லை.")
+        return {"status": "success", "data": res.data[0]}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
+
+@app.get("/api/hq/bank-transfer-docs/{transfer_id}")
+def get_single_bank_transfer_docs_for_hq(transfer_id: int):
+    try:
+        res = (
+            supabase.table("mg_bank_transfers")
+            .select("id, passbook_photo, consent_doc_photo, receipt_screenshot")
+            .eq("id", transfer_id)
+            .limit(1)
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(status_code=404, detail="வங்கிப் பரிவர்த்தனை விபரம் கிடைக்கவில்லை.")
+        return {"status": "success", "data": res.data[0]}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+        
 @app.get("/api/hq/all-pending-approvals")
 def get_all_pending_approvals():
     def _safe_q(fn):

@@ -2109,9 +2109,10 @@ def settle_with_otp(data: SettleWithOtpPayload):
                     "actions_summary": data.actions_summary or "நகைக்கடன் பரிவர்த்தனை நிறைவுற்றது"
                 }).eq("id", vid).execute()
             )
-            
+
         default_src_staff = data.business_source_staff_id
         warnings_list = []
+        created_loan_nos = []
 
         for idx, item in enumerate(data.cart_items or [], start=1):
             try:
@@ -2171,6 +2172,8 @@ def settle_with_otp(data: SettleWithOtpPayload):
 
                         if loan_ins.data:
                             l_id = loan_ins.data[0]["id"]
+                            created_loan_nos.append(l_no)
+
                             p_items = p_meta.get("items") or []
                             if p_items:
                                 supabase.table("mg_gold_loan_items").insert([
@@ -2196,22 +2199,6 @@ def settle_with_otp(data: SettleWithOtpPayload):
                                 "is_loan_closed": False
                             }).execute()
 
-                            if target_visit_id and l_no:
-                                try:
-                                    v_cur = supabase.table("mg_customer_visits").select("actions_summary").eq("id", target_visit_id).execute().data
-                                    cur_sum = (v_cur[0].get("actions_summary") or "") if v_cur else ""
-                                    if "புதிய அடகு #" in cur_sum:
-                                        upd_sum = re.sub(r"நகைக்கடன்\s*\(\s*புதிய அடகு #\d+\s*\)", f"நகைக்கடன் ({l_no})", cur_sum, count=1)
-                                        if upd_sum == cur_sum:
-                                            upd_sum = re.sub(r"புதிய அடகு #\d+", l_no, cur_sum, count=1)
-                                    elif f"நகைக்கடன் ({l_no})" not in cur_sum:
-                                        upd_sum = f"{cur_sum}, நகைக்கடன் ({l_no})".strip(", ")
-                                    else:
-                                        upd_sum = cur_sum
-                                    supabase.table("mg_customer_visits").update({"actions_summary": upd_sum}).eq("id", target_visit_id).execute()
-                                except Exception:
-                                    pass
-
                     if loan_amt_val > 0 and l_no:
                         try:
                             record_incentive_points(
@@ -2225,7 +2212,7 @@ def settle_with_otp(data: SettleWithOtpPayload):
                             )
                         except Exception as inc_err:
                             warnings_list.append(f"Item #{idx} Incentive warning: {str(inc_err)}")
-                            
+
                 if item.get("is_repayment") is True:
                     loan_id = item.get("loan_id")
                     action_type = item.get("action_type")
@@ -2269,7 +2256,6 @@ def settle_with_otp(data: SettleWithOtpPayload):
                             update_fields["status"] = "CLOSED"
                             update_fields["closed_date"] = txn_date
 
-                        # முதலில் கடன் நிலுவை & CLOSED நிலையை 3 முறை Retry பாதுகாப்புடன் கட்டாயம் சேமித்தல்
                         _retry_db_call(
                             lambda: supabase.table("mg_gold_loans").update(update_fields).eq("id", loan_id).execute()
                         )
@@ -2580,7 +2566,7 @@ def settle_with_otp(data: SettleWithOtpPayload):
                                 )
                             except Exception as inc_err:
                                 warnings_list.append(f"RD join incentive warning: {str(inc_err)}")
-                                
+
                 elif item.get("is_si_account") and item.get("si_meta"):
                     sm = item["si_meta"]
                     s_mode = sm.get("mode")
@@ -2635,30 +2621,20 @@ def settle_with_otp(data: SettleWithOtpPayload):
             except Exception as item_err:
                 warnings_list.append(f"Item #{idx} error: {str(item_err)}")
 
-        # 👇 இங்கே ஒட்டவும் (return வரிக்கு நேர் மேலே) 👇
-        if target_visit_id:
+        # ✅ புதிதாக உருவான உண்மையான நகைக்கடன் எண்களை actions_summary-ல் நிரந்தரமாகச் சேமித்தல்
+        if target_visit_id and created_loan_nos:
             try:
-                v_loans = (
-                    supabase.table("mg_gold_loans")
-                    .select("loan_no")
-                    .eq("visit_id", target_visit_id)
-                    .neq("status", "CANCELLED")
-                    .order("id", desc=False)
+                final_summary = data.actions_summary or ""
+                for real_lno in created_loan_nos:
+                    final_summary = re.sub(r"புதிய அடகு #\d+", real_lno, final_summary, count=1)
+                _retry_db_call(
+                    lambda vid=target_visit_id, fs=final_summary: supabase.table("mg_customer_visits")
+                    .update({"actions_summary": fs})
+                    .eq("id", vid)
                     .execute()
-                    .data or []
                 )
-                real_lnos = [str(x.get("loan_no") or "").strip() for x in v_loans if x.get("loan_no")]
-                if real_lnos:
-                    v_row = supabase.table("mg_customer_visits").select("actions_summary").eq("id", target_visit_id).execute().data
-                    s_txt = (v_row[0].get("actions_summary") or "") if v_row else ""
-                    for r_no in real_lnos:
-                        if "புதிய அடகு #" in s_txt:
-                            s_txt = re.sub(r"புதிய அடகு #\d+", r_no, s_txt, count=1)
-                    supabase.table("mg_customer_visits").update({"actions_summary": s_txt}).eq("id", target_visit_id).execute()
             except Exception:
                 pass
-        # 👆 இத்துடன் முடிகிறது 👆
-                
 
         return {
             "status": "success",

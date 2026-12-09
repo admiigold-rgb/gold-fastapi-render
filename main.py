@@ -1548,6 +1548,36 @@ def get_cash_day_report(branch_id: int, date_str: str):
                 })
         except Exception as t_err:
             print("Treasury report err:", t_err)
+        # ✅ குறிப்பிட்ட txn_date == date_str கொண்ட அங்கீகரிக்கப்பட்ட இதர வரவுகள் (Other Income - Cash)
+        try:
+            inc_res = (
+                supabase.table("mg_other_incomes")
+                .select("*")
+                .eq("branch_id", branch_id)
+                .eq("txn_date", date_str)
+                .eq("status", "APPROVED")
+                .execute()
+            )
+            for inc in (inc_res.data or []):
+                amt = float(inc.get("amount") or 0.0)
+                inc_time = inc.get("created_at")
+                t_str = _to_ist_hhmm(inc_time)
+                tot_cash_in += amt
+
+                unified_entries.append({
+                    "time": t_str,
+                    "visit_no": "-",
+                    "entry_type": "இதர வரவு",
+                    "party_name": inc.get("income_head") or "இதர வரவு",
+                    "activity": inc.get("remarks") or "அங்கீகரிக்கப்பட்ட இதர வரவு",
+                    "gross_in": amt,
+                    "gross_out": 0.0,
+                    "cash_change": amt,
+                    "bank_change": 0.0,
+                    "raw_time": inc_time
+                })
+        except Exception as inc_err:
+            print("Other income report err:", inc_err)
 
         unified_entries.sort(key=lambda x: str(x.get("raw_time") or ""))
         calc_closing = opening_bal + tot_cash_in - tot_cash_out
@@ -1630,11 +1660,12 @@ def close_cash_day(data: dict):
         pend_v = supabase.table("mg_customer_visits").select("id").eq("branch_id", branch_id).eq("transaction_date", business_date).eq("status", "PENDING_HQ").execute().data or []
         pend_e = supabase.table("mg_branch_expenses").select("id").eq("branch_id", branch_id).eq("transaction_date", business_date).eq("status", "PENDING").execute().data or []
         pend_t = supabase.table("mg_treasury_transfers").select("id").eq("branch_id", branch_id).eq("transaction_date", business_date).eq("status", "PENDING").execute().data or []
+        pend_i = supabase.table("mg_other_incomes").select("id").eq("branch_id", branch_id).eq("txn_date", business_date).eq("status", "PENDING").execute().data or []
 
-        if pend_v or pend_e or pend_t:
+        if pend_v or pend_e or pend_t or pend_i:
             raise HTTPException(
                 status_code=400,
-                detail=f"⚠️ {business_date} தேதியில் தலைமையக ஒப்புதல் நிலுவையில் உள்ளது! (வருகை: {len(pend_v)}, செலவு: {len(pend_e)}, பணப் பரிமாற்றம்: {len(pend_t)}). முதலில் பென்டிங்கைச் சரிசெய்த பின் மாலை கணக்கு முடிக்கவும்."
+                detail=f"⚠️ {business_date} தேதியில் தலைமையக ஒப்புதல் நிலுவையில் உள்ளது! (வருகை: {len(pend_v)}, செலவு: {len(pend_e)}, பணப் பரிமாற்றம்: {len(pend_t)}, இதர வரவு: {len(pend_i)}). முதலில் பென்டிங்கைச் சரிசெய்த பின் மாலை கணக்கு முடிக்கவும்."
             )
 
         diff = round(closing_balance - calc_sys_cash, 2)
@@ -5464,6 +5495,33 @@ def get_counter_hq_approval_status(branch_id: int = 1, date_str: Optional[str] =
                     pending.append(item_obj)
         except Exception as e:
             print("Counter pending treasury error:", e)
+
+        # 4. பென்டிங் & நிராகரிக்கப்பட்ட இதர வரவுகள் (Other Incomes)
+        try:
+            i_res = (
+                supabase.table("mg_other_incomes")
+                .select("id, income_head, amount, remarks, status, txn_date, created_at")
+                .eq("branch_id", branch_id)
+                .eq("txn_date", target_date)
+                .in_("status", ["PENDING", "REJECTED"])
+                .execute()
+                .data or []
+            )
+            for inc in i_res:
+                st = str(inc.get("status") or "").strip().upper()
+                amt = float(inc.get("amount") or 0)
+                head = inc.get("income_head") or "இதர வரவு"
+                item_obj = {
+                    "type": "OTHER_INCOME",
+                    "title": f"வரவு — {head}",
+                    "detail": f"₹{amt:,.0f}"
+                }
+                if st == "REJECTED":
+                    rejected.append(item_obj)
+                else:
+                    pending.append(item_obj)
+        except Exception as e:
+            print("Counter pending other incomes error:", e)
 
         return {"status": "success", "pending": pending, "rejected": rejected}
     except Exception as e:
@@ -9637,6 +9695,10 @@ def create_branch_other_income(payload: dict):
     if not branch_id or not income_head or amount <= 0:
         raise HTTPException(status_code=400, detail="கிளை, வருமானத் தலைப்பு மற்றும் சரியான தொகையை உள்ளிடவும்.")
 
+    day_chk = supabase.table("mg_branch_cash_days").select("status").eq("branch_id", branch_id).eq("business_date", txn_date).execute()
+    if day_chk.data and day_chk.data[0].get("status") == "CLOSED":
+        raise HTTPException(status_code=400, detail=f"⚠️ {txn_date} நாளுக்கான மாலை கணக்கு ஏற்கனவே பூட்டப்பட்டுவிட்டது!")
+
     res = supabase.table("mg_other_incomes").insert({
         "branch_id": branch_id,
         "txn_date": txn_date,
@@ -9653,8 +9715,6 @@ def create_branch_other_income(payload: dict):
         "message": f"₹{amount:,.2f} ({income_head}) வரவுப் பதிவு HQ ஒப்புதலுக்கு அனுப்பப்பட்டது!",
         "data": res.data[0] if res.data else {}
     }
-
-
 @app.get("/api/branch/incomes")
 def get_branch_other_incomes(branch_id: int, date_str: str = ""):
     q = supabase.table("mg_other_incomes").select("*").eq("branch_id", branch_id)

@@ -22158,5 +22158,257 @@
     }, true);
   })();
 </script>
+  <!-- 💵 OTHER INCOME / RECEIPT MODULE (CASH + HO APPROVAL) -->
+<div id="branchOtherIncomeModal" class="fixed inset-0 bg-slate-900/75 backdrop-blur-sm hidden items-center justify-center p-3 z-50 overflow-y-auto">
+  <div class="bg-white rounded-3xl p-5 max-w-2xl w-full shadow-2xl space-y-4 border-2 border-emerald-500 my-auto max-h-[92vh] overflow-y-auto">
+    <div class="flex justify-between items-center border-b border-emerald-100 pb-2.5">
+      <div>
+        <h3 class="text-base font-extrabold text-emerald-900">💵 இதர வரவு / வருமானப் பதிவு (Other Income - Cash)</h3>
+        <p class="text-[11px] text-slate-500">ரொக்க வரவுப் பதிவு ➔ தலைமையக (HO) ஒப்புதலுக்குப் பின் அன்றைய கணக்கில் சேரும்</p>
+      </div>
+      <button type="button" onclick="window.closeOtherIncomeModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2 cursor-pointer">✕</button>
+    </div>
+
+    <!-- புதிய வரவுப் படிவம் -->
+    <div class="bg-emerald-50/70 p-4 rounded-2xl border-2 border-emerald-200 space-y-3 text-xs">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">வருமானத் தலைப்பு (Income Head) *</label>
+          <select id="inc_other_head" class="w-full border-2 border-emerald-300 p-2 rounded-xl bg-white font-bold text-emerald-950">
+            <option value="ஆவணக் கட்டணம்">📄 ஆவணக் கட்டணம் (Document Charges)</option>
+            <option value="பழைய பொருள் விற்பனை">♻️ பழைய பொருள் விற்பனை (Old Item Sale)</option>
+            <option value="நகை சரிபார்த்தல்">🔍 நகை சரிபார்த்தல் (Jewel Testing)</option>
+            <option value="இதர வரவு">💰 இதர வரவு (Other Income)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">ரொக்கத் தொகை (Cash Amount ₹) *</label>
+          <input type="number" step="0.01" id="inc_other_amount" placeholder="எ.கா: 500" class="w-full border-2 border-emerald-300 p-2 rounded-xl bg-white font-black text-emerald-800">
+        </div>
+      </div>
+      <div>
+        <label class="block font-bold text-slate-700 mb-1">விவரம் / குறிப்பு (Remarks) *</label>
+        <input type="text" id="inc_other_remarks" placeholder="எ.கா: வாடிக்கையாளர் பெயர் / ரசீது விவரம்..." class="w-full border border-emerald-300 p-2 rounded-xl bg-white">
+      </div>
+      <div class="flex justify-end">
+        <button type="button" id="btnSubmitOtherIncome" onclick="window.submitBranchOtherIncome()" style="background-color:#059669;color:#fff;" class="px-5 py-2 rounded-xl font-black shadow cursor-pointer">
+          🚀 HO ஒப்புதலுக்கு அனுப்பு
+        </button>
+      </div>
+    </div>
+
+    <!-- அன்றைய வரவுப் பதிவுகள் பட்டியல் -->
+    <div class="space-y-2 text-xs">
+      <div class="flex justify-between items-center">
+        <span class="font-black text-slate-800">📋 அன்றைய இதர வரவுப் பதிவுகள்:</span>
+        <button type="button" onclick="window.loadBranchOtherIncomes()" class="px-2.5 py-1 bg-emerald-100 text-emerald-900 rounded-lg font-bold cursor-pointer">🔄 புதுப்பி</button>
+      </div>
+      <div class="overflow-x-auto border border-emerald-200 rounded-xl">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-emerald-100 text-emerald-950">
+            <tr>
+              <th class="p-2">தலைப்பு</th>
+              <th class="p-2">குறிப்பு</th>
+              <th class="p-2 text-right">தொகை (₹)</th>
+              <th class="p-2 text-center">HO நிலை</th>
+            </tr>
+          </thead>
+          <tbody id="branchOtherIncomeTbody" class="divide-y divide-emerald-100"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function initOtherIncomeModule() {
+    if (window._otherIncomeModuleReady) return;
+    window._otherIncomeModuleReady = true;
+
+    // 1. கவுண்ட்டரில் 'செலவுப் பதிவு (Expenses)' பொத்தானுக்கு அருகில் '💵 வரவுப் பதிவு (Income)' பொத்தான் சேர்த்தல்
+    function injectCounterIncomeButton() {
+      if (document.getElementById('btnOpenOtherIncomeModal')) return;
+      const counterTab = document.getElementById('counterTab');
+      if (!counterTab) return;
+
+      const btns = Array.from(counterTab.querySelectorAll('button'));
+      const expBtn = btns.find(b => {
+        const t = (b.textContent || '').trim();
+        return t.includes('Expenses') || t.includes('செலவுப் பதிவு');
+      });
+      if (!expBtn) return;
+
+      const incBtn = document.createElement('button');
+      incBtn.type = 'button';
+      incBtn.id = 'btnOpenOtherIncomeModal';
+      incBtn.className = expBtn.className;
+      incBtn.style.cssText = 'background-color:#059669; color:#ffffff; border:1.5px solid #047857; font-weight:800; cursor:pointer;';
+      incBtn.innerHTML = '💵 வரவுப் பதிவு (Income)';
+      incBtn.onclick = () => window.openOtherIncomeModal();
+      expBtn.insertAdjacentElement('afterend', incBtn);
+    }
+
+    // 2. HQ Approvals பக்கத்தில் 'இதர வரவு ஒப்புதல்' பகுதி சேர்த்தல்
+    function injectHqIncomeApprovalSection() {
+      if (document.getElementById('hqPendingOtherIncomesSection')) return;
+      const expTbody = document.getElementById('pendingExpensesTableBody');
+      if (!expTbody) return;
+      const expBox = expTbody.closest('div.space-y-2') || expTbody.closest('div.bg-white');
+      if (!expBox) return;
+
+      const sec = document.createElement('div');
+      sec.id = 'hqPendingOtherIncomesSection';
+      sec.className = 'bg-white p-4 rounded-2xl border-2 border-emerald-300 shadow-xs space-y-2 mt-4';
+      sec.innerHTML = `
+        <div class="flex justify-between items-center border-b border-emerald-100 pb-2">
+          <h3 class="text-sm font-black text-emerald-900">💵 கிளை இதர வரவு / வருமான ஒப்புதல்கள் (Pending Other Incomes - Cash)</h3>
+          <button type="button" onclick="window.loadHqPendingOtherIncomes()" class="px-3 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-950 rounded-xl text-xs font-black cursor-pointer">🔄 புதுப்பி</button>
+        </div>
+        <div class="overflow-x-auto border border-emerald-200 rounded-xl">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-emerald-50 text-emerald-950 border-b border-emerald-200">
+              <tr>
+                <th class="p-2.5 font-bold">கிளை & தேதி</th>
+                <th class="p-2.5 font-bold">வருமானத் தலைப்பு</th>
+                <th class="p-2.5 font-bold">குறிப்பு</th>
+                <th class="p-2.5 text-right font-bold">ரொக்கம் (₹)</th>
+                <th class="p-2.5 text-center font-bold">HO செயல்</th>
+              </tr>
+            </thead>
+            <tbody id="pendingOtherIncomesTableBody" class="divide-y divide-emerald-100 text-slate-700">
+              <tr><td colspan="5" class="p-4 text-center text-slate-400">ஏற்றப்படுகிறது...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      `;
+      expBox.insertAdjacentElement('afterend', sec);
+      window.loadHqPendingOtherIncomes();
+    }
+
+    window.openOtherIncomeModal = function() {
+      const m = document.getElementById('branchOtherIncomeModal');
+      if (!m) return;
+      m.classList.remove('hidden');
+      m.style.display = 'flex';
+      window.loadBranchOtherIncomes();
+    };
+
+    window.closeOtherIncomeModal = function() {
+      const m = document.getElementById('branchOtherIncomeModal');
+      if (m) { m.classList.add('hidden'); m.style.display = 'none'; }
+    };
+
+    window.submitBranchOtherIncome = async function() {
+      const head = document.getElementById('inc_other_head')?.value || '';
+      const amt = parseFloat(document.getElementById('inc_other_amount')?.value) || 0;
+      const rem = (document.getElementById('inc_other_remarks')?.value || '').trim();
+      const branchId = parseInt(document.getElementById('active_branch_id')?.value) || window.currentUser?.branch_id || 1;
+      const txnDate = document.getElementById('txn_date')?.value || new Date().toISOString().split('T')[0];
+
+      if (amt <= 0) return alert('சரியான ரொக்கத் தொகையை உள்ளிடவும்.');
+      if (!rem) return alert('விவரம் / குறிப்பைக் கட்டாயம் உள்ளிடவும்.');
+
+      const res = await fetch('/api/branch/income/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          branch_id: branchId,
+          txn_date: txnDate,
+          income_head: head,
+          amount: amt,
+          remarks: rem,
+          staff_id: window.currentUser?.id || 1
+        })
+      });
+      const out = await res.json();
+      alert(res.ok ? '✅ ' + out.message : '❌ ' + (out.detail || 'பிழை'));
+      if (res.ok) {
+        document.getElementById('inc_other_amount').value = '';
+        document.getElementById('inc_other_remarks').value = '';
+        window.loadBranchOtherIncomes();
+      }
+    };
+
+    window.loadBranchOtherIncomes = async function() {
+      const tbody = document.getElementById('branchOtherIncomeTbody');
+      if (!tbody) return;
+      const branchId = parseInt(document.getElementById('active_branch_id')?.value) || window.currentUser?.branch_id || 1;
+      const txnDate = document.getElementById('txn_date')?.value || new Date().toISOString().split('T')[0];
+
+      try {
+        const res = await fetch(`/api/branch/incomes?branch_id=${branchId}&date_str=${txnDate}&t=${Date.now()}`);
+        const out = await res.json();
+        const rows = out.data || [];
+        if (!rows.length) {
+          tbody.innerHTML = `<tr><td colspan="4" class="p-4 text-center text-slate-400 font-bold">இன்று இதர வரவுப் பதிவுகள் ஏதுமில்லை</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = rows.map(r => {
+          const st = r.status || 'PENDING';
+          const badge = st === 'APPROVED'
+            ? `<span class="px-2 py-0.5 bg-emerald-100 text-emerald-900 rounded font-black text-[10px]">✅ APPROVED</span>`
+            : (st === 'REJECTED'
+              ? `<span class="px-2 py-0.5 bg-rose-100 text-rose-900 rounded font-black text-[10px]">❌ REJECTED</span>`
+              : `<span class="px-2 py-0.5 bg-amber-100 text-amber-950 rounded font-black text-[10px]">⏳ HO PENDING</span>`);
+          return `
+            <tr>
+              <td class="p-2 font-bold text-emerald-950">${r.income_head}</td>
+              <td class="p-2 text-slate-600">${r.remarks || '-'}</td>
+              <td class="p-2 text-right font-mono font-black text-emerald-700">₹ ${Number(r.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+              <td class="p-2 text-center">${badge}</td>
+            </tr>
+          `;
+        }).join('');
+      } catch (e) {}
+    };
+
+    window.loadHqPendingOtherIncomes = async function() {
+      const tbody = document.getElementById('pendingOtherIncomesTableBody');
+      if (!tbody) return;
+      try {
+        const res = await fetch('/api/hq/pending-incomes?t=' + Date.now());
+        const out = await res.json();
+        const rows = out.data || [];
+        if (!rows.length) {
+          tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-slate-400 font-semibold">நிலுவையில் உள்ள இதர வரவுப் பதிவுகள் இல்லை</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = rows.map(r => `
+          <tr>
+            <td class="p-2.5 font-bold text-brand-violet">${r.branch_name}<br><span class="font-mono text-[10px] text-slate-500">${r.txn_date}</span></td>
+            <td class="p-2.5 font-bold text-emerald-950">${r.income_head}</td>
+            <td class="p-2.5">${r.remarks || '-'}</td>
+            <td class="p-2.5 text-right font-mono font-black text-emerald-700">₹ ${Number(r.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+            <td class="p-2.5 text-center space-x-1 whitespace-nowrap">
+              <button type="button" onclick="window.decideHqOtherIncome(${r.id}, 'APPROVE')" style="background-color:#059669;color:#fff;" class="px-3 py-1 rounded-lg font-black text-[11px] shadow cursor-pointer">✓ Approve</button>
+              <button type="button" onclick="window.decideHqOtherIncome(${r.id}, 'REJECT')" style="background-color:#dc2626;color:#fff;" class="px-2.5 py-1 rounded-lg font-bold text-[11px] cursor-pointer">✕ Reject</button>
+            </td>
+          </tr>
+        `).join('');
+      } catch (e) {}
+    };
+
+    window.decideHqOtherIncome = async function(id, action) {
+      if (!confirm(action === 'APPROVE' ? 'இந்த இதர வரவுக்கு HO ஒப்புதல் அளிக்கவா?' : 'இந்த இதர வரவை நிராகரிக்கவா?')) return;
+      const res = await fetch('/api/hq/approve-income', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ income_id: id, action: action, admin_id: window.currentUser?.id || 1 })
+      });
+      const out = await res.json();
+      alert(out.message || 'நிறைவேற்றப்பட்டது');
+      window.loadHqPendingOtherIncomes();
+    };
+
+    setInterval(() => {
+      injectCounterIncomeButton();
+      injectHqIncomeApprovalSection();
+    }, 1000);
+    setTimeout(() => {
+      injectCounterIncomeButton();
+      injectHqIncomeApprovalSection();
+    }, 500);
+  })();
+</script>
 </body>
 </html>

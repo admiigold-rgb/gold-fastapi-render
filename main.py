@@ -9622,3 +9622,80 @@ def merge_split_packet_for_branch(data: MergeSplitPacketPayload):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"பாக்கெட் இணைப்புப் பிழை: {str(e)}")
+
+# ==================== 💵 OTHER INCOME / RECEIPT (CASH + HQ APPROVAL) ====================
+
+@app.post("/api/branch/income/create")
+def create_branch_other_income(payload: dict):
+    branch_id = int(payload.get("branch_id") or 0)
+    txn_date = str(payload.get("txn_date") or datetime.now().strftime("%Y-%m-%d")).strip()
+    income_head = str(payload.get("income_head") or "").strip()
+    amount = float(payload.get("amount") or 0)
+    remarks = str(payload.get("remarks") or "").strip()
+    staff_id = int(payload.get("staff_id") or 1)
+
+    if not branch_id or not income_head or amount <= 0:
+        raise HTTPException(status_code=400, detail="கிளை, வருமானத் தலைப்பு மற்றும் சரியான தொகையை உள்ளிடவும்.")
+
+    res = supabase.table("mg_other_incomes").insert({
+        "branch_id": branch_id,
+        "txn_date": txn_date,
+        "income_head": income_head,
+        "amount": amount,
+        "payment_mode": "CASH",
+        "remarks": remarks,
+        "status": "PENDING",
+        "created_by": staff_id,
+    }).execute()
+
+    return {
+        "status": "success",
+        "message": f"₹{amount:,.2f} ({income_head}) வரவுப் பதிவு HQ ஒப்புதலுக்கு அனுப்பப்பட்டது!",
+        "data": res.data[0] if res.data else {}
+    }
+
+
+@app.get("/api/branch/incomes")
+def get_branch_other_incomes(branch_id: int, date_str: str = ""):
+    q = supabase.table("mg_other_incomes").select("*").eq("branch_id", branch_id)
+    if date_str:
+        q = q.eq("txn_date", date_str)
+    rows = q.order("id", desc=True).limit(50).execute().data or []
+    return {"status": "success", "data": rows}
+
+
+@app.get("/api/hq/pending-incomes")
+def get_hq_pending_other_incomes():
+    rows = (
+        supabase.table("mg_other_incomes")
+        .select("*")
+        .eq("status", "PENDING")
+        .order("id", desc=True)
+        .execute()
+        .data or []
+    )
+    branches = supabase.table("mg_branches").select("id, branch_name").execute().data or []
+    b_map = {b["id"]: b["branch_name"] for b in branches}
+    for r in rows:
+        r["branch_name"] = b_map.get(r.get("branch_id"), f"Branch #{r.get('branch_id')}")
+    return {"status": "success", "data": rows}
+
+
+@app.post("/api/hq/approve-income")
+def approve_or_reject_other_income(payload: dict):
+    income_id = int(payload.get("income_id") or 0)
+    action = str(payload.get("action") or "").upper()
+    admin_id = int(payload.get("admin_id") or 1)
+
+    if not income_id or action not in ("APPROVE", "REJECT"):
+        raise HTTPException(status_code=400, detail="தவறான கோரிக்கை.")
+
+    new_status = "APPROVED" if action == "APPROVE" else "REJECTED"
+    supabase.table("mg_other_incomes").update({
+        "status": new_status,
+        "approved_by": admin_id,
+        "approved_at": datetime.now().isoformat(),
+    }).eq("id", income_id).execute()
+
+    msg = "✅ இதர வரவு HQ ஒப்புதல் வழங்கப்பட்டது!" if action == "APPROVE" else "❌ இதர வரவு நிராகரிக்கப்பட்டது."
+    return {"status": "success", "message": msg}

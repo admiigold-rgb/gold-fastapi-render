@@ -1125,7 +1125,7 @@
       const out = await res.json();
       const ag = out.agent;
       currentAgent = ag;
-      localStorage.setItem('mg_agent_session', JSON.stringify(ag));
+      saveAgentSessionLight(ag);
       if (out.branches && out.branches.length) cachedBranches = out.branches;
 
       document.getElementById('hdrAgentName').textContent = `${ag.full_name} (${ag.agent_code})`;

@@ -611,8 +611,9 @@
             <input type="text" id="leadIdNo" onblur="checkCustomerStatusLive()" class="input-box" />
           </div>
           <div>
+            <div>
             <label class="field-label">தேவையான புராடக்ட் *</label>
-            <select id="leadProduct" class="select-box">
+            <select id="leadProduct" onchange="onLeadProductChange()" class="select-box">
               <option value="GL_NEW">நகைக்கடன் (Gold Loan)</option>
               <option value="OLD_GOLD">பழைய தங்கம் விற்பனை (GP)</option>
               <option value="GOLD_SALE">புதிய நகை வாங்குதல் (GS)</option>
@@ -620,6 +621,10 @@
               <option value="RD_JOIN">தொடர்வைப்புத் திட்டம் (RD)</option>
               <option value="FD_NEW">நிலையான முதலீடு (SI / FD)</option>
             </select>
+          </div>
+          <div id="leadSchemeWrap" class="hidden">
+            <label class="field-label">திட்டம் தேர்வு (Select Scheme) *</label>
+            <select id="leadScheme" class="select-box"></select>
           </div>
           <div>
             <label class="field-label">விரும்பும் கிளை (Preferred Branch) *</label>
@@ -629,7 +634,7 @@
             <label class="field-label">உத்தேச தொகை (₹) / கிராம்</label>
             <input type="number" id="leadExpectedVal" class="input-box" placeholder="எ.கா: 50000" />
           </div>
-          <div class="col-span-3">
+            <div class="col-span-3">
             <label class="field-label">வாடிக்கையாளர் முழு முகவரி *</label>
             <input type="text" id="leadAddress" class="input-box" placeholder="வீட்டு எண், தெரு, ஊர்..." />
           </div>
@@ -717,6 +722,38 @@
   <script>
     let currentAgent = null;
     let cachedBranches = [];
+    let cachedSchemes = { gss_schemes: [], rd_schemes: [] };
+
+    async function loadAgentSchemes() {
+      try {
+        const res = await fetch('/api/agent/schemes?t=' + Date.now());
+        const out = await res.json();
+        if (out.status === 'success') {
+          cachedSchemes = {
+            gss_schemes: out.gss_schemes || [],
+            rd_schemes: out.rd_schemes || []
+          };
+          onLeadProductChange();
+        }
+      } catch (e) {}
+    }
+
+    function onLeadProductChange() {
+      const pCode = document.getElementById('leadProduct')?.value || '';
+      const wrap = document.getElementById('leadSchemeWrap');
+      const sel = document.getElementById('leadScheme');
+      if (!wrap || !sel) return;
+
+      if (pCode === 'GSS_JOIN' || pCode === 'RD_JOIN') {
+        const list = pCode === 'GSS_JOIN' ? cachedSchemes.gss_schemes : cachedSchemes.rd_schemes;
+        sel.innerHTML = list.map(s => `<option value="${s.id}">${escHtml(s.scheme_name)}</option>`).join('')
+          || '<option value="">திட்டங்கள் இல்லை</option>';
+        wrap.classList.remove('hidden');
+      } else {
+        wrap.classList.add('hidden');
+        sel.innerHTML = '';
+      }
+    }
 
     function escHtml(str) {
       return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -925,6 +962,8 @@
           mobile: document.getElementById('leadMobile').value,
           aadhaar_or_id_no: document.getElementById('leadIdNo').value,
           product_code: document.getElementById('leadProduct').value,
+          scheme_id: document.getElementById('leadScheme')?.value || null,
+          scheme_name: document.getElementById('leadScheme')?.selectedOptions?.[0]?.text || null,
           expected_amount_or_grams: document.getElementById('leadExpectedVal').value,
           customer_address: document.getElementById('leadAddress').value
         };
@@ -945,6 +984,66 @@
       }
     }
 
+    async function loadAgentDashboard() {
+      document.getElementById('authContainer').classList.add('hidden');
+      document.getElementById('dashboardContainer').classList.remove('hidden');
+      document.getElementById('agentHeaderBadge').classList.remove('hidden');
+
+      await loadAgentSchemes();
+
+      const res = await fetch(`/api/agent/${currentAgent.id}/dashboard?t=${Date.now()}`);
+      const out = await res.json();
+      const ag = out.agent;
+      currentAgent = ag;
+      saveAgentSessionLight(ag);
+      if (out.branches && out.branches.length) cachedBranches = out.branches;
+
+      document.getElementById('hdrAgentName').textContent = `${ag.full_name} (${ag.agent_code})`;
+      document.getElementById('hdrAgentLevel').textContent = `Level ${ag.agent_level}: ${ag.level_title}`;
+
+      document.getElementById('kpiTotalEarned').textContent = `₹${Number(out.summary.total_earned).toLocaleString('en-IN')}`;
+      document.getElementById('kpiHalf1').textContent = `₹${Number(out.summary.unpaid_half_1).toLocaleString('en-IN')}`;
+      document.getElementById('kpiHalf2').textContent = `₹${Number(out.summary.unpaid_half_2).toLocaleString('en-IN')}`;
+      document.getElementById('kpiLeadsGroup').textContent = `${out.summary.converted_leads} / ${out.summary.sub_agents_count} ஏஜென்ட்`;
+
+      const brSel = document.getElementById('leadBranch');
+      brSel.innerHTML = (out.branches || []).filter(b => b.id > 1).map(b => `<option value="${b.id}">${b.branch_name}</option>`).join('');
+
+      document.getElementById('agentLeadsTbody').innerHTML = (out.leads || []).map(l => `
+        <tr>
+          <td>
+            <b>${escHtml(l.customer_name)}</b> (${escHtml(l.mobile)})<br>
+            <span class="badge ${l.is_existing_customer ? 'badge-old' : 'badge-new'}">${l.is_existing_customer ? 'பழைய வாடிக்கையாளர்' : 'புதிய வாடிக்கையாளர்'}</span>
+            <span style="font-size:11px;color:#475569;">• ${escHtml(l.product_code)}${l.scheme_name ? ' (' + escHtml(l.scheme_name) + ')' : ''}</span>
+          </td>
+          <td>${escHtml(l.branch_name)}</td>
+          <td><span class="badge badge-status">${escHtml(l.status)}</span> ${l.business_ref_no ? '<br><b>' + escHtml(l.business_ref_no) + '</b>' : ''}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="3" style="text-align:center;color:#94a3b8;padding:16px;">பதிவுகள் இல்லை</td></tr>';
+
+      document.getElementById('agentCommsTbody').innerHTML = (out.commissions || []).map(c => `
+        <tr>
+          <td><b>${escHtml(c.biz_month)}</b><br><span style="color:#475569;">${escHtml(c.remarks || c.commission_type)}</span></td>
+          <td class="text-right"><b>₹${Number(c.gross_commission).toFixed(2)}</b></td>
+          <td class="text-right" style="font-size:11px;">1st: ₹${c.half_1_amount} ${c.half_1_paid ? '✅' : '⏳'}<br>2nd: ₹${c.half_2_amount} ${c.half_2_paid ? '✅' : '⏳'}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="3" style="text-align:center;color:#94a3b8;padding:16px;">கமிஷன் பதிவுகள் இல்லை</td></tr>';
+
+      document.getElementById('agentRulesTbody').innerHTML = (out.rules || []).map(r => {
+        const unit = r.calc_type === 'PERCENT' ? '%' : (r.calc_type === 'PER_GRAM' ? ' ₹/g' : ' ₹');
+        return `
+          <tr>
+            <td><b>${escHtml(r.product_name)}</b></td>
+            <td>${escHtml(r.calc_type)}</td>
+            <td class="text-right">${r.l1_rate}${unit}</td>
+            <td class="text-right">${r.l2_rate}${unit}</td>
+            <td class="text-right">${r.l3_rate}${unit}</td>
+            <td class="text-right"><b>${r.l4_rate}${unit}</b></td>
+          </tr>
+        `;
+      }).join('');
+    }
+    
     function getBranchNameById(bid) {
       const found = cachedBranches.find(b => Number(b.id) === Number(bid));
       return found ? `${found.branch_name} (${found.branch_code})` : 'Nagercoil Head Office';

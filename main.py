@@ -9777,3 +9777,532 @@ def approve_or_reject_other_income(payload: dict):
 
     msg = "✅ இதர வரவு HQ ஒப்புதல் வழங்கப்பட்டது!" if action == "APPROVE" else "❌ இதர வரவு நிராகரிக்கப்பட்டது."
     return {"status": "success", "message": msg}
+
+# ==============================================================================
+# 🤝 AGENT REFERRAL, 4-LEVEL HIERARCHY & 50/50 ROLLING PAYOUT ENGINE (/agent)
+# ==============================================================================
+
+@app.get("/agent", include_in_schema=False)
+def serve_agent_portal():
+    if os.path.exists("static/agent.html"):
+        return FileResponse(
+            "static/agent.html",
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+        )
+    raise HTTPException(status_code=404, detail="Agent portal page not found.")
+
+
+def _norm_mobile_10(mob: str) -> str:
+    digits = re.sub(r"\D", "", str(mob or ""))
+    return digits[-10:] if len(digits) >= 10 else digits
+
+
+def _norm_id_str(val: str) -> str:
+    return re.sub(r"[\s\-]", "", str(val or "")).upper()
+
+
+def _check_existing_customer_by_mobile_or_id(mobile: str, id_no: str):
+    """மொபைல் எண் அல்லது ஆதார்/அடையாள எண் இரண்டில் ஏதேனும் ஒன்று பொருந்தினாலும் பழைய வாடிக்கையாளராகக் கண்டறிதல்"""
+    m10 = _norm_mobile_10(mobile)
+    id_clean = _norm_id_str(id_no)
+
+    if len(m10) == 10:
+        c_mob = supabase.table("mg_customers").select("id, name, mobile, id_proof_no").ilike("mobile", f"%{m10}%").limit(1).execute().data or []
+        if c_mob:
+            return True, c_mob[0]["id"], c_mob[0].get("name") or "Existing Customer"
+
+    if id_clean and len(id_clean) >= 6:
+        c_id = supabase.table("mg_customers").select("id, name, mobile, id_proof_no").ilike("id_proof_no", f"%{id_clean}%").limit(1).execute().data or []
+        if c_id:
+            return True, c_id[0]["id"], c_id[0].get("name") or "Existing Customer"
+
+    return False, None, None
+
+
+def _recalculate_agent_level(agent_id: int):
+    """வணிக அளவு & இணைத்த ஏஜென்ட்கள் எண்ணிக்கை அடிப்படையில் 4 நிலைப் பதவி உயர்வு"""
+    try:
+        ag_res = supabase.table("mg_agents").select("*").eq("id", agent_id).execute().data or []
+        if not ag_res:
+            return
+        ag = ag_res[0]
+        cur_lvl = int(ag.get("agent_level") or 1)
+
+        leads = supabase.table("mg_agent_leads").select("actual_business_value").eq("agent_id", agent_id).eq("status", "CONVERTED").execute().data or []
+        conv_count = len(leads)
+        total_biz = sum(float(x.get("actual_business_value") or 0) for x in leads)
+
+        sub_agents = supabase.table("mg_agents").select("id").eq("parent_agent_id", agent_id).eq("status", "APPROVED").execute().data or []
+        sub_cnt = len(sub_agents)
+
+        new_lvl, new_title = 1, "Business Associate"
+        if sub_cnt >= 15 and total_biz >= 5000000:
+            new_lvl, new_title = 4, "Chief Business Partner"
+        elif sub_cnt >= 5 and total_biz >= 1500000:
+            new_lvl, new_title = 3, "Team Leader"
+        elif conv_count >= 10 or total_biz >= 500000:
+            new_lvl, new_title = 2, "Senior Associate"
+
+        if new_lvl > cur_lvl:
+            supabase.table("mg_agents").update({
+                "agent_level": new_lvl,
+                "level_title": new_title
+            }).eq("id", agent_id).execute()
+    except Exception as e:
+        print("Agent level calc note:", e)
+
+
+@app.post("/api/agent/register")
+def register_new_agent(data: dict):
+    try:
+        full_name = str(data.get("full_name") or "").strip()
+        mobile = _norm_mobile_10(data.get("mobile") or "")
+        password = str(data.get("password") or "").strip()
+        address = str(data.get("address") or "").strip()
+        id_no = _norm_id_str(data.get("id_proof_no") or "")
+        pan_no = _norm_id_str(data.get("pan_no") or "")
+        parent_code = str(data.get("parent_agent_code") or "").strip().upper()
+
+        if not full_name or len(mobile) != 10 or not password or not address or not id_no or not pan_no:
+            raise HTTPException(status_code=400, detail="பெயர், 10 இலக்க மொபைல், கடவுச்சொல், முகவரி, ஆதார்/ID எண் மற்றும் PAN எண் கட்டாயம்.")
+
+        dup = supabase.table("mg_agents").select("id").eq("mobile", mobile).execute().data or []
+        if dup:
+            raise HTTPException(status_code=400, detail="இந்த மொபைல் எண்ணில் ஏற்கனவே ஏஜென்ட் பதிவு உள்ளது!")
+
+        parent_id = None
+        if parent_code:
+            p_res = supabase.table("mg_agents").select("id").eq("agent_code", parent_code).eq("status", "APPROVED").execute().data or []
+            if p_res:
+                parent_id = p_res[0]["id"]
+
+        cnt = len(supabase.table("mg_agents").select("id").execute().data or []) + 1
+        agent_code = f"AGT/{cnt:04d}"
+
+        ins = supabase.table("mg_agents").insert({
+            "agent_code": agent_code,
+            "full_name": full_name,
+            "mobile": mobile,
+            "password": password,
+            "address": address,
+            "id_proof_type": str(data.get("id_proof_type") or "Aadhaar").strip(),
+            "id_proof_no": id_no,
+            "pan_no": pan_no,
+            "bank_account_name": str(data.get("bank_account_name") or full_name).strip(),
+            "bank_account_no": str(data.get("bank_account_no") or "").strip(),
+            "bank_ifsc": str(data.get("bank_ifsc") or "").strip().upper(),
+            "bank_name": str(data.get("bank_name") or "").strip(),
+            "agent_photo": data.get("agent_photo"),
+            "id_proof_photo": data.get("id_proof_photo"),
+            "pan_photo": data.get("pan_photo"),
+            "payment_ref_no": str(data.get("payment_ref_no") or "").strip(),
+            "payment_proof_photo": data.get("payment_proof_photo"),
+            "reg_fee_base": 500.00,
+            "reg_gst_amount": 90.00,
+            "reg_total_paid": 590.00,
+            "parent_agent_id": parent_id,
+            "preferred_branch_id": int(data.get("preferred_branch_id") or 1),
+            "agent_level": 1,
+            "level_title": "Business Associate",
+            "status": "PENDING",
+        }).execute()
+
+        return {
+            "status": "success",
+            "message": f"✅ ஏஜென்ட் விண்ணப்பம் ({agent_code}) சமர்ப்பிக்கப்பட்டது! ₹500 + GST (₹590) சரிபார்த்து HQ ஒப்புதல் அளித்ததும் உள்நுழையலாம்.",
+            "agent_code": agent_code,
+            "data": ins.data[0] if ins.data else {}
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"ஏஜென்ட் பதிவுப் பிழை: {str(e)}")
+
+
+@app.post("/api/agent/login")
+def agent_portal_login(data: dict):
+    login_id = str(data.get("login_id") or "").strip()
+    password = str(data.get("password") or "").strip()
+    if not login_id or not password:
+        raise HTTPException(status_code=400, detail="Agent ID / Mobile மற்றும் கடவுச்சொல் உள்ளிடவும்.")
+
+    m10 = _norm_mobile_10(login_id)
+    res = (
+        supabase.table("mg_agents")
+        .select("*")
+        .or_(f"agent_code.eq.{login_id.upper()},mobile.eq.{m10}")
+        .eq("password", password)
+        .execute()
+        .data or []
+    )
+    if not res:
+        raise HTTPException(status_code=401, detail="தவறான Agent ID / Mobile அல்லது கடவுச்சொல்!")
+
+    ag = res[0]
+    if ag.get("status") == "PENDING":
+        raise HTTPException(status_code=403, detail="⏳ உங்கள் ஏஜென்ட் கணக்கு & ₹590 (₹500 + GST) கட்டணம் HQ ஒப்புதலுக்குக் காத்திருக்கிறது.")
+    if ag.get("status") != "APPROVED":
+        raise HTTPException(status_code=403, detail="🚫 உங்கள் ஏஜென்ட் கணக்கு முடக்கப்பட்டுள்ளது / நிராகரிக்கப்பட்டுள்ளது.")
+
+    ag_safe = {k: v for k, v in ag.items() if k != "password"}
+    return {"status": "success", "agent": ag_safe}
+
+
+@app.get("/api/agent/{agent_id}/dashboard")
+def get_agent_dashboard(agent_id: int):
+    ag_res = supabase.table("mg_agents").select("*").eq("id", agent_id).execute().data or []
+    if not ag_res:
+        raise HTTPException(status_code=404, detail="ஏஜென்ட் கிடைக்கவில்லை.")
+    ag = {k: v for k, v in ag_res[0].items() if k != "password"}
+
+    branches = supabase.table("mg_branches").select("id, branch_name, branch_code").execute().data or []
+    b_map = {b["id"]: b["branch_name"] for b in branches}
+
+    rules = supabase.table("mg_agent_commission_rules").select("*").eq("is_active", True).order("id").execute().data or []
+    leads = supabase.table("mg_agent_leads").select("*").eq("agent_id", agent_id).order("id", desc=True).limit(200).execute().data or []
+    for l in leads:
+        l["branch_name"] = b_map.get(l.get("branch_id"), f"Branch #{l.get('branch_id')}")
+
+    comms = supabase.table("mg_agent_commission_ledger").select("*").eq("agent_id", agent_id).order("id", desc=True).limit(300).execute().data or []
+    payouts = supabase.table("mg_agent_payouts").select("*").eq("agent_id", agent_id).order("id", desc=True).limit(50).execute().data or []
+    sub_agents = supabase.table("mg_agents").select("id, agent_code, full_name, mobile, agent_level, level_title, status, created_at").eq("parent_agent_id", agent_id).execute().data or []
+
+    unpaid_half_1 = sum(float(c.get("half_1_amount") or 0) for c in comms if not c.get("half_1_paid"))
+    unpaid_half_2 = sum(float(c.get("half_2_amount") or 0) for c in comms if not c.get("half_2_paid"))
+    total_earned = sum(float(c.get("gross_commission") or 0) for c in comms)
+
+    return {
+        "status": "success",
+        "agent": ag,
+        "branches": branches,
+        "rules": rules,
+        "summary": {
+            "total_leads": len(leads),
+            "converted_leads": sum(1 for x in leads if x.get("status") == "CONVERTED"),
+            "sub_agents_count": len(sub_agents),
+            "total_earned": round(total_earned, 2),
+            "unpaid_half_1": round(unpaid_half_1, 2),
+            "unpaid_half_2": round(unpaid_half_2, 2),
+        },
+        "leads": leads,
+        "commissions": comms,
+        "payouts": payouts,
+        "sub_agents": sub_agents
+    }
+
+
+@app.get("/api/agent/check-customer")
+def api_agent_check_customer(mobile: str = "", id_no: str = ""):
+    is_old, cid, cname = _check_existing_customer_by_mobile_or_id(mobile, id_no)
+    return {
+        "status": "success",
+        "is_existing_customer": is_old,
+        "customer_name": cname if is_old else None,
+        "message": f"⚠️ பழைய வாடிக்கையாளர் ({cname}) — பிசினஸ் கமிஷன் உண்டு (புதிய வாடிக்கையாளர் போனஸ் இல்லை)." if is_old else "✅ புதிய வாடிக்கையாளர் — பிசினஸ் கமிஷன் + புதிய வாடிக்கையாளர் போனஸ் இரண்டும் கிடைக்கும்!"
+    }
+
+
+@app.post("/api/agent/leads/create")
+def create_agent_customer_lead(data: dict):
+    agent_id = int(data.get("agent_id") or 0)
+    branch_id = int(data.get("branch_id") or 0)
+    cust_name = str(data.get("customer_name") or "").strip()
+    mobile = _norm_mobile_10(data.get("mobile") or "")
+    id_no = _norm_id_str(data.get("aadhaar_or_id_no") or "")
+    address = str(data.get("customer_address") or "").strip()
+    product_code = str(data.get("product_code") or "GL_NEW").strip().upper()
+    exp_val = float(data.get("expected_amount_or_grams") or 0)
+
+    if not agent_id or not branch_id or not cust_name or len(mobile) != 10 or not address:
+        raise HTTPException(status_code=400, detail="வாடிக்கையாளர் பெயர், 10 இலக்க மொபைல், முகவரி மற்றும் கிளையை உள்ளிடவும்.")
+
+    is_old, matched_cid, _ = _check_existing_customer_by_mobile_or_id(mobile, id_no)
+    cnt = len(supabase.table("mg_agent_leads").select("id").execute().data or []) + 1
+    lead_code = f"AGL/{datetime.now(IST).strftime('%y%m')}/{cnt:05d}"
+
+    ins = supabase.table("mg_agent_leads").insert({
+        "lead_code": lead_code,
+        "agent_id": agent_id,
+        "branch_id": branch_id,
+        "customer_name": cust_name,
+        "mobile": mobile,
+        "aadhaar_or_id_no": id_no or None,
+        "customer_address": address,
+        "product_code": product_code,
+        "expected_amount_or_grams": exp_val,
+        "is_existing_customer": is_old,
+        "matched_customer_id": matched_cid,
+        "status": "NEW_LEAD",
+    }).execute()
+
+    tag_txt = "பழைய வாடிக்கையாளர்" if is_old else "புதிய வாடிக்கையாளர்"
+    return {
+        "status": "success",
+        "message": f"✅ வாடிக்கையாளர் விவரம் ({lead_code} | {tag_txt}) தேர்வு செய்த கிளைக்கு அனுப்பப்பட்டது!",
+        "data": ins.data[0] if ins.data else {}
+    }
+
+
+# ==================== கிளை & தலைமையக API-கள் ====================
+
+@app.get("/api/branch/agent-leads")
+def get_branch_agent_leads(branch_id: int):
+    leads = supabase.table("mg_agent_leads").select("*").eq("branch_id", branch_id).order("id", desc=True).limit(100).execute().data or []
+    agents = supabase.table("mg_agents").select("id, agent_code, full_name, mobile, level_title").execute().data or []
+    a_map = {a["id"]: a for a in agents}
+    for l in leads:
+        ag = a_map.get(l.get("agent_id"), {})
+        l["agent_code"] = ag.get("agent_code", "-")
+        l["agent_name"] = ag.get("full_name", "-")
+        l["agent_mobile"] = ag.get("mobile", "-")
+    return {"status": "success", "data": leads}
+
+
+@app.post("/api/branch/agent-lead/convert")
+def convert_branch_agent_lead(data: dict):
+    lead_id = int(data.get("lead_id") or 0)
+    action = str(data.get("action") or "CONVERT").upper() # CONVERT | REJECT
+    biz_ref = str(data.get("business_ref_no") or "").strip().upper()
+    biz_val = float(data.get("actual_business_value") or 0)
+    remarks = str(data.get("branch_remarks") or "").strip()
+    staff_id = int(data.get("staff_id") or 1)
+
+    l_res = supabase.table("mg_agent_leads").select("*").eq("id", lead_id).execute().data or []
+    if not l_res:
+        raise HTTPException(status_code=404, detail="லீடு கிடைக்கவில்லை.")
+    lead = l_res[0]
+    if lead.get("status") == "CONVERTED":
+        raise HTTPException(status_code=400, detail="இந்த லீடு ஏற்கனவே பிசினஸாக மாற்றப்பட்டுவிட்டது!")
+
+    if action == "REJECT":
+        supabase.table("mg_agent_leads").update({
+            "status": "REJECTED",
+            "branch_remarks": remarks or "கிளையால் நிராகரிக்கப்பட்டது",
+            "converted_by_staff_id": staff_id,
+            "converted_at": datetime.now(IST).isoformat()
+        }).eq("id", lead_id).execute()
+        return {"status": "success", "message": "லீடு நிராகரிக்கப்பட்டது."}
+
+    if not biz_ref or biz_val <= 0:
+        raise HTTPException(status_code=400, detail="பிசினஸ் ரசீது/கடன் எண் மற்றும் பிசினஸ் தொகை/கிராம் அளவை உள்ளிடவும்.")
+
+    ag_res = supabase.table("mg_agents").select("*").eq("id", lead["agent_id"]).execute().data or []
+    if not ag_res:
+        raise HTTPException(status_code=404, detail="ஏஜென்ட் கிடைக்கவில்லை.")
+    agent = ag_res[0]
+    lvl = int(agent.get("agent_level") or 1)
+
+    rules = supabase.table("mg_agent_commission_rules").select("*").execute().data or []
+    r_map = {r["product_code"]: r for r in rules}
+    rule = r_map.get(lead["product_code"]) or {}
+
+    rate_key = f"l{min(4, max(1, lvl))}_rate"
+    rate_val = float(rule.get(rate_key) or 0)
+    calc_type = str(rule.get("calc_type") or "PERCENT").upper()
+
+    if calc_type == "PERCENT":
+        comm_amt = round((biz_val * rate_val) / 100.0, 2)
+    elif calc_type == "PER_GRAM":
+        comm_amt = round(biz_val * rate_val, 2)
+    else:
+        comm_amt = round(rate_val, 2)
+
+    biz_month = datetime.now(IST).strftime("%Y-%m")
+    today_str = datetime.now(IST).strftime("%Y-%m-%d")
+
+    def _credit_50_50(target_agent_id: int, c_type: str, gross: float, note: str):
+        if gross <= 0:
+            return
+        h1 = round(gross / 2.0, 2)
+        h2 = round(gross - h1, 2)
+        supabase.table("mg_agent_commission_ledger").insert({
+            "agent_id": target_agent_id,
+            "lead_id": lead_id,
+            "biz_month": biz_month,
+            "commission_type": c_type,
+            "ref_no": biz_ref,
+            "gross_commission": gross,
+            "half_1_amount": h1,
+            "half_2_amount": h2,
+            "remarks": note
+        }).execute()
+
+    # 1. ஏஜென்ட் நேரடி பிசினஸ் கமிஷன் (50% + 50%)
+    _credit_50_50(agent["id"], "DIRECT_BIZ", comm_amt, f"{lead['product_code']} ({biz_ref})")
+
+    # 2. புதிய வாடிக்கையாளர் போனஸ் (மொபைல் & ஆதார் இரண்டும் பழைய வாடிக்கையாளருடன் பொருந்தவில்லை என்றால் மட்டும்)
+    if not lead.get("is_existing_customer"):
+        nc_rule = r_map.get("NEW_CUSTOMER_BONUS") or {}
+        nc_bonus = float(nc_rule.get(rate_key) or 0)
+        _credit_50_50(agent["id"], "NEW_CUST_BONUS", nc_bonus, f"புதிய வாடிக்கையாளர் போனஸ் ({lead['customer_name']})")
+
+    # 3. Team Leader / Chief Partner குழு கமிஷன் (Team Override)
+    if agent.get("parent_agent_id"):
+        p_res = supabase.table("mg_agents").select("*").eq("id", agent["parent_agent_id"]).execute().data or []
+        if p_res and int(p_res[0].get("agent_level") or 1) >= 3:
+            ov_pct = float(rule.get("team_override_pct") or 0)
+            ov_amt = round((comm_amt * ov_pct) / 100.0, 2)
+            _credit_50_50(p_res[0]["id"], "TEAM_OVERRIDE", ov_amt, f"குழு கமிஷன்: {agent['agent_code']} ({biz_ref})")
+
+    # 4. கிளைப் பங்கு: பணியாளர் இன்சென்டிவ் புள்ளிகளாக (mg_staff_incentive_ledger) வழங்குதல்
+    branch_pts = float(rule.get("branch_incentive_points") or 0)
+    if branch_pts > 0:
+        cfg = get_active_incentive_settings()
+        pt_val = float(cfg.get("point_value_inr") or 10.0)
+        supabase.table("mg_staff_incentive_ledger").insert({
+            "branch_id": lead["branch_id"],
+            "staff_id": staff_id,
+            "txn_date": today_str,
+            "txn_type": "AGENT_LEAD",
+            "ref_no": biz_ref,
+            "source_type": "DIRECT",
+            "share_percent": 100.0,
+            "points": branch_pts,
+            "point_value_inr": pt_val,
+            "incentive_amount": round(branch_pts * pt_val, 2),
+            "remarks": f"ஏஜென்ட் ({agent['agent_code']}) லீடு மாற்றம் ({lead['lead_code']})"
+        }).execute()
+
+    supabase.table("mg_agent_leads").update({
+        "status": "CONVERTED",
+        "business_ref_no": biz_ref,
+        "actual_business_value": biz_val,
+        "branch_remarks": remarks,
+        "converted_by_staff_id": staff_id,
+        "converted_at": datetime.now(IST).isoformat()
+    }).eq("id", lead_id).execute()
+
+    _recalculate_agent_level(agent["id"])
+    return {
+        "status": "success",
+        "message": f"✅ பிசினஸ் உறுதி செய்யப்பட்டது! ஏஜென்ட் கமிஷன் ₹{comm_amt:,.2f} (50/50 சுழற்சி) மற்றும் கிளைப் புள்ளிகள் ({branch_pts} pts) வழங்கப்பட்டன."
+    }
+
+
+@app.get("/api/hq/agents/overview")
+def get_hq_agents_overview():
+    agents = supabase.table("mg_agents").select("*").order("id", desc=True).execute().data or []
+    for a in agents:
+        a.pop("password", None)
+    rules = supabase.table("mg_agent_commission_rules").select("*").order("id").execute().data or []
+    return {"status": "success", "agents": agents, "rules": rules}
+
+
+@app.post("/api/hq/agent/decide")
+def hq_approve_or_reject_agent(data: dict):
+    agent_id = int(data.get("agent_id") or 0)
+    action = str(data.get("action") or "").upper()
+    admin_id = int(data.get("admin_id") or 1)
+    ag_res = supabase.table("mg_agents").select("*").eq("id", agent_id).execute().data or []
+    if not ag_res:
+        raise HTTPException(status_code=404, detail="ஏஜென்ட் கிடைக்கவில்லை.")
+    ag = ag_res[0]
+
+    new_st = "APPROVED" if action == "APPROVE" else "REJECTED"
+    supabase.table("mg_agents").update({
+        "status": new_st,
+        "approved_by": admin_id,
+        "approved_at": datetime.now(IST).isoformat()
+    }).eq("id", agent_id).execute()
+
+    # புதிய ஏஜென்ட் இணைப்பு போனஸ் (Parent Agent இருந்தால்)
+    if new_st == "APPROVED" and ag.get("parent_agent_id"):
+        r_res = supabase.table("mg_agent_commission_rules").select("*").eq("product_code", "NEW_AGENT_BONUS").execute().data or []
+        p_res = supabase.table("mg_agents").select("agent_level").eq("id", ag["parent_agent_id"]).execute().data or []
+        if r_res and p_res:
+            p_lvl = min(4, max(1, int(p_res[0].get("agent_level") or 1)))
+            bonus = float(r_res[0].get(f"l{p_lvl}_rate") or 0)
+            if bonus > 0:
+                h1 = round(bonus / 2.0, 2)
+                h2 = round(bonus - h1, 2)
+                supabase.table("mg_agent_commission_ledger").insert({
+                    "agent_id": ag["parent_agent_id"],
+                    "biz_month": datetime.now(IST).strftime("%Y-%m"),
+                    "commission_type": "NEW_AGENT_BONUS",
+                    "ref_no": ag["agent_code"],
+                    "gross_commission": bonus,
+                    "half_1_amount": h1,
+                    "half_2_amount": h2,
+                    "remarks": f"புதிய ஏஜென்ட் இணைப்பு போனஸ் ({ag['agent_code']} - {ag['full_name']})"
+                }).execute()
+        _recalculate_agent_level(ag["parent_agent_id"])
+
+    return {"status": "success", "message": f"✅ ஏஜென்ட் {ag['agent_code']} நிலை '{new_st}' என மாற்றப்பட்டது!"}
+
+
+@app.post("/api/hq/agent-rules/save")
+def hq_save_agent_commission_rule(data: dict):
+    rule_id = int(data.get("id") or 0)
+    supabase.table("mg_agent_commission_rules").update({
+        "calc_type": str(data.get("calc_type") or "PERCENT").upper(),
+        "l1_rate": float(data.get("l1_rate") or 0),
+        "l2_rate": float(data.get("l2_rate") or 0),
+        "l3_rate": float(data.get("l3_rate") or 0),
+        "l4_rate": float(data.get("l4_rate") or 0),
+        "team_override_pct": float(data.get("team_override_pct") or 0),
+        "branch_incentive_points": float(data.get("branch_incentive_points") or 0),
+        "updated_at": datetime.now(IST).isoformat()
+    }).eq("id", rule_id).execute()
+    return {"status": "success", "message": "✅ புராடக்ட் கமிஷன் & கிளைப் புள்ளி விதிகள் புதுப்பிக்கப்பட்டன!"}
+
+
+@app.get("/api/hq/agent-payouts/preview")
+def preview_5th_date_agent_payouts(target_month: str):
+    """
+    target_month (YYYY-MM): அந்த மாத 5-ம் தேதி பட்டுவாடா கணக்கு
+    = முந்தைய மாதத்தின் மீதி 50% (half_2) + நடப்பு மாதத்தின் முதல் 50% (half_1)
+    """
+    dt_curr = datetime.strptime(f"{target_month}-01", "%Y-%m-%d")
+    prev_month = (dt_curr - timedelta(days=1)).strftime("%Y-%m")
+
+    agents = supabase.table("mg_agents").select("id, agent_code, full_name, mobile, bank_name, bank_account_no, bank_ifsc, pan_no").eq("status", "APPROVED").execute().data or []
+    comms = supabase.table("mg_agent_commission_ledger").select("*").execute().data or []
+
+    rows = []
+    for ag in agents:
+        aid = ag["id"]
+        prev_half2 = sum(float(c.get("half_2_amount") or 0) for c in comms if c["agent_id"] == aid and c["biz_month"] == prev_month and not c.get("half_2_paid"))
+        curr_half1 = sum(float(c.get("half_1_amount") or 0) for c in comms if c["agent_id"] == aid and c["biz_month"] == target_month and not c.get("half_1_paid"))
+        total_pay = round(prev_half2 + curr_half1, 2)
+        if total_pay > 0:
+            rows.append({
+                **ag,
+                "prev_month": prev_month,
+                "curr_month": target_month,
+                "prev_month_half_2": round(prev_half2, 2),
+                "curr_month_half_1": round(curr_half1, 2),
+                "total_payout": total_pay
+            })
+    return {"status": "success", "prev_month": prev_month, "curr_month": target_month, "data": rows}
+
+
+@app.post("/api/hq/agent-payouts/mark-paid")
+def execute_5th_date_agent_payout(data: dict):
+    agent_id = int(data.get("agent_id") or 0)
+    target_month = str(data.get("curr_month") or "").strip()
+    prev_month = str(data.get("prev_month") or "").strip()
+    prev_amt = float(data.get("prev_month_half_2") or 0)
+    curr_amt = float(data.get("curr_month_half_1") or 0)
+    tot_amt = round(prev_amt + curr_amt, 2)
+    utr = str(data.get("utr_ref_no") or "").strip()
+    admin_id = int(data.get("admin_id") or 1)
+
+    if tot_amt <= 0 or not utr:
+        raise HTTPException(status_code=400, detail="சரியான பட்டுவாடா தொகை மற்றும் வங்கி UTR எண்ணை உள்ளிடவும்.")
+
+    p_ins = supabase.table("mg_agent_payouts").insert({
+        "payout_month": target_month,
+        "payout_date": datetime.now(IST).strftime("%Y-%m-%d"),
+        "agent_id": agent_id,
+        "prev_month_half_amount": prev_amt,
+        "curr_month_half_amount": curr_amt,
+        "total_payout_amount": tot_amt,
+        "utr_ref_no": utr,
+        "paid_by": admin_id
+    }).execute()
+    pid = p_ins.data[0]["id"] if p_ins.data else None
+
+    supabase.table("mg_agent_commission_ledger").update({"half_2_paid": True, "half_2_payout_id": pid}).eq("agent_id", agent_id).eq("biz_month", prev_month).eq("half_2_paid", False).execute()
+    supabase.table("mg_agent_commission_ledger").update({"half_1_paid": True, "half_1_payout_id": pid}).eq("agent_id", agent_id).eq("biz_month", target_month).eq("half_1_paid", False).execute()
+
+    return {"status": "success", "message": f"✅ ₹{tot_amt:,.2f} (முந்தைய 50%: ₹{prev_amt:,.2f} + நடப்பு 50%: ₹{curr_amt:,.2f}) பட்டுவாடா பதிவு செய்யப்பட்டது!"}

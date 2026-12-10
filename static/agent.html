@@ -4,161 +4,551 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Indian Gold — Agent Partner Portal</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --purple-dark: #3b0764;
+      --purple-main: #723a91;
+      --purple-light: #f3e8ff;
+      --gold-main: #d4af37;
+      --gold-light: #fef3c7;
+      --emerald-main: #059669;
+      --emerald-light: #d1fae5;
+      --slate-bg: #f1f5f9;
+      --text-dark: #1e293b;
+      --text-muted: #64748b;
+      --border-color: #cbd5e1;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: var(--slate-bg);
+      color: var(--text-dark);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* Header */
+    .topbar {
+      background: linear-gradient(135deg, var(--purple-dark) 0%, var(--purple-main) 100%);
+      color: #ffffff;
+      border-bottom: 4px solid var(--gold-main);
+      padding: 16px 20px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    }
+
+    .topbar-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-title {
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: #e9d5ff;
+      margin-top: 2px;
+    }
+
+    .agent-badge-wrap {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .agent-badge-info {
+      text-align: right;
+    }
+
+    .agent-badge-name {
+      font-weight: 800;
+      font-size: 14px;
+      color: #fde68a;
+    }
+
+    .agent-badge-level {
+      font-size: 11px;
+      background: rgba(255, 255, 255, 0.18);
+      padding: 2px 10px;
+      border-radius: 999px;
+      display: inline-block;
+      margin-top: 2px;
+    }
+
+    /* Main Container */
+    .container {
+      max-width: 1180px;
+      margin: 24px auto;
+      padding: 0 16px 40px;
+    }
+
+    /* Auth Card */
+    .auth-card {
+      max-width: 780px;
+      margin: 12px auto;
+      background: #ffffff;
+      border-radius: 20px;
+      box-shadow: 0 10px 25px rgba(59, 7, 100, 0.1);
+      border: 1px solid #e9d5ff;
+      overflow: hidden;
+    }
+
+    .auth-tabs {
+      display: flex;
+      border-bottom: 2px solid #f3e8ff;
+    }
+
+    .auth-tab-btn {
+      flex: 1;
+      padding: 14px 16px;
+      font-size: 14px;
+      font-weight: 800;
+      border: none;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .auth-tab-btn.active {
+      background: var(--purple-dark);
+      color: #fde68a;
+    }
+
+    .auth-tab-btn.inactive {
+      background: #faf5ff;
+      color: var(--purple-dark);
+    }
+
+    .card-body {
+      padding: 24px;
+    }
+
+    /* Form Controls */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+
+    .form-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+
+    .col-span-2 {
+      grid-column: span 2;
+    }
+
+    .col-span-3 {
+      grid-column: span 3;
+    }
+
+    @media (max-width: 768px) {
+      .form-grid, .form-grid-3 {
+        grid-template-columns: 1fr;
+      }
+      .col-span-2, .col-span-3 {
+        grid-column: span 1;
+      }
+    }
+
+    .field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: #334155;
+      margin-bottom: 5px;
+    }
+
+    .input-box, .select-box, .textarea-box {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 13px;
+      border: 1.5px solid var(--border-color);
+      border-radius: 10px;
+      background: #ffffff;
+      color: var(--text-dark);
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .input-box:focus, .select-box:focus, .textarea-box:focus {
+      border-color: var(--purple-main);
+      box-shadow: 0 0 0 3px rgba(114, 58, 145, 0.12);
+    }
+
+    .uppercase {
+      text-transform: uppercase;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 11px 20px;
+      font-size: 13px;
+      font-weight: 800;
+      border-radius: 12px;
+      border: none;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+
+    .btn:hover {
+      opacity: 0.93;
+    }
+
+    .btn:active {
+      transform: scale(0.99);
+    }
+
+    .btn-purple {
+      background: linear-gradient(135deg, var(--purple-dark), var(--purple-main));
+      color: #fde68a;
+    }
+
+    .btn-emerald {
+      background: var(--emerald-main);
+      color: #ffffff;
+    }
+
+    .btn-danger {
+      background: #dc2626;
+      color: #ffffff;
+      padding: 7px 14px;
+      font-size: 12px;
+    }
+
+    .btn-full {
+      width: 100%;
+      margin-top: 8px;
+    }
+
+    /* Fee Banner */
+    .fee-banner {
+      background: #fffbeb;
+      border: 1.5px solid #f59e0b;
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    /* Dashboard KPIs */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+
+    @media (max-width: 900px) {
+      .kpi-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    @media (max-width: 520px) {
+      .kpi-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .kpi-card {
+      background: #ffffff;
+      padding: 16px 18px;
+      border-radius: 16px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+      border-left: 5px solid var(--purple-main);
+    }
+
+    .kpi-card.emerald { border-left-color: var(--emerald-main); }
+    .kpi-card.amber { border-left-color: #d97706; }
+    .kpi-card.indigo { border-left-color: #4f46e5; }
+
+    .kpi-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+
+    .kpi-value {
+      font-size: 22px;
+      font-weight: 900;
+      margin-top: 4px;
+      color: var(--purple-dark);
+    }
+
+    .kpi-card.emerald .kpi-value { color: var(--emerald-main); }
+    .kpi-card.amber .kpi-value { color: #b45309; }
+    .kpi-card.indigo .kpi-value { color: #3730a3; }
+
+    /* Section Panels */
+    .panel {
+      background: #ffffff;
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.05);
+      border: 1px solid #e2e8f0;
+      margin-bottom: 20px;
+    }
+
+    .panel-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+      border-bottom: 1.5px solid #f1f5f9;
+    }
+
+    .panel-title {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--purple-dark);
+    }
+
+    /* Tables */
+    .two-col-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
+    }
+
+    @media (max-width: 900px) {
+      .two-col-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    th {
+      background: #f8fafc;
+      color: #334155;
+      font-weight: 800;
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1.5px solid #e2e8f0;
+    }
+
+    td {
+      padding: 10px 12px;
+      border-bottom: 1px solid #f1f5f9;
+      vertical-align: top;
+    }
+
+    .text-right { text-align: right; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+    }
+    .badge-new { background: #d1fae5; color: #065f46; }
+    .badge-old { background: #fef3c7; color: #92400e; }
+    .badge-status { background: #ede9fe; color: #5b21b6; }
+  </style>
 </head>
-<body class="bg-slate-100 text-slate-800 min-h-screen font-sans">
-  <!-- Header -->
-  <header style="background: linear-gradient(135deg, #4c1d95 0%, #723a91 100%);" class="text-white shadow-lg border-b-4 border-amber-400">
-    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap justify-between items-center gap-3">
+<body>
+
+  <!-- Top Header -->
+  <header class="topbar">
+    <div class="topbar-inner">
       <div>
-        <h1 class="text-xl font-black tracking-wide flex items-center gap-2">
-          <span class="text-amber-300">👑</span> INDIAN GOLD — AGENT PARTNER PORTAL
-        </h1>
-        <p class="text-xs text-purple-200">Muthusise Gold Product Private Limited | 4-Level Business Partner Network</p>
+        <div class="brand-title">👑 INDIAN GOLD — AGENT PARTNER PORTAL</div>
+        <div class="brand-sub">Muthusise Gold Product Private Limited | 4-Level Business Partner Network</div>
       </div>
-      <div id="agentHeaderBadge" class="hidden flex items-center gap-3">
-        <div class="text-right">
-          <div id="hdrAgentName" class="font-extrabold text-sm text-amber-300"></div>
-          <div id="hdrAgentLevel" class="text-[11px] bg-white/15 px-2 py-0.5 rounded-full inline-block"></div>
+      <div id="agentHeaderBadge" class="agent-badge-wrap hidden">
+        <div class="agent-badge-info">
+          <div id="hdrAgentName" class="agent-badge-name"></div>
+          <div id="hdrAgentLevel" class="agent-badge-level"></div>
         </div>
-        <button onclick="logoutAgent()" class="bg-rose-600 hover:bg-rose-700 px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer">Logout</button>
+        <button type="button" onclick="logoutAgent()" class="btn btn-danger">Logout</button>
       </div>
     </div>
   </header>
 
-  <main class="max-w-6xl mx-auto p-4 space-y-6">
-    <!-- AUTH SECTION (LOGIN + REGISTRATION ₹500 + GST) -->
-    <div id="authContainer" class="max-w-3xl mx-auto bg-white rounded-3xl shadow-xl border border-purple-200 overflow-hidden">
-      <div class="flex border-b border-purple-100 text-sm font-black">
-        <button id="tabBtnLogin" onclick="switchAuthTab('LOGIN')" class="flex-1 py-3.5 bg-purple-900 text-amber-300 cursor-pointer">🔐 ஏஜென்ட் உள்நுழைவு (Login)</button>
-        <button id="tabBtnReg" onclick="switchAuthTab('REGISTER')" class="flex-1 py-3.5 bg-purple-50 text-purple-900 cursor-pointer">📝 புதிய ஏஜென்ட் பதிவு (₹500 + GST)</button>
+  <main class="container">
+    <!-- AUTH SECTION -->
+    <div id="authContainer" class="auth-card">
+      <div class="auth-tabs">
+        <button type="button" id="tabBtnLogin" onclick="switchAuthTab('LOGIN')" class="auth-tab-btn active">🔐 ஏஜென்ட் உள்நுழைவு (Login)</button>
+        <button type="button" id="tabBtnReg" onclick="switchAuthTab('REGISTER')" class="auth-tab-btn inactive">📝 புதிய ஏஜென்ட் பதிவு (₹500 + GST)</button>
       </div>
 
       <!-- Login Form -->
-      <div id="loginBox" class="p-6 space-y-4">
-        <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">Agent ID (எ.கா: AGT/0001) அல்லது 10 இலக்க மொபைல் எண் *</label>
-          <input type="text" id="loginId" class="w-full border-2 border-purple-200 p-2.5 rounded-xl font-bold" placeholder="AGT/0001 அல்லது 9876543210" />
+      <div id="loginBox" class="card-body">
+        <div style="margin-bottom: 14px;">
+          <label class="field-label">Agent ID (எ.கா: AGT/0001) அல்லது 10 இலக்க மொபைல் எண் *</label>
+          <input type="text" id="loginId" class="input-box" placeholder="AGT/0001 அல்லது 9876543210" />
         </div>
-        <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">கடவுச்சொல் (Password) *</label>
-          <input type="password" id="loginPass" class="w-full border-2 border-purple-200 p-2.5 rounded-xl" placeholder="••••••••" />
+        <div style="margin-bottom: 16px;">
+          <label class="field-label">கடவுச்சொல் (Password) *</label>
+          <input type="password" id="loginPass" class="input-box" placeholder="••••••••" />
         </div>
-        <button onclick="submitAgentLogin()" style="background:#723a91;" class="w-full py-3 rounded-xl text-white font-black shadow-md cursor-pointer">🚀 உள்நுழை (Login)</button>
+        <button type="button" onclick="submitAgentLogin()" class="btn btn-purple btn-full">🚀 உள்நுழை (Login)</button>
       </div>
 
       <!-- Registration Form -->
-      <div id="registerBox" class="hidden p-6 space-y-4 text-xs">
-        <div class="bg-amber-50 border border-amber-300 p-3 rounded-2xl flex justify-between items-center">
+      <div id="registerBox" class="card-body hidden">
+        <div class="fee-banner">
           <div>
-            <div class="font-black text-amber-950 text-sm">ஏஜென்ட் சேர்க்கைக் கட்டணம் (Registration Fee + 18% GST)</div>
-            <div class="text-amber-800">அடிப்படைக் கட்டணம்: <b>₹500.00</b> + GST (18%): <b>₹90.00</b></div>
+            <div style="font-weight: 800; font-size: 14px; color: #78350f;">ஏஜென்ட் சேர்க்கைக் கட்டணம் (Registration Fee + 18% GST)</div>
+            <div style="font-size: 12px; color: #92400e;">அடிப்படைக் கட்டணம்: <b>₹500.00</b> + GST (18%): <b>₹90.00</b></div>
           </div>
-          <div class="text-right font-black text-lg text-purple-900">மொத்தம்: ₹590.00</div>
+          <div style="font-size: 18px; font-weight: 900; color: #4c1d95;">மொத்தம்: ₹590.00</div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="form-grid">
           <div>
-            <label class="block font-bold mb-1">முழுப் பெயர் (PAN கார்டில் உள்ளபடி) *</label>
-            <input type="text" id="regName" class="w-full border p-2 rounded-xl" />
+            <label class="field-label">முழுப் பெயர் (PAN கார்டில் உள்ளபடி) *</label>
+            <input type="text" id="regName" class="input-box" />
           </div>
           <div>
-            <label class="block font-bold mb-1">மொபைல் எண் (10 இலக்கம்) *</label>
-            <input type="text" id="regMobile" maxlength="10" class="w-full border p-2 rounded-xl" />
+            <label class="field-label">மொபைல் எண் (10 இலக்கம்) *</label>
+            <input type="text" id="regMobile" maxlength="10" class="input-box" />
           </div>
           <div>
-            <label class="block font-bold mb-1">புதிய கடவுச்சொல் (Password) *</label>
-            <input type="password" id="regPass" class="w-full border p-2 rounded-xl" />
+            <label class="field-label">புதிய கடவுச்சொல் (Password) *</label>
+            <input type="password" id="regPass" class="input-box" />
           </div>
           <div>
-            <label class="block font-bold mb-1">அறிமுகப்படுத்திய ஏஜென்ட் கோடு (Referral Agent ID - விருப்பம்)</label>
-            <input type="text" id="regParentCode" placeholder="எ.கா: AGT/0001" class="w-full border p-2 rounded-xl uppercase" />
+            <label class="field-label">அறிமுகப்படுத்திய ஏஜென்ட் கோடு (Referral ID - விருப்பம்)</label>
+            <input type="text" id="regParentCode" placeholder="எ.கா: AGT/0001" class="input-box uppercase" />
           </div>
           <div>
-            <label class="block font-bold mb-1">ஆதார் / அடையாள அட்டை எண் *</label>
-            <input type="text" id="regIdNo" class="w-full border p-2 rounded-xl" />
+            <label class="field-label">ஆதார் / அடையாள அட்டை எண் *</label>
+            <input type="text" id="regIdNo" class="input-box" />
           </div>
           <div>
-            <label class="block font-bold mb-1">PAN கார்டு எண் (TDS-க்கு கட்டாயம்) *</label>
-            <input type="text" id="regPanNo" maxlength="10" class="w-full border p-2 rounded-xl uppercase" />
-          </div>
-          <div class="sm:col-span-2">
-            <label class="block font-bold mb-1">முழு முகவரி *</label>
-            <textarea id="regAddress" rows="2" class="w-full border p-2 rounded-xl"></textarea>
+            <label class="field-label">PAN கார்டு எண் (TDS-க்கு கட்டாயம்) *</label>
+            <input type="text" id="regPanNo" maxlength="10" class="input-box uppercase" />
           </div>
           <div>
-            <label class="block font-bold mb-1">வங்கிப் பெயர் (Bank Name) *</label>
-            <input type="text" id="regBankName" class="w-full border p-2 rounded-xl" />
+            <label class="field-label">அருகிலுள்ள கிளை (Preferred Branch) *</label>
+            <select id="regBranch" class="select-box">
+              <option value="2">Nagercoil (NGL)</option>
+            </select>
           </div>
           <div>
-            <label class="block font-bold mb-1">வங்கிக் கணக்கு எண் (Account No) *</label>
-            <input type="text" id="regBankAcc" class="w-full border p-2 rounded-xl" />
+            <label class="field-label">₹590 கட்டிய UPI / UTR ரசீது எண் *</label>
+            <input type="text" id="regPayRef" class="input-box" placeholder="UTR / Ref No" />
+          </div>
+          <div class="col-span-2">
+            <label class="field-label">முழு முகவரி *</label>
+            <textarea id="regAddress" rows="2" class="textarea-box"></textarea>
           </div>
           <div>
-            <label class="block font-bold mb-1">IFSC குறியீடு *</label>
-            <input type="text" id="regIfsc" class="w-full border p-2 rounded-xl uppercase" />
+            <label class="field-label">வங்கிப் பெயர் (Bank Name) *</label>
+            <input type="text" id="regBankName" class="input-box" />
           </div>
           <div>
-            <label class="block font-bold mb-1">₹590 கட்டிய UPI / UTR ரசீது எண் *</label>
-            <input type="text" id="regPayRef" class="w-full border p-2 rounded-xl" />
+            <label class="field-label">வங்கிக் கணக்கு எண் (Account No) *</label>
+            <input type="text" id="regBankAcc" class="input-box" />
           </div>
           <div>
-            <label class="block font-bold mb-1">ஏஜென்ட் புகைப்படம் *</label>
-            <input type="file" id="regPhotoFile" accept="image/*" class="w-full border p-1.5 rounded-xl bg-slate-50" />
+            <label class="field-label">IFSC குறியீடு *</label>
+            <input type="text" id="regIfsc" class="input-box uppercase" />
           </div>
           <div>
-            <label class="block font-bold mb-1">ஆதார் & PAN / கட்டண ரசீது நகல் *</label>
-            <input type="file" id="regDocFile" accept="image/*" class="w-full border p-1.5 rounded-xl bg-slate-50" />
+            <label class="field-label">ஏஜென்ட் புகைப்படம் *</label>
+            <input type="file" id="regPhotoFile" accept="image/*" class="input-box" />
+          </div>
+          <div class="col-span-2">
+            <label class="field-label">ஆதார் & PAN / ₹590 கட்டண ரசீது நகல் *</label>
+            <input type="file" id="regDocFile" accept="image/*" class="input-box" />
           </div>
         </div>
-        <button onclick="submitAgentRegistration()" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black shadow cursor-pointer">✅ விண்ணப்பம் & ₹590 விவரம் சமர்ப்பி</button>
+        <button type="button" onclick="submitAgentRegistration()" class="btn btn-emerald btn-full" style="margin-top: 16px;">✅ விண்ணப்பம் & ₹590 விவரம் சமர்ப்பி</button>
       </div>
     </div>
 
-    <!-- AGENT DASHBOARD (AFTER LOGIN) -->
-    <div id="dashboardContainer" class="hidden space-y-5">
-      <!-- KPI Cards -->
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div class="bg-white p-4 rounded-2xl shadow border-l-4 border-purple-700">
-          <div class="text-xs text-slate-500 font-bold">மொத்த வருமானம் (Total Earned)</div>
-          <div id="kpiTotalEarned" class="text-xl font-black text-purple-900 mt-1">₹0.00</div>
+    <!-- AGENT DASHBOARD -->
+    <div id="dashboardContainer" class="hidden">
+      <!-- KPIs -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-title">மொத்த வருமானம் (Total Earned)</div>
+          <div id="kpiTotalEarned" class="kpi-value">₹0.00</div>
         </div>
-        <div class="bg-white p-4 rounded-2xl shadow border-l-4 border-emerald-600">
-          <div class="text-xs text-slate-500 font-bold">வரும் 5-ம் தேதி பங்கு (50%)</div>
-          <div id="kpiHalf1" class="text-xl font-black text-emerald-700 mt-1">₹0.00</div>
+        <div class="kpi-card emerald">
+          <div class="kpi-title">வரும் 5-ம் தேதி பங்கு (50%)</div>
+          <div id="kpiHalf1" class="kpi-value">₹0.00</div>
         </div>
-        <div class="bg-white p-4 rounded-2xl shadow border-l-4 border-amber-500">
-          <div class="text-xs text-slate-500 font-bold">அடுத்த சுழற்சி இருப்பு (50% Hold)</div>
-          <div id="kpiHalf2" class="text-xl font-black text-amber-700 mt-1">₹0.00</div>
+        <div class="kpi-card amber">
+          <div class="kpi-title">அடுத்த சுழற்சி இருப்பு (50% Hold)</div>
+          <div id="kpiHalf2" class="kpi-value">₹0.00</div>
         </div>
-        <div class="bg-white p-4 rounded-2xl shadow border-l-4 border-indigo-600">
-          <div class="text-xs text-slate-500 font-bold">வெற்றி பெற்ற லீடுகள் / குழு</div>
-          <div id="kpiLeadsGroup" class="text-xl font-black text-indigo-900 mt-1">0 / 0</div>
+        <div class="kpi-card indigo">
+          <div class="kpi-title">வெற்றி பெற்ற லீடுகள் / குழு</div>
+          <div id="kpiLeadsGroup" class="kpi-value">0 / 0</div>
         </div>
       </div>
 
-      <!-- Submit Customer Lead to Preferred Branch -->
-      <div class="bg-white p-5 rounded-3xl shadow border border-purple-200 space-y-3 text-xs">
-        <div class="flex flex-wrap justify-between items-center border-b pb-2">
-          <h2 class="text-base font-black text-purple-950">➕ புதிய வாடிக்கையாளர் பரிந்துரை (Send Customer Lead to Branch)</h2>
-          <span id="custTypeStatusBadge" class="font-bold text-slate-500">மொபைல் அல்லது ஆதார் எண் உள்ளிட்டவுடன் வாடிக்கையாளர் நிலை தெரியும்</span>
+      <!-- New Customer Lead Form -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">➕ புதிய வாடிக்கையாளர் பரிந்துரை (Send Customer Lead to Branch)</div>
+          <span id="custTypeStatusBadge" style="font-size: 12px; font-weight: 700; color: #64748b;">மொபைல் அல்லது ஆதார் எண் உள்ளிட்டவுடன் வாடிக்கையாளர் நிலை தெரியும்</span>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+
+        <div class="form-grid-3">
           <div>
-            <label class="block font-bold mb-1">வாடிக்கையாளர் பெயர் *</label>
-            <input type="text" id="leadCustName" class="w-full border p-2 rounded-xl" />
+            <label class="field-label">வாடிக்கையாளர் பெயர் *</label>
+            <input type="text" id="leadCustName" class="input-box" />
           </div>
           <div>
-            <label class="block font-bold mb-1">மொபைல் எண் (10 இலக்கம்) *</label>
-            <input type="text" id="leadMobile" maxlength="10" onblur="checkCustomerStatusLive()" class="w-full border p-2 rounded-xl" />
+            <label class="field-label">மொபைல் எண் (10 இலக்கம்) *</label>
+            <input type="text" id="leadMobile" maxlength="10" onblur="checkCustomerStatusLive()" class="input-box" />
           </div>
           <div>
-            <label class="block font-bold mb-1">ஆதார் / அடையாள எண் (விருப்பம்)</label>
-            <input type="text" id="leadIdNo" onblur="checkCustomerStatusLive()" class="w-full border p-2 rounded-xl" />
+            <label class="field-label">ஆதார் / அடையாள எண் (விருப்பம்)</label>
+            <input type="text" id="leadIdNo" onblur="checkCustomerStatusLive()" class="input-box" />
           </div>
           <div>
-            <label class="block font-bold mb-1">தேவையான புராடக்ட் *</label>
-            <select id="leadProduct" class="w-full border p-2 rounded-xl font-bold bg-white">
+            <label class="field-label">தேவையான புராடக்ட் *</label>
+            <select id="leadProduct" class="select-box">
               <option value="GL_NEW">நகைக்கடன் (Gold Loan)</option>
               <option value="OLD_GOLD">பழைய தங்கம் விற்பனை (GP)</option>
               <option value="GOLD_SALE">புதிய நகை வாங்குதல் (GS)</option>
@@ -168,46 +558,81 @@
             </select>
           </div>
           <div>
-            <label class="block font-bold mb-1">விரும்பும் கிளை (Preferred Branch) *</label>
-            <select id="leadBranch" class="w-full border p-2 rounded-xl font-bold bg-white"></select>
+            <label class="field-label">விரும்பும் கிளை (Preferred Branch) *</label>
+            <select id="leadBranch" class="select-box"></select>
           </div>
           <div>
-            <label class="block font-bold mb-1">உத்தேச தொகை (₹) / கிராம்</label>
-            <input type="number" id="leadExpectedVal" class="w-full border p-2 rounded-xl" placeholder="எ.கா: 50000" />
+            <label class="field-label">உத்தேச தொகை (₹) / கிராம்</label>
+            <input type="number" id="leadExpectedVal" class="input-box" placeholder="எ.கா: 50000" />
           </div>
-          <div class="sm:col-span-3">
-            <label class="block font-bold mb-1">வாடிக்கையாளர் முழு முகவரி *</label>
-            <input type="text" id="leadAddress" class="w-full border p-2 rounded-xl" placeholder="வீட்டு எண், தெரு, ஊர்..." />
+          <div class="col-span-3">
+            <label class="field-label">வாடிக்கையாளர் முழு முகவரி *</label>
+            <input type="text" id="leadAddress" class="input-box" placeholder="வீட்டு எண், தெரு, ஊர்..." />
           </div>
         </div>
-        <div class="flex justify-end">
-          <button onclick="submitNewAgentLead()" style="background:#723a91;" class="px-6 py-2.5 rounded-xl text-amber-300 font-black shadow cursor-pointer">🚀 கிளைக்கு அனுப்பு</button>
+        <div style="text-align: right; margin-top: 14px;">
+          <button type="button" onclick="submitNewAgentLead()" class="btn btn-purple">🚀 கிளைக்கு அனுப்பு</button>
         </div>
       </div>
 
-      <!-- Leads & Commission History -->
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
-        <div class="bg-white p-4 rounded-2xl shadow border border-slate-200 space-y-2">
-          <h3 class="font-black text-sm text-purple-900">📋 அனுப்பிய வாடிக்கையாளர்கள் நிலை</h3>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left">
-              <thead class="bg-purple-50 text-purple-950">
-                <tr><th class="p-2">வகை & பெயர்</th><th class="p-2">கிளை</th><th class="p-2">நிலை</th></tr>
+      <!-- Leads & Commission Tables -->
+      <div class="two-col-grid">
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">📋 அனுப்பிய வாடிக்கையாளர்கள் நிலை</div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>வாடிக்கையாளர் & வகை</th>
+                  <th>கிளை</th>
+                  <th>நிலை</th>
+                </tr>
               </thead>
-              <tbody id="agentLeadsTbody" class="divide-y"></tbody>
+              <tbody id="agentLeadsTbody"></tbody>
             </table>
           </div>
         </div>
-        <div class="bg-white p-4 rounded-2xl shadow border border-slate-200 space-y-2">
-          <h3 class="font-black text-sm text-emerald-900">💰 கமிஷன் & 50/50 சுழற்சிப் பேரேடு</h3>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left">
-              <thead class="bg-emerald-50 text-emerald-950">
-                <tr><th class="p-2">மாதம் & விவரம்</th><th class="p-2 text-right">மொத்தம்</th><th class="p-2 text-right">50% + 50%</th></tr>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">💰 கமிஷன் & 50/50 சுழற்சிப் பேரேடு</div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>மாதம் & விவரம்</th>
+                  <th class="text-right">மொத்தம்</th>
+                  <th class="text-right">50% + 50%</th>
+                </tr>
               </thead>
-              <tbody id="agentCommsTbody" class="divide-y"></tbody>
+              <tbody id="agentCommsTbody"></tbody>
             </table>
           </div>
+        </div>
+      </div>
+
+      <!-- Product Commission Rules Card -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">📊 புராடக்ட் வாரியான கமிஷன் விகிதங்கள் (Commission Rate Card)</div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>புராடக்ட்</th>
+                <th>கணக்கீட்டு முறை</th>
+                <th class="text-right">Level 1</th>
+                <th class="text-right">Level 2</th>
+                <th class="text-right">Level 3</th>
+                <th class="text-right">Level 4</th>
+              </tr>
+            </thead>
+            <tbody id="agentRulesTbody"></tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -217,8 +642,11 @@
     let currentAgent = null;
 
     function switchAuthTab(tab) {
-      document.getElementById('loginBox').classList.toggle('hidden', tab !== 'LOGIN');
-      document.getElementById('registerBox').classList.toggle('hidden', tab !== 'REGISTER');
+      const isLogin = tab === 'LOGIN';
+      document.getElementById('loginBox').classList.toggle('hidden', !isLogin);
+      document.getElementById('registerBox').classList.toggle('hidden', isLogin);
+      document.getElementById('tabBtnLogin').className = 'auth-tab-btn ' + (isLogin ? 'active' : 'inactive');
+      document.getElementById('tabBtnReg').className = 'auth-tab-btn ' + (!isLogin ? 'active' : 'inactive');
     }
 
     function fileToBase64(file) {
@@ -228,6 +656,17 @@
         r.onload = () => resolve(r.result);
         r.readAsDataURL(file);
       });
+    }
+
+    async function loadBranchesForReg() {
+      try {
+        const res = await fetch('/api/admin/branches');
+        const out = await res.json();
+        const sel = document.getElementById('regBranch');
+        if (sel && out.data && out.data.length) {
+          sel.innerHTML = out.data.filter(b => b.id > 1).map(b => `<option value="${b.id}">${b.branch_name} (${b.branch_code})</option>`).join('');
+        }
+      } catch (e) {}
     }
 
     async function submitAgentRegistration() {
@@ -240,6 +679,7 @@
         parent_agent_code: document.getElementById('regParentCode').value,
         id_proof_no: document.getElementById('regIdNo').value,
         pan_no: document.getElementById('regPanNo').value,
+        preferred_branch_id: document.getElementById('regBranch').value,
         address: document.getElementById('regAddress').value,
         bank_name: document.getElementById('regBankName').value,
         bank_account_no: document.getElementById('regBankAcc').value,
@@ -249,7 +689,11 @@
         id_proof_photo: doc,
         payment_proof_photo: doc
       };
-      const res = await fetch('/api/agent/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const res = await fetch('/api/agent/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
       const out = await res.json();
       alert(res.ok ? out.message : '❌ ' + (out.detail || 'பிழை'));
       if (res.ok) switchAuthTab('LOGIN');
@@ -259,7 +703,10 @@
       const res = await fetch('/api/agent/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ login_id: document.getElementById('loginId').value, password: document.getElementById('loginPass').value })
+        body: JSON.stringify({
+          login_id: document.getElementById('loginId').value,
+          password: document.getElementById('loginPass').value
+        })
       });
       const out = await res.json();
       if (!res.ok) return alert('❌ ' + (out.detail || 'உள்நுழைவுப் பிழை'));
@@ -281,7 +728,7 @@
       const out = await res.json();
       const badge = document.getElementById('custTypeStatusBadge');
       badge.textContent = out.message || '';
-      badge.className = out.is_existing_customer ? 'font-black text-amber-700' : 'font-black text-emerald-700';
+      badge.style.color = out.is_existing_customer ? '#b45309' : '#059669';
     }
 
     async function submitNewAgentLead() {
@@ -296,7 +743,11 @@
         expected_amount_or_grams: document.getElementById('leadExpectedVal').value,
         customer_address: document.getElementById('leadAddress').value
       };
-      const res = await fetch('/api/agent/leads/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const res = await fetch('/api/agent/leads/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
       const out = await res.json();
       alert(res.ok ? out.message : '❌ ' + (out.detail || 'பிழை'));
       if (res.ok) {
@@ -326,22 +777,41 @@
 
       document.getElementById('agentLeadsTbody').innerHTML = (out.leads || []).map(l => `
         <tr>
-          <td class="p-2"><b>${l.customer_name}</b> (${l.mobile})<br><span class="text-[10px] ${l.is_existing_customer ? 'text-amber-700' : 'text-emerald-700'} font-bold">${l.is_existing_customer ? 'பழைய வாடிக்கையாளர்' : 'புதிய வாடிக்கையாளர்'} • ${l.product_code}</span></td>
-          <td class="p-2">${l.branch_name}</td>
-          <td class="p-2 font-bold">${l.status} ${l.business_ref_no ? '(' + l.business_ref_no + ')' : ''}</td>
+          <td>
+            <b>${l.customer_name}</b> (${l.mobile})<br>
+            <span class="badge ${l.is_existing_customer ? 'badge-old' : 'badge-new'}">${l.is_existing_customer ? 'பழைய வாடிக்கையாளர்' : 'புதிய வாடிக்கையாளர்'}</span>
+            <span style="font-size:11px;color:#475569;">• ${l.product_code}</span>
+          </td>
+          <td>${l.branch_name}</td>
+          <td><span class="badge badge-status">${l.status}</span> ${l.business_ref_no ? '<br><b>' + l.business_ref_no + '</b>' : ''}</td>
         </tr>
-      `).join('') || '<tr><td colspan="3" class="p-3 text-center text-slate-400">பதிவுகள் இல்லை</td></tr>';
+      `).join('') || '<tr><td colspan="3" style="text-align:center;color:#94a3b8;padding:16px;">பதிவுகள் இல்லை</td></tr>';
 
       document.getElementById('agentCommsTbody').innerHTML = (out.commissions || []).map(c => `
         <tr>
-          <td class="p-2"><b>${c.biz_month}</b> — ${c.remarks || c.commission_type}</td>
-          <td class="p-2 text-right font-bold">₹${Number(c.gross_commission).toFixed(2)}</td>
-          <td class="p-2 text-right text-[10px]">1st: ₹${c.half_1_amount} ${c.half_1_paid ? '✅' : '⏳'}<br>2nd: ₹${c.half_2_amount} ${c.half_2_paid ? '✅' : '⏳'}</td>
+          <td><b>${c.biz_month}</b><br><span style="color:#475569;">${c.remarks || c.commission_type}</span></td>
+          <td class="text-right"><b>₹${Number(c.gross_commission).toFixed(2)}</b></td>
+          <td class="text-right" style="font-size:11px;">1st: ₹${c.half_1_amount} ${c.half_1_paid ? '✅' : '⏳'}<br>2nd: ₹${c.half_2_amount} ${c.half_2_paid ? '✅' : '⏳'}</td>
         </tr>
-      `).join('') || '<tr><td colspan="3" class="p-3 text-center text-slate-400">கமிஷன் பதிவுகள் இல்லை</td></tr>';
+      `).join('') || '<tr><td colspan="3" style="text-align:center;color:#94a3b8;padding:16px;">கமிஷன் பதிவுகள் இல்லை</td></tr>';
+
+      document.getElementById('agentRulesTbody').innerHTML = (out.rules || []).map(r => {
+        const unit = r.calc_type === 'PERCENT' ? '%' : (r.calc_type === 'PER_GRAM' ? ' ₹/g' : ' ₹');
+        return `
+          <tr>
+            <td><b>${r.product_name}</b></td>
+            <td>${r.calc_type}</td>
+            <td class="text-right">${r.l1_rate}${unit}</td>
+            <td class="text-right">${r.l2_rate}${unit}</td>
+            <td class="text-right">${r.l3_rate}${unit}</td>
+            <td class="text-right"><b>${r.l4_rate}${unit}</b></td>
+          </tr>
+        `;
+      }).join('');
     }
 
     (function boot() {
+      loadBranchesForReg();
       const saved = localStorage.getItem('mg_agent_session');
       if (saved) {
         try {

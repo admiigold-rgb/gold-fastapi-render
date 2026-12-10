@@ -9947,7 +9947,8 @@ def agent_portal_login(data: dict):
         if st != "APPROVED":
             raise HTTPException(status_code=403, detail="🚫 உங்கள் ஏஜென்ட் கணக்கு முடக்கப்பட்டுள்ளது / நிராகரிக்கப்பட்டுள்ளது.")
 
-        ag_safe = {k: v for k, v in ag.items() if k != "password"}
+        heavy_cols = {"password", "agent_photo", "id_proof_photo", "pan_photo", "payment_proof_photo"}
+        ag_safe = {k: v for k, v in ag.items() if k not in heavy_cols}
         return {"status": "success", "agent": ag_safe}
     except HTTPException:
         raise

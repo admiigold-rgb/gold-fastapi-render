@@ -10010,6 +10010,63 @@ def api_agent_check_customer(mobile: str = "", id_no: str = ""):
     }
 
 
+@def _get_gss_and_rd_schemes_list():
+    gss_list, rd_list = [], []
+    for tbl in ("mg_savings_schemes", "mg_gss_schemes"):
+        try:
+            rows = supabase.table(tbl).select("*").order("id").execute().data or []
+            if rows:
+                for r in rows:
+                    if r.get("is_active") is False:
+                        continue
+                    sname = r.get("scheme_name") or r.get("name") or r.get("title") or f"GSS Scheme #{r['id']}"
+                    gss_list.append({"id": int(r["id"]), "scheme_name": sname})
+                break
+        except Exception:
+            pass
+
+    for tbl in ("mg_rd_schemes",):
+        try:
+            rows = supabase.table(tbl).select("*").order("id").execute().data or []
+            if rows:
+                for r in rows:
+                    if r.get("is_active") is False:
+                        continue
+                    sname = r.get("scheme_name") or r.get("name") or r.get("title") or f"RD Scheme #{r['id']}"
+                    rd_list.append({"id": int(r["id"]), "scheme_name": sname})
+                break
+        except Exception:
+            pass
+
+    # கமிஷன் விதிகளில் கூடுதலாகச் சேர்க்கப்பட்ட திட்டங்களையும் இணைத்தல்
+    try:
+        rule_rows = supabase.table("mg_agent_commission_rules").select("product_code, scheme_id, scheme_name").eq("is_active", True).execute().data or []
+        gss_ids = {x["id"] for x in gss_list}
+        rd_ids = {x["id"] for x in rd_list}
+        for rr in rule_rows:
+            sid = rr.get("scheme_id")
+            if not sid:
+                continue
+            sid = int(sid)
+            sname = rr.get("scheme_name") or f"Scheme #{sid}"
+            if rr.get("product_code") == "GSS_JOIN" and sid not in gss_ids:
+                gss_list.append({"id": sid, "scheme_name": sname})
+                gss_ids.add(sid)
+            elif rr.get("product_code") == "RD_JOIN" and sid not in rd_ids:
+                rd_list.append({"id": sid, "scheme_name": sname})
+                rd_ids.add(sid)
+    except Exception:
+        pass
+
+    return gss_list, rd_list
+
+
+@app.get("/api/agent/schemes")
+def get_agent_product_schemes():
+    gss_list, rd_list = _get_gss_and_rd_schemes_list()
+    return {"status": "success", "gss_schemes": gss_list, "rd_schemes": rd_list}
+
+
 @app.post("/api/agent/leads/create")
 def create_agent_customer_lead(data: dict):
     agent_id = int(data.get("agent_id") or 0)
@@ -10021,8 +10078,25 @@ def create_agent_customer_lead(data: dict):
     product_code = str(data.get("product_code") or "GL_NEW").strip().upper()
     exp_val = float(data.get("expected_amount_or_grams") or 0)
 
+    raw_scheme_id = data.get("scheme_id")
+    scheme_id = int(raw_scheme_id) if raw_scheme_id not in (None, "", 0, "0") else None
+    scheme_name = str(data.get("scheme_name") or "").strip() or None
+
     if not agent_id or not branch_id or not cust_name or len(mobile) != 10 or not address:
         raise HTTPException(status_code=400, detail="வாடிக்கையாளர் பெயர், 10 இலக்க மொபைல், முகவரி மற்றும் கிளையை உள்ளிடவும்.")
+
+    if product_code in ("GSS_JOIN", "RD_JOIN"):
+        gss_list, rd_list = _get_gss_and_rd_schemes_list()
+        avail = gss_list if product_code == "GSS_JOIN" else rd_list
+        if avail and not scheme_id:
+            raise HTTPException(status_code=400, detail="GSS / RD சேமிப்புத் திட்டத்திற்கு குறிப்பிட்ட திட்டத்தை (Scheme) கட்டாயம் தேர்வு செய்யவும்.")
+        if scheme_id and not scheme_name:
+            found = next((s for s in avail if int(s["id"]) == scheme_id), None)
+            if found:
+                scheme_name = found["scheme_name"]
+    else:
+        scheme_id = None
+        scheme_name = None
 
     is_old, matched_cid, _ = _check_existing_customer_by_mobile_or_id(mobile, id_no)
     cnt = len(supabase.table("mg_agent_leads").select("id").execute().data or []) + 1
@@ -10037,6 +10111,8 @@ def create_agent_customer_lead(data: dict):
         "aadhaar_or_id_no": id_no or None,
         "customer_address": address,
         "product_code": product_code,
+        "scheme_id": scheme_id,
+        "scheme_name": scheme_name,
         "expected_amount_or_grams": exp_val,
         "is_existing_customer": is_old,
         "matched_customer_id": matched_cid,
@@ -10044,9 +10120,10 @@ def create_agent_customer_lead(data: dict):
     }).execute()
 
     tag_txt = "பழைய வாடிக்கையாளர்" if is_old else "புதிய வாடிக்கையாளர்"
+    sch_txt = f" | {scheme_name}" if scheme_name else ""
     return {
         "status": "success",
-        "message": f"✅ வாடிக்கையாளர் விவரம் ({lead_code} | {tag_txt}) தேர்வு செய்த கிளைக்கு அனுப்பப்பட்டது!",
+        "message": f"✅ வாடிக்கையாளர் விவரம் ({lead_code} | {tag_txt}{sch_txt}) தேர்வு செய்த கிளைக்கு அனுப்பப்பட்டது!",
         "data": ins.data[0] if ins.data else {}
     }
 
@@ -10069,7 +10146,7 @@ def get_branch_agent_leads(branch_id: int):
 @app.post("/api/branch/agent-lead/convert")
 def convert_branch_agent_lead(data: dict):
     lead_id = int(data.get("lead_id") or 0)
-    action = str(data.get("action") or "CONVERT").upper() # CONVERT | REJECT
+    action = str(data.get("action") or "CONVERT").upper()
     biz_ref = str(data.get("business_ref_no") or "").strip().upper()
     biz_val = float(data.get("actual_business_value") or 0)
     remarks = str(data.get("branch_remarks") or "").strip()
@@ -10100,9 +10177,30 @@ def convert_branch_agent_lead(data: dict):
     agent = ag_res[0]
     lvl = int(agent.get("agent_level") or 1)
 
+    p_code = str(lead["product_code"] or "").upper()
+    raw_sid = data.get("scheme_id") if data.get("scheme_id") not in (None, "", 0, "0") else lead.get("scheme_id")
+    final_scheme_id = int(raw_sid) if raw_sid not in (None, "", 0, "0") else None
+    final_scheme_name = lead.get("scheme_name")
+
+    if p_code in ("GSS_JOIN", "RD_JOIN") and final_scheme_id:
+        gss_list, rd_list = _get_gss_and_rd_schemes_list()
+        avail = gss_list if p_code == "GSS_JOIN" else rd_list
+        found = next((s for s in avail if int(s["id"]) == final_scheme_id), None)
+        if found:
+            final_scheme_name = found["scheme_name"]
+
     rules = supabase.table("mg_agent_commission_rules").select("*").execute().data or []
-    r_map = {r["product_code"]: r for r in rules}
-    rule = r_map.get(lead["product_code"]) or {}
+    rule = None
+    # RD மற்றும் GSS-க்கு மட்டும் திட்டத்தின் (scheme_id) அடிப்படையில் விதியைத் தேடுதல்
+    if p_code in ("GSS_JOIN", "RD_JOIN") and final_scheme_id:
+        rule = next(
+            (r for r in rules if r["product_code"] == p_code and r.get("scheme_id") is not None and int(r["scheme_id"]) == final_scheme_id),
+            None
+        )
+    if not rule:
+        rule = next((r for r in rules if r["product_code"] == p_code and r.get("scheme_id") is None), None)
+    if not rule:
+        rule = next((r for r in rules if r["product_code"] == p_code), {})
 
     rate_key = f"l{min(4, max(1, lvl))}_rate"
     rate_val = float(rule.get(rate_key) or 0)
@@ -10117,6 +10215,7 @@ def convert_branch_agent_lead(data: dict):
 
     biz_month = datetime.now(IST).strftime("%Y-%m")
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
+    sch_label = f" [{final_scheme_name}]" if final_scheme_name else ""
 
     def _credit_50_50(target_agent_id: int, c_type: str, gross: float, note: str):
         if gross <= 0:
@@ -10135,16 +10234,13 @@ def convert_branch_agent_lead(data: dict):
             "remarks": note
         }).execute()
 
-    # 1. ஏஜென்ட் நேரடி பிசினஸ் கமிஷன் (50% + 50%)
-    _credit_50_50(agent["id"], "DIRECT_BIZ", comm_amt, f"{lead['product_code']} ({biz_ref})")
+    _credit_50_50(agent["id"], "DIRECT_BIZ", comm_amt, f"{p_code}{sch_label} ({biz_ref})")
 
-    # 2. புதிய வாடிக்கையாளர் போனஸ் (மொபைல் & ஆதார் இரண்டும் பழைய வாடிக்கையாளருடன் பொருந்தவில்லை என்றால் மட்டும்)
     if not lead.get("is_existing_customer"):
-        nc_rule = r_map.get("NEW_CUSTOMER_BONUS") or {}
+        nc_rule = next((r for r in rules if r["product_code"] == "NEW_CUSTOMER_BONUS"), {})
         nc_bonus = float(nc_rule.get(rate_key) or 0)
         _credit_50_50(agent["id"], "NEW_CUST_BONUS", nc_bonus, f"புதிய வாடிக்கையாளர் போனஸ் ({lead['customer_name']})")
 
-    # 3. Team Leader / Chief Partner குழு கமிஷன் (Team Override)
     if agent.get("parent_agent_id"):
         p_res = supabase.table("mg_agents").select("*").eq("id", agent["parent_agent_id"]).execute().data or []
         if p_res and int(p_res[0].get("agent_level") or 1) >= 3:
@@ -10152,7 +10248,6 @@ def convert_branch_agent_lead(data: dict):
             ov_amt = round((comm_amt * ov_pct) / 100.0, 2)
             _credit_50_50(p_res[0]["id"], "TEAM_OVERRIDE", ov_amt, f"குழு கமிஷன்: {agent['agent_code']} ({biz_ref})")
 
-    # 4. கிளைப் பங்கு: பணியாளர் இன்சென்டிவ் புள்ளிகளாக (mg_staff_incentive_ledger) வழங்குதல்
     branch_pts = float(rule.get("branch_incentive_points") or 0)
     if branch_pts > 0:
         cfg = get_active_incentive_settings()
@@ -10168,11 +10263,13 @@ def convert_branch_agent_lead(data: dict):
             "points": branch_pts,
             "point_value_inr": pt_val,
             "incentive_amount": round(branch_pts * pt_val, 2),
-            "remarks": f"ஏஜென்ட் ({agent['agent_code']}) லீடு மாற்றம் ({lead['lead_code']})"
+            "remarks": f"ஏஜென்ட் ({agent['agent_code']}) லீடு மாற்றம்{sch_label} ({lead['lead_code']})"
         }).execute()
 
     supabase.table("mg_agent_leads").update({
         "status": "CONVERTED",
+        "scheme_id": final_scheme_id,
+        "scheme_name": final_scheme_name,
         "business_ref_no": biz_ref,
         "actual_business_value": biz_val,
         "branch_remarks": remarks,
@@ -10183,7 +10280,7 @@ def convert_branch_agent_lead(data: dict):
     _recalculate_agent_level(agent["id"])
     return {
         "status": "success",
-        "message": f"✅ பிசினஸ் உறுதி செய்யப்பட்டது! ஏஜென்ட் கமிஷன் ₹{comm_amt:,.2f} (50/50 சுழற்சி) மற்றும் கிளைப் புள்ளிகள் ({branch_pts} pts) வழங்கப்பட்டன."
+        "message": f"✅ பிசினஸ் உறுதி செய்யப்பட்டது!{sch_label} ஏஜென்ட் கமிஷன் ₹{comm_amt:,.2f} (50/50 சுழற்சி) மற்றும் கிளைப் புள்ளிகள் ({branch_pts} pts) வழங்கப்பட்டன."
     }
 
 
@@ -10252,6 +10349,35 @@ def hq_save_agent_commission_rule(data: dict):
         "updated_at": datetime.now(IST).isoformat()
     }).eq("id", rule_id).execute()
     return {"status": "success", "message": "✅ புராடக்ட் கமிஷன் & கிளைப் புள்ளி விதிகள் புதுப்பிக்கப்பட்டன!"}
+
+@app.post("/api/hq/agent-rules/add-scheme")
+def hq_add_scheme_commission_rule(data: dict):
+    p_code = str(data.get("product_code") or "").strip().upper()
+    scheme_id = int(data.get("scheme_id") or 0)
+    scheme_name = str(data.get("scheme_name") or "").strip()
+    if p_code not in ("GSS_JOIN", "RD_JOIN") or not scheme_id or not scheme_name:
+        raise HTTPException(status_code=400, detail="GSS_JOIN அல்லது RD_JOIN, திட்ட எண் (Scheme ID) மற்றும் திட்டப் பெயரை உள்ளிடவும்.")
+
+    prefix = "GSS" if p_code == "GSS_JOIN" else "RD"
+    dup = supabase.table("mg_agent_commission_rules").select("id").eq("product_code", p_code).eq("scheme_id", scheme_id).execute().data or []
+    if dup:
+        raise HTTPException(status_code=400, detail=f"{scheme_name} திட்டம் ஏற்கனவே பட்டியலில் உள்ளது!")
+
+    supabase.table("mg_agent_commission_rules").insert({
+        "product_code": p_code,
+        "product_name": f"{prefix} — {scheme_name}",
+        "scheme_id": scheme_id,
+        "scheme_name": scheme_name,
+        "calc_type": "FLAT",
+        "l1_rate": 150.0,
+        "l2_rate": 200.0,
+        "l3_rate": 250.0,
+        "l4_rate": 300.0,
+        "team_override_pct": 10.0,
+        "branch_incentive_points": 3.0,
+        "is_active": True
+    }).execute()
+    return {"status": "success", "message": f"✅ '{prefix} — {scheme_name}' கமிஷன் விதி சேர்க்கப்பட்டது!"}
 
 
 @app.get("/api/hq/agent-payouts/preview")

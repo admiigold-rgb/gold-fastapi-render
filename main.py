@@ -3963,8 +3963,7 @@ def get_all_pending_approvals():
         except Exception:
             return []
 
-    with ThreadPoolExecutor(max_workers=7) as ex:
-        f_cust = ex.submit(lambda: _safe_q(lambda: supabase.table("mg_customers").select("id, name, mobile").execute()))
+    with ThreadPoolExecutor(max_workers=6) as ex:
         f_br = ex.submit(lambda: _safe_q(lambda: supabase.table("mg_branches").select("id, branch_name, branch_code").execute()))
         f_pay = ex.submit(lambda: _safe_q(lambda: supabase.table("mg_bank_transfers").select("id, customer_id, branch_id, direction, amount, pay_mode, beneficiary_name, account_no, ifsc_code, bank_name, upi_id, is_third_party, status, created_at").eq("direction", "PAYOUT").eq("status", "PENDING").order("id", desc=True).execute()))
         f_rec = ex.submit(lambda: _safe_q(lambda: supabase.table("mg_bank_transfers").select("id, customer_id, branch_id, direction, amount, pay_mode, beneficiary_name, company_bank_name, receipt_ref_no, status, created_at").eq("direction", "RECEIPT").eq("status", "PENDING").order("id", desc=True).execute()))
@@ -3972,7 +3971,6 @@ def get_all_pending_approvals():
         f_kyc = ex.submit(lambda: _safe_q(lambda: supabase.table("mg_customers").select("id, name, mobile, branch_id, id_proof_type, id_proof_no, kyc_status, created_at").eq("kyc_status", "PENDING").order("id", desc=True).execute()))
         f_upd = ex.submit(lambda: _safe_q(lambda: supabase.table("mg_customer_update_requests").select("*").eq("status", "PENDING").order("id", desc=True).execute()))
 
-        cust_map = {c["id"]: c for c in f_cust.result()}
         branch_map = {b["id"]: b for b in f_br.result()}
         payouts_data = f_pay.result()
         receipts_data = f_rec.result()
@@ -3980,32 +3978,52 @@ def get_all_pending_approvals():
         kyc_data = f_kyc.result()
         updates_data = f_upd.result()
 
+    # 1,000-க்கும் மேற்பட்ட அனைத்து வாடிக்கையாளர்களையும் பெறுதல்
+    cust_map = dict(get_cached_customer_map())
+    needed_cids = {
+        row.get("customer_id")
+        for row in (payouts_data + receipts_data + visits_data + updates_data)
+        if row.get("customer_id") and row.get("customer_id") not in cust_map
+    }
+    if needed_cids:
+        extra_c = _safe_q(lambda: supabase.table("mg_customers").select("id, name, mobile").in_("id", list(needed_cids)).execute())
+        for c in extra_c:
+            cust_map[c["id"]] = c
+
     for p in payouts_data:
         c = cust_map.get(p.get("customer_id"), {})
         p_name = c.get("name") or f"வாடிக்கையாளர் #{p.get('customer_id')}"
-        p["mg_customers"] = {"name": p_name, "mobile": c.get("mobile", "-")}
+        p_mob = c.get("mobile") or "-"
+        p["mg_customers"] = {"name": p_name, "mobile": p_mob}
         p["customer_name"] = p_name
+        p["customer_mobile"] = p_mob
 
     for r in receipts_data:
         c = cust_map.get(r.get("customer_id"), {})
         r_name = c.get("name") or f"வாடிக்கையாளர் #{r.get('customer_id')}"
-        r["mg_customers"] = {"name": r_name, "mobile": c.get("mobile", "-")}
+        r_mob = c.get("mobile") or "-"
+        r["mg_customers"] = {"name": r_name, "mobile": r_mob}
         r["customer_name"] = r_name
+        r["customer_mobile"] = r_mob
 
     for v in visits_data:
         c = cust_map.get(v.get("customer_id"), {})
         b = branch_map.get(v.get("branch_id"), {})
         c_name = c.get("name") or f"வாடிக்கையாளர் #{v.get('customer_id')}"
-        v["mg_customers"] = {"name": c_name, "mobile": c.get("mobile", "-")}
+        c_mob = c.get("mobile") or "-"
+        v["mg_customers"] = {"name": c_name, "mobile": c_mob}
         v["customer_name"] = c_name
+        v["customer_mobile"] = c_mob
         v["mg_branches"] = {"branch_name": b.get("branch_name", f"கிளை #{v.get('branch_id')}"), "branch_code": b.get("branch_code", "BR")}
 
     for u in updates_data:
         c = cust_map.get(u.get("customer_id"), {})
         b = branch_map.get(u.get("branch_id"), {})
         u_name = c.get("name") or f"வாடிக்கையாளர் #{u.get('customer_id')}"
-        u["mg_customers"] = {"name": u_name, "mobile": c.get("mobile", "-")}
+        u_mob = c.get("mobile") or "-"
+        u["mg_customers"] = {"name": u_name, "mobile": u_mob}
         u["customer_name"] = u_name
+        u["customer_mobile"] = u_mob
         u["mg_branches"] = {"branch_name": b.get("branch_name", f"கிளை #{u.get('branch_id')}"), "branch_code": b.get("branch_code", "BR")}
 
     return {
@@ -4016,7 +4034,7 @@ def get_all_pending_approvals():
         "pending_payouts": payouts_data,
         "pending_receipts": receipts_data
     }
-
+    
 @app.post("/api/hq/approve-kyc")
 def process_kyc_approval(data: ApprovalActionPayload):
     try:

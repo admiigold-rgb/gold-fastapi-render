@@ -856,11 +856,21 @@
             password: document.getElementById('loginPass').value
           })
         });
-        const out = await res.json();
-        if (!res.ok) return alert('❌ ' + (out.detail || 'உள்நுழைவுப் பிழை'));
+        let out = {};
+        try {
+          out = await res.json();
+        } catch (parseErr) {
+          throw new Error('சர்வர் பதில் கிடைக்கவில்லை (Status: ' + res.status + '). Render Live ஆனதா எனச் சரிபார்க்கவும்.');
+        }
+        if (!res.ok || !out.agent) {
+          alert('❌ ' + (out.detail || out.message || 'உள்நுழைவுப் பிழை'));
+          return;
+        }
         currentAgent = out.agent;
         localStorage.setItem('mg_agent_session', JSON.stringify(currentAgent));
         loadAgentDashboard();
+      } catch (err) {
+        alert('❌ ' + (err.message || 'இணைப்புப் பிழை. மீண்டும் முயலவும்.'));
       } finally {
         btn.disabled = false;
         btn.textContent = '🚀 உள்நுழை (Login)';

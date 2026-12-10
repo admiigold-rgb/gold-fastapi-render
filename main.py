@@ -16,7 +16,7 @@ import time
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
 
-# இந்திய நேர மண்டலம் (IST = UTC + 5 மணி 30 நிமிடங்கள்)
+# இந்திய நேர மண்டலம் (IST = UTC + 5 மணி 30 நிமிடங்கள் )
 IST = timezone(timedelta(hours=5, minutes=30))
 
 def _run_with_errno11_retry(fn, retries: int = 4, base_delay: float = 0.25):

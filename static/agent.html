@@ -37,7 +37,6 @@
       display: none !important;
     }
 
-    /* Header */
     .topbar {
       background: linear-gradient(135deg, var(--purple-dark) 0%, var(--purple-main) 100%);
       color: #ffffff;
@@ -96,14 +95,12 @@
       margin-top: 2px;
     }
 
-    /* Main Container */
     .container {
       max-width: 1180px;
       margin: 24px auto;
       padding: 0 16px 40px;
     }
 
-    /* Quick Action Bar for ID Card & GST Receipt */
     .doc-action-bar {
       background: linear-gradient(135deg, #faf5ff 0%, #fffbeb 100%);
       border: 1.5px solid #d8b4fe;
@@ -124,7 +121,6 @@
       gap: 10px;
     }
 
-    /* Auth Card */
     .auth-card {
       max-width: 780px;
       margin: 12px auto;
@@ -164,7 +160,16 @@
       padding: 24px;
     }
 
-    /* Form Controls */
+    .success-banner {
+      background: #ecfdf5;
+      border: 2px solid #10b981;
+      color: #065f46;
+      border-radius: 14px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+      font-size: 13px;
+    }
+
     .form-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
@@ -223,13 +228,12 @@
       text-transform: uppercase;
     }
 
-    /* Buttons */
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 6px;
-      padding: 10px 18px;
+      padding: 11px 18px;
       font-size: 13px;
       font-weight: 800;
       border-radius: 12px;
@@ -238,12 +242,13 @@
       transition: opacity 0.2s, transform 0.1s;
     }
 
-    .btn:hover {
-      opacity: 0.93;
+    .btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
     }
 
-    .btn:active {
-      transform: scale(0.99);
+    .btn:hover:not(:disabled) {
+      opacity: 0.93;
     }
 
     .btn-purple {
@@ -273,7 +278,6 @@
       margin-top: 8px;
     }
 
-    /* Fee Banner */
     .fee-banner {
       background: #fffbeb;
       border: 1.5px solid #f59e0b;
@@ -287,7 +291,6 @@
       margin-bottom: 18px;
     }
 
-    /* Dashboard KPIs */
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
@@ -336,7 +339,6 @@
     .kpi-card.amber .kpi-value { color: #b45309; }
     .kpi-card.indigo .kpi-value { color: #3730a3; }
 
-    /* Section Panels */
     .panel {
       background: #ffffff;
       border-radius: 18px;
@@ -363,7 +365,6 @@
       color: var(--purple-dark);
     }
 
-    /* Tables */
     .two-col-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
@@ -415,7 +416,6 @@
     .badge-old { background: #fef3c7; color: #92400e; }
     .badge-status { background: #ede9fe; color: #5b21b6; }
 
-    /* Modal Backdrop */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -472,6 +472,8 @@
 
       <!-- Login Form -->
       <div id="loginBox" class="card-body">
+        <div id="regSuccessBanner" class="success-banner hidden"></div>
+
         <div style="margin-bottom: 14px;">
           <label class="field-label">Agent ID (எ.கா: AGT/0001) அல்லது 10 இலக்க மொபைல் எண் *</label>
           <input type="text" id="loginId" class="input-box" placeholder="AGT/0001 அல்லது 9876543210" />
@@ -480,7 +482,7 @@
           <label class="field-label">கடவுச்சொல் (Password) *</label>
           <input type="password" id="loginPass" class="input-box" placeholder="••••••••" />
         </div>
-        <button type="button" onclick="submitAgentLogin()" class="btn btn-purple btn-full">🚀 உள்நுழை (Login)</button>
+        <button type="button" id="btnAgentLogin" onclick="submitAgentLogin()" class="btn btn-purple btn-full">🚀 உள்நுழை (Login)</button>
       </div>
 
       <!-- Registration Form -->
@@ -553,13 +555,12 @@
             <input type="file" id="regDocFile" accept="image/*" class="input-box" />
           </div>
         </div>
-        <button type="button" onclick="submitAgentRegistration()" class="btn btn-emerald btn-full" style="margin-top: 16px;">✅ விண்ணப்பம் & ₹590 விவரம் சமர்ப்பி</button>
+        <button type="button" id="btnAgentRegSubmit" onclick="submitAgentRegistration()" class="btn btn-emerald btn-full" style="margin-top: 16px;">✅ விண்ணப்பம் & ₹590 விவரம் சமர்ப்பி</button>
       </div>
     </div>
 
     <!-- AGENT DASHBOARD -->
     <div id="dashboardContainer" class="hidden">
-      <!-- Digital ID Card & ₹590 GST Receipt Bar -->
       <div class="doc-action-bar">
         <div>
           <div style="font-size: 13px; font-weight: 900; color: #3b0764;">🎖️ அங்கீகரிக்கப்பட்ட ஏஜென்ட் ஆவணங்கள் (Official Documents)</div>
@@ -571,7 +572,6 @@
         </div>
       </div>
 
-      <!-- KPIs -->
       <div class="kpi-grid">
         <div class="kpi-card">
           <div class="kpi-title">மொத்த வருமானம் (Total Earned)</div>
@@ -591,7 +591,6 @@
         </div>
       </div>
 
-      <!-- New Customer Lead Form -->
       <div class="panel">
         <div class="panel-header">
           <div class="panel-title">➕ புதிய வாடிக்கையாளர் பரிந்துரை (Send Customer Lead to Branch)</div>
@@ -636,11 +635,10 @@
           </div>
         </div>
         <div style="text-align: right; margin-top: 14px;">
-          <button type="button" onclick="submitNewAgentLead()" class="btn btn-purple">🚀 கிளைக்கு அனுப்பு</button>
+          <button type="button" id="btnSubmitLead" onclick="submitNewAgentLead()" class="btn btn-purple">🚀 கிளைக்கு அனுப்பு</button>
         </div>
       </div>
 
-      <!-- Leads & Commission Tables -->
       <div class="two-col-grid">
         <div class="panel">
           <div class="panel-header">
@@ -679,7 +677,6 @@
         </div>
       </div>
 
-      <!-- Product Commission Rules Card -->
       <div class="panel">
         <div class="panel-header">
           <div class="panel-title">📊 புராடக்ட் வாரியான கமிஷன் விகிதங்கள் (Commission Rate Card)</div>
@@ -703,7 +700,7 @@
     </div>
   </main>
 
-  <!-- Printable Document Modal (Digital ID Card & ₹590 GST Receipt) -->
+  <!-- Printable Document Modal -->
   <div id="agentDocModal" class="modal-backdrop">
     <div class="modal-box">
       <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1.5px solid #e2e8f0;padding-bottom:10px;margin-bottom:14px;">
@@ -733,12 +730,37 @@
       document.getElementById('tabBtnReg').className = 'auth-tab-btn ' + (!isLogin ? 'active' : 'inactive');
     }
 
-    function fileToBase64(file) {
+    // படங்களை விரைவாகச் சுருக்கி Base64 ஆக மாற்றும் வசதி (Upload వేகத்திற்கு)
+    function compressImageToBase64(file, maxDim = 900, quality = 0.75) {
       return new Promise(resolve => {
         if (!file) return resolve(null);
-        const r = new FileReader();
-        r.onload = () => resolve(r.result);
-        r.readAsDataURL(file);
+        const reader = new FileReader();
+        reader.onload = function(e) {
+          const img = new Image();
+          img.onload = function() {
+            let w = img.width;
+            let h = img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w > h) {
+                h = Math.round((h * maxDim) / w);
+                w = maxDim;
+              } else {
+                w = Math.round((w * maxDim) / h);
+                h = maxDim;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.onerror = () => resolve(e.target.result);
+          img.src = e.target.result;
+        };
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(file);
       });
     }
 
@@ -755,49 +777,94 @@
     }
 
     async function submitAgentRegistration() {
-      const photo = await fileToBase64(document.getElementById('regPhotoFile').files[0]);
-      const doc = await fileToBase64(document.getElementById('regDocFile').files[0]);
-      const payload = {
-        full_name: document.getElementById('regName').value,
-        mobile: document.getElementById('regMobile').value,
-        password: document.getElementById('regPass').value,
-        parent_agent_code: document.getElementById('regParentCode').value,
-        id_proof_no: document.getElementById('regIdNo').value,
-        pan_no: document.getElementById('regPanNo').value,
-        preferred_branch_id: document.getElementById('regBranch').value,
-        address: document.getElementById('regAddress').value,
-        bank_name: document.getElementById('regBankName').value,
-        bank_account_no: document.getElementById('regBankAcc').value,
-        bank_ifsc: document.getElementById('regIfsc').value,
-        payment_ref_no: document.getElementById('regPayRef').value,
-        agent_photo: photo,
-        id_proof_photo: doc,
-        payment_proof_photo: doc
-      };
-      const res = await fetch('/api/agent/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const out = await res.json();
-      alert(res.ok ? out.message : '❌ ' + (out.detail || 'பிழை'));
-      if (res.ok) switchAuthTab('LOGIN');
+      const btn = document.getElementById('btnAgentRegSubmit');
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = '⏳ சமர்ப்பிக்கப்படுகிறது... காத்திருக்கவும்';
+
+      try {
+        const photo = await compressImageToBase64(document.getElementById('regPhotoFile').files[0]);
+        const doc = await compressImageToBase64(document.getElementById('regDocFile').files[0]);
+
+        const payload = {
+          full_name: document.getElementById('regName').value,
+          mobile: document.getElementById('regMobile').value,
+          password: document.getElementById('regPass').value,
+          parent_agent_code: document.getElementById('regParentCode').value,
+          id_proof_no: document.getElementById('regIdNo').value,
+          pan_no: document.getElementById('regPanNo').value,
+          preferred_branch_id: document.getElementById('regBranch').value,
+          address: document.getElementById('regAddress').value,
+          bank_name: document.getElementById('regBankName').value,
+          bank_account_no: document.getElementById('regBankAcc').value,
+          bank_ifsc: document.getElementById('regIfsc').value,
+          payment_ref_no: document.getElementById('regPayRef').value,
+          agent_photo: photo,
+          id_proof_photo: doc,
+          payment_proof_photo: doc
+        };
+
+        const res = await fetch('/api/agent/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const out = await res.json();
+
+        if (!res.ok) {
+          alert('❌ ' + (out.detail || 'பதிவுப் பிழை'));
+          return;
+        }
+
+        // படிவப் பெட்டிகளைக் காலி செய்தல்
+        ['regName', 'regMobile', 'regPass', 'regParentCode', 'regIdNo', 'regPanNo', 'regPayRef', 'regAddress', 'regBankName', 'regBankAcc', 'regIfsc', 'regPhotoFile', 'regDocFile'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.value = '';
+        });
+
+        const banner = document.getElementById('regSuccessBanner');
+        banner.innerHTML = `
+          <div style="font-weight:900;font-size:14px;margin-bottom:4px;">🎉 விண்ணப்பம் வெற்றிகரமாகச் சமர்ப்பிக்கப்பட்டது!</div>
+          <div>உங்கள் புதிய Agent ID: <b style="font-size:15px;color:#3b0764;">${escHtml(out.agent_code || '')}</b></div>
+          <div style="margin-top:4px;font-size:12px;">தலைமையகம் (HQ) உங்கள் ₹590 கட்டணம் மற்றும் ஆவணங்களைச் சரிபார்த்து ஒப்புதல் அளித்தவுடன் கீழே உள்நுழையலாம்.</div>
+        `;
+        banner.classList.remove('hidden');
+
+        if (out.agent_code) {
+          document.getElementById('loginId').value = out.agent_code;
+        }
+        switchAuthTab('LOGIN');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch (err) {
+        alert('❌ இணைப்புப் பிழை: ' + (err.message || err));
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '✅ விண்ணப்பம் & ₹590 விவரம் சமர்ப்பி';
+      }
     }
 
     async function submitAgentLogin() {
-      const res = await fetch('/api/agent/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          login_id: document.getElementById('loginId').value,
-          password: document.getElementById('loginPass').value
-        })
-      });
-      const out = await res.json();
-      if (!res.ok) return alert('❌ ' + (out.detail || 'உள்நுழைவுப் பிழை'));
-      currentAgent = out.agent;
-      localStorage.setItem('mg_agent_session', JSON.stringify(currentAgent));
-      loadAgentDashboard();
+      const btn = document.getElementById('btnAgentLogin');
+      btn.disabled = true;
+      btn.textContent = '⏳ சரிபார்க்கப்படுகிறது...';
+      try {
+        const res = await fetch('/api/agent/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            login_id: document.getElementById('loginId').value,
+            password: document.getElementById('loginPass').value
+          })
+        });
+        const out = await res.json();
+        if (!res.ok) return alert('❌ ' + (out.detail || 'உள்நுழைவுப் பிழை'));
+        currentAgent = out.agent;
+        localStorage.setItem('mg_agent_session', JSON.stringify(currentAgent));
+        loadAgentDashboard();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🚀 உள்நுழை (Login)';
+      }
     }
 
     function logoutAgent() {
@@ -818,26 +885,34 @@
 
     async function submitNewAgentLead() {
       if (!currentAgent) return;
-      const payload = {
-        agent_id: currentAgent.id,
-        branch_id: document.getElementById('leadBranch').value,
-        customer_name: document.getElementById('leadCustName').value,
-        mobile: document.getElementById('leadMobile').value,
-        aadhaar_or_id_no: document.getElementById('leadIdNo').value,
-        product_code: document.getElementById('leadProduct').value,
-        expected_amount_or_grams: document.getElementById('leadExpectedVal').value,
-        customer_address: document.getElementById('leadAddress').value
-      };
-      const res = await fetch('/api/agent/leads/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const out = await res.json();
-      alert(res.ok ? out.message : '❌ ' + (out.detail || 'பிழை'));
-      if (res.ok) {
-        ['leadCustName', 'leadMobile', 'leadIdNo', 'leadExpectedVal', 'leadAddress'].forEach(id => document.getElementById(id).value = '');
-        loadAgentDashboard();
+      const btn = document.getElementById('btnSubmitLead');
+      btn.disabled = true;
+      btn.textContent = '⏳ அனுப்பப்படுகிறது...';
+      try {
+        const payload = {
+          agent_id: currentAgent.id,
+          branch_id: document.getElementById('leadBranch').value,
+          customer_name: document.getElementById('leadCustName').value,
+          mobile: document.getElementById('leadMobile').value,
+          aadhaar_or_id_no: document.getElementById('leadIdNo').value,
+          product_code: document.getElementById('leadProduct').value,
+          expected_amount_or_grams: document.getElementById('leadExpectedVal').value,
+          customer_address: document.getElementById('leadAddress').value
+        };
+        const res = await fetch('/api/agent/leads/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const out = await res.json();
+        alert(res.ok ? out.message : '❌ ' + (out.detail || 'பிழை'));
+        if (res.ok) {
+          ['leadCustName', 'leadMobile', 'leadIdNo', 'leadExpectedVal', 'leadAddress'].forEach(id => document.getElementById(id).value = '');
+          loadAgentDashboard();
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🚀 கிளைக்கு அனுப்பு';
       }
     }
 

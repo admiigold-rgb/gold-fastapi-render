@@ -843,6 +843,25 @@
       }
     }
 
+    function saveAgentSessionLight(ag) {
+      if (!ag) return;
+      try {
+        const lightObj = {
+          id: ag.id,
+          agent_code: ag.agent_code,
+          full_name: ag.full_name,
+          mobile: ag.mobile,
+          agent_level: ag.agent_level,
+          level_title: ag.level_title,
+          preferred_branch_id: ag.preferred_branch_id,
+          status: ag.status
+        };
+        localStorage.setItem('mg_agent_session', JSON.stringify(lightObj));
+      } catch (e) {
+        console.warn('Storage note:', e);
+      }
+    }
+
     async function submitAgentLogin() {
       const btn = document.getElementById('btnAgentLogin');
       btn.disabled = true;
@@ -860,15 +879,15 @@
         try {
           out = await res.json();
         } catch (parseErr) {
-          throw new Error('சர்வர் பதில் கிடைக்கவில்லை (Status: ' + res.status + '). Render Live ஆனதா எனச் சரிபார்க்கவும்.');
+          throw new Error('சர்வர் பதில் கிடைக்கவில்லை (Status: ' + res.status + ').');
         }
         if (!res.ok || !out.agent) {
           alert('❌ ' + (out.detail || out.message || 'உள்நுழைவுப் பிழை'));
           return;
         }
         currentAgent = out.agent;
-        localStorage.setItem('mg_agent_session', JSON.stringify(currentAgent));
-        loadAgentDashboard();
+        saveAgentSessionLight(currentAgent);
+        await loadAgentDashboard();
       } catch (err) {
         alert('❌ ' + (err.message || 'இணைப்புப் பிழை. மீண்டும் முயலவும்.'));
       } finally {

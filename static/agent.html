@@ -103,6 +103,27 @@
       padding: 0 16px 40px;
     }
 
+    /* Quick Action Bar for ID Card & GST Receipt */
+    .doc-action-bar {
+      background: linear-gradient(135deg, #faf5ff 0%, #fffbeb 100%);
+      border: 1.5px solid #d8b4fe;
+      border-radius: 16px;
+      padding: 12px 18px;
+      margin-bottom: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 3px 10px rgba(114, 58, 145, 0.06);
+    }
+
+    .doc-btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
     /* Auth Card */
     .auth-card {
       max-width: 780px;
@@ -208,7 +229,7 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
-      padding: 11px 20px;
+      padding: 10px 18px;
       font-size: 13px;
       font-weight: 800;
       border-radius: 12px;
@@ -228,6 +249,11 @@
     .btn-purple {
       background: linear-gradient(135deg, var(--purple-dark), var(--purple-main));
       color: #fde68a;
+    }
+
+    .btn-gold {
+      background: linear-gradient(135deg, #b45309, #d97706);
+      color: #ffffff;
     }
 
     .btn-emerald {
@@ -388,6 +414,33 @@
     .badge-new { background: #d1fae5; color: #065f46; }
     .badge-old { background: #fef3c7; color: #92400e; }
     .badge-status { background: #ede9fe; color: #5b21b6; }
+
+    /* Modal Backdrop */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(3px);
+      z-index: 9999;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open {
+      display: flex;
+    }
+    .modal-box {
+      background: #ffffff;
+      border-radius: 20px;
+      width: 100%;
+      max-width: 680px;
+      max-height: 92vh;
+      overflow-y: auto;
+      padding: 20px;
+      border: 2px solid var(--purple-main);
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.3);
+    }
   </style>
 </head>
 <body>
@@ -414,7 +467,7 @@
     <div id="authContainer" class="auth-card">
       <div class="auth-tabs">
         <button type="button" id="tabBtnLogin" onclick="switchAuthTab('LOGIN')" class="auth-tab-btn active">🔐 ஏஜென்ட் உள்நுழைவு (Login)</button>
-        <button type="button" id="tabBtnReg" onclick="switchAuthTab('REGISTER')" class="auth-tab-btn inactive">📝 புதிய ஏஜென்ட் பதிவு (₹500 + GST)</button>
+        <button type="button" id="tabBtnReg" onclick="switchAuthTab('REGISTER')" class="auth-tab-btn inactive">📝 புதிய ஏஜென்ட் பதிவு</button>
       </div>
 
       <!-- Login Form -->
@@ -506,6 +559,18 @@
 
     <!-- AGENT DASHBOARD -->
     <div id="dashboardContainer" class="hidden">
+      <!-- Digital ID Card & ₹590 GST Receipt Bar -->
+      <div class="doc-action-bar">
+        <div>
+          <div style="font-size: 13px; font-weight: 900; color: #3b0764;">🎖️ அங்கீகரிக்கப்பட்ட ஏஜென்ட் ஆவணங்கள் (Official Documents)</div>
+          <div style="font-size: 11px; color: #64748b;">உங்கள் டிஜிட்டல் அடையாள அட்டை மற்றும் பதிவுக் கட்டண GST ரசீதைப் பதிவிறக்கம் செய்யலாம்</div>
+        </div>
+        <div class="doc-btn-group">
+          <button type="button" onclick="openAgentDocModal('ID_CARD')" class="btn btn-purple">🪪 டிஜிட்டல் ID கார்டு</button>
+          <button type="button" onclick="openAgentDocModal('GST_RECEIPT')" class="btn btn-gold">🧾 ₹590 GST ரசீது</button>
+        </div>
+      </div>
+
       <!-- KPIs -->
       <div class="kpi-grid">
         <div class="kpi-card">
@@ -638,8 +703,27 @@
     </div>
   </main>
 
+  <!-- Printable Document Modal (Digital ID Card & ₹590 GST Receipt) -->
+  <div id="agentDocModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1.5px solid #e2e8f0;padding-bottom:10px;margin-bottom:14px;">
+        <b id="agentDocModalTitle" style="color:#3b0764;font-size:15px;">ஆவணப் பார்வை</b>
+        <div style="display:flex;gap:8px;">
+          <button type="button" onclick="printCurrentAgentDoc()" class="btn btn-emerald" style="padding:6px 14px;font-size:12px;">🖨️ பிரிண்ட் / PDF சேமி</button>
+          <button type="button" onclick="closeAgentDocModal()" class="btn btn-danger">✕</button>
+        </div>
+      </div>
+      <div id="agentDocPreviewArea"></div>
+    </div>
+  </div>
+
   <script>
     let currentAgent = null;
+    let cachedBranches = [];
+
+    function escHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
 
     function switchAuthTab(tab) {
       const isLogin = tab === 'LOGIN';
@@ -662,9 +746,10 @@
       try {
         const res = await fetch('/api/admin/branches');
         const out = await res.json();
+        cachedBranches = out.data || [];
         const sel = document.getElementById('regBranch');
-        if (sel && out.data && out.data.length) {
-          sel.innerHTML = out.data.filter(b => b.id > 1).map(b => `<option value="${b.id}">${b.branch_name} (${b.branch_code})</option>`).join('');
+        if (sel && cachedBranches.length) {
+          sel.innerHTML = cachedBranches.filter(b => b.id > 1).map(b => `<option value="${b.id}">${b.branch_name} (${b.branch_code})</option>`).join('');
         }
       } catch (e) {}
     }
@@ -756,6 +841,177 @@
       }
     }
 
+    function getBranchNameById(bid) {
+      const found = cachedBranches.find(b => Number(b.id) === Number(bid));
+      return found ? `${found.branch_name} (${found.branch_code})` : 'Nagercoil Head Office';
+    }
+
+    function openAgentDocModal(docType) {
+      if (!currentAgent) return;
+      const ag = currentAgent;
+      const modal = document.getElementById('agentDocModal');
+      const titleEl = document.getElementById('agentDocModalTitle');
+      const area = document.getElementById('agentDocPreviewArea');
+      const branchLabel = getBranchNameById(ag.preferred_branch_id);
+      const issuedDate = (ag.approved_at || ag.created_at || new Date().toISOString()).slice(0, 10);
+
+      if (docType === 'ID_CARD') {
+        titleEl.textContent = `🪪 ஏஜென்ட் டிஜிட்டல் ID கார்டு — ${ag.agent_code}`;
+        const photoHtml = ag.agent_photo
+          ? `<img src="${ag.agent_photo}" alt="Photo" style="width:92px;height:106px;object-fit:cover;border-radius:12px;border:3px solid #d4af37;background:#fff;" />`
+          : `<div style="width:92px;height:106px;border-radius:12px;border:3px solid #d4af37;background:#faf5ff;color:#4c1d95;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:900;">${escHtml((ag.full_name || 'A')[0].toUpperCase())}</div>`;
+
+        area.innerHTML = `
+          <div style="max-width:430px;margin:0 auto;border-radius:18px;overflow:hidden;border:2.5px solid #723a91;box-shadow:0 8px 24px rgba(59,7,100,0.18);background:#ffffff;">
+            <div style="background:linear-gradient(135deg,#3b0764,#723a91);color:#fff;padding:14px 16px;text-align:center;border-bottom:3px solid #d4af37;">
+              <div style="font-size:15px;font-weight:900;letter-spacing:0.6px;color:#fde68a;">👑 INDIAN GOLD COMPANY</div>
+              <div style="font-size:10px;color:#e9d5ff;margin-top:2px;">Muthusise Gold Product Private Limited</div>
+              <div style="display:inline-block;margin-top:6px;background:#d4af37;color:#3b0764;padding:2px 12px;border-radius:999px;font-size:10px;font-weight:900;">AUTHORIZED BUSINESS PARTNER</div>
+            </div>
+            <div style="padding:18px;display:flex;gap:16px;align-items:center;">
+              <div style="flex-shrink:0;text-align:center;">
+                ${photoHtml}
+                <div style="margin-top:6px;font-size:11px;font-weight:900;color:#4c1d95;background:#f3e8ff;padding:2px 8px;border-radius:6px;">${escHtml(ag.agent_code)}</div>
+              </div>
+              <div style="font-size:12px;line-height:1.65;color:#1e293b;flex:1;">
+                <div style="font-size:16px;font-weight:900;color:#3b0764;">${escHtml(ag.full_name)}</div>
+                <div style="font-weight:800;color:#b45309;font-size:11px;margin-bottom:4px;">Level ${ag.agent_level} — ${escHtml(ag.level_title)}</div>
+                <div><b>மொபைல்:</b> ${escHtml(ag.mobile)}</div>
+                <div><b>PAN எண்:</b> ${escHtml(ag.pan_no)}</div>
+                <div><b>கிளை:</b> ${escHtml(branchLabel)}</div>
+                <div><b>இணைந்த தேதி:</b> ${escHtml(issuedDate)}</div>
+              </div>
+            </div>
+            <div style="background:#faf5ff;border-top:1.5px dashed #d8b4fe;padding:10px 16px;display:flex;justify-content:space-between;align-items:flex-end;font-size:10px;color:#475569;">
+              <div>
+                <div><b>Head Office:</b> Nagercoil, Kanyakumari Dist.</div>
+                <div>Web: www.muthusisegold.com</div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-weight:900;color:#3b0764;">Authorized Signatory</div>
+                <div style="color:#059669;font-weight:800;">✔ VERIFIED PARTNER</div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else {
+        titleEl.textContent = `🧾 பதிவுக் கட்டண GST ரசீது (Tax Invoice) — ${ag.agent_code}`;
+        const baseFee = Number(ag.reg_fee_base || 500).toFixed(2);
+        const gstTot = Number(ag.reg_gst_amount || 90);
+        const cgst = (gstTot / 2).toFixed(2);
+        const sgst = (gstTot / 2).toFixed(2);
+        const grandTot = Number(ag.reg_total_paid || 590).toFixed(2);
+        const invNo = `INV/${ag.agent_code}`;
+
+        area.innerHTML = `
+          <div style="border:1.5px solid #94a3b8;border-radius:12px;padding:20px;background:#ffffff;font-size:12px;color:#1e293b;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #4c1d95;padding-bottom:12px;margin-bottom:14px;">
+              <div>
+                <div style="font-size:17px;font-weight:900;color:#3b0764;">MUTHUSISE GOLD PRODUCT PRIVATE LIMITED</div>
+                <div style="font-size:11px;color:#475569;">(Operating as Indian Gold) • Nagercoil, Kanyakumari District, Tamil Nadu - 629001</div>
+                <div style="font-size:11px;color:#475569;">State: Tamil Nadu (Code: 33) | Web: www.muthusisegold.com</div>
+              </div>
+              <div style="text-align:right;">
+                <span style="background:#4c1d95;color:#fde68a;padding:4px 10px;border-radius:6px;font-weight:900;font-size:11px;">TAX INVOICE / RECEIPT</span>
+                <div style="margin-top:6px;font-weight:800;">ரசீது எண்: ${escHtml(invNo)}</div>
+                <div>தேதி: ${escHtml(issuedDate)}</div>
+              </div>
+            </div>
+
+            <div style="display:flex;justify-content:space-between;gap:14px;background:#f8fafc;padding:12px;border-radius:10px;border:1px solid #e2e8f0;margin-bottom:14px;">
+              <div>
+                <div style="font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;">பெறுநர் (Billed To):</div>
+                <div style="font-size:14px;font-weight:900;color:#0f172a;">${escHtml(ag.full_name)}</div>
+                <div><b>Agent ID:</b> ${escHtml(ag.agent_code)} | <b>Mobile:</b> ${escHtml(ag.mobile)}</div>
+                <div><b>PAN:</b> ${escHtml(ag.pan_no)}</div>
+                <div><b>முகவரி:</b> ${escHtml(ag.address)}</div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;">கட்டண விபரம்:</div>
+                <div><b>Payment Ref / UTR:</b> ${escHtml(ag.payment_ref_no || '-')}</div>
+                <div><b>Status:</b> <span style="color:#059669;font-weight:900;">PAID & APPROVED</span></div>
+                <div><b>Branch:</b> ${escHtml(branchLabel)}</div>
+              </div>
+            </div>
+
+            <table style="width:100%;border-collapse:collapse;margin-bottom:14px;">
+              <thead>
+                <tr style="background:#f3e8ff;color:#3b0764;">
+                  <th style="border:1px solid #cbd5e1;padding:8px;">வ.எண்</th>
+                  <th style="border:1px solid #cbd5e1;padding:8px;">சேவை விபரம் (Description)</th>
+                  <th style="border:1px solid #cbd5e1;padding:8px;text-align:center;">SAC</th>
+                  <th style="border:1px solid #cbd5e1;padding:8px;text-align:right;">தொகை (₹)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="border:1px solid #cbd5e1;padding:8px;">1</td>
+                  <td style="border:1px solid #cbd5e1;padding:8px;"><b>Authorized Business Partner / Agent Registration Fee</b><br><span style="font-size:11px;color:#64748b;">ஏஜென்ட் சேர்க்கை மற்றும் டிஜிட்டல் போர்ட்டல் பதிவுக் கட்டணம்</span></td>
+                  <td style="border:1px solid #cbd5e1;padding:8px;text-align:center;">998599</td>
+                  <td style="border:1px solid #cbd5e1;padding:8px;text-align:right;font-weight:700;">₹${baseFee}</td>
+                </tr>
+                <tr>
+                  <td colspan="3" style="border:1px solid #cbd5e1;padding:7px;text-align:right;">CGST @ 9%</td>
+                  <td style="border:1px solid #cbd5e1;padding:7px;text-align:right;">₹${cgst}</td>
+                </tr>
+                <tr>
+                  <td colspan="3" style="border:1px solid #cbd5e1;padding:7px;text-align:right;">SGST @ 9%</td>
+                  <td style="border:1px solid #cbd5e1;padding:7px;text-align:right;">₹${sgst}</td>
+                </tr>
+                <tr style="background:#ecfdf5;">
+                  <td colspan="3" style="border:1px solid #cbd5e1;padding:9px;text-align:right;font-weight:900;font-size:13px;color:#065f46;">மொத்தப் பெற்ற தொகை (Grand Total Incl. GST)</td>
+                  <td style="border:1px solid #cbd5e1;padding:9px;text-align:right;font-weight:900;font-size:14px;color:#065f46;">₹${grandTot}</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:18px;font-size:11px;color:#475569;">
+              <div>
+                <div><b>Amount in Words:</b> Rupees Five Hundred Ninety Only</div>
+                <div style="font-size:10px;color:#64748b;margin-top:3px;">* இது கணினி மூலம் உருவாக்கப்பட்ட அங்கீகரிக்கப்பட்ட GST ரசீது ஆகும்.</div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-weight:800;color:#3b0764;">For Muthusise Gold Product Private Limited</div>
+                <div style="margin-top:18px;font-weight:700;">Authorized Signatory</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      modal.classList.add('open');
+    }
+
+    function closeAgentDocModal() {
+      document.getElementById('agentDocModal').classList.remove('open');
+    }
+
+    function printCurrentAgentDoc() {
+      const content = document.getElementById('agentDocPreviewArea').innerHTML;
+      const title = document.getElementById('agentDocModalTitle').textContent;
+      const win = window.open('', '_blank', 'width=820,height=680');
+      if (!win) return alert('Pop-up அனுமதியை (Allow Pop-ups) இயக்கி மீண்டும் அழுத்தவும்.');
+      win.document.write(`
+        <!DOCTYPE html>
+        <html lang="ta">
+        <head>
+          <meta charset="UTF-8" />
+          <title>${escHtml(title)}</title>
+          <style>
+            body { font-family: 'Segoe UI', Tahoma, sans-serif; padding: 20px; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          </style>
+        </head>
+        <body>
+          ${content}
+          <script>
+            window.onload = function() { setTimeout(function(){ window.print(); }, 250); };
+          <\/script>
+        </body>
+        </html>
+      `);
+      win.document.close();
+    }
+
     async function loadAgentDashboard() {
       document.getElementById('authContainer').classList.add('hidden');
       document.getElementById('dashboardContainer').classList.remove('hidden');
@@ -764,6 +1020,10 @@
       const res = await fetch(`/api/agent/${currentAgent.id}/dashboard?t=${Date.now()}`);
       const out = await res.json();
       const ag = out.agent;
+      currentAgent = ag;
+      localStorage.setItem('mg_agent_session', JSON.stringify(ag));
+      if (out.branches && out.branches.length) cachedBranches = out.branches;
+
       document.getElementById('hdrAgentName').textContent = `${ag.full_name} (${ag.agent_code})`;
       document.getElementById('hdrAgentLevel').textContent = `Level ${ag.agent_level}: ${ag.level_title}`;
 
@@ -778,18 +1038,18 @@
       document.getElementById('agentLeadsTbody').innerHTML = (out.leads || []).map(l => `
         <tr>
           <td>
-            <b>${l.customer_name}</b> (${l.mobile})<br>
+            <b>${escHtml(l.customer_name)}</b> (${escHtml(l.mobile)})<br>
             <span class="badge ${l.is_existing_customer ? 'badge-old' : 'badge-new'}">${l.is_existing_customer ? 'பழைய வாடிக்கையாளர்' : 'புதிய வாடிக்கையாளர்'}</span>
-            <span style="font-size:11px;color:#475569;">• ${l.product_code}</span>
+            <span style="font-size:11px;color:#475569;">• ${escHtml(l.product_code)}</span>
           </td>
-          <td>${l.branch_name}</td>
-          <td><span class="badge badge-status">${l.status}</span> ${l.business_ref_no ? '<br><b>' + l.business_ref_no + '</b>' : ''}</td>
+          <td>${escHtml(l.branch_name)}</td>
+          <td><span class="badge badge-status">${escHtml(l.status)}</span> ${l.business_ref_no ? '<br><b>' + escHtml(l.business_ref_no) + '</b>' : ''}</td>
         </tr>
       `).join('') || '<tr><td colspan="3" style="text-align:center;color:#94a3b8;padding:16px;">பதிவுகள் இல்லை</td></tr>';
 
       document.getElementById('agentCommsTbody').innerHTML = (out.commissions || []).map(c => `
         <tr>
-          <td><b>${c.biz_month}</b><br><span style="color:#475569;">${c.remarks || c.commission_type}</span></td>
+          <td><b>${escHtml(c.biz_month)}</b><br><span style="color:#475569;">${escHtml(c.remarks || c.commission_type)}</span></td>
           <td class="text-right"><b>₹${Number(c.gross_commission).toFixed(2)}</b></td>
           <td class="text-right" style="font-size:11px;">1st: ₹${c.half_1_amount} ${c.half_1_paid ? '✅' : '⏳'}<br>2nd: ₹${c.half_2_amount} ${c.half_2_paid ? '✅' : '⏳'}</td>
         </tr>
@@ -799,8 +1059,8 @@
         const unit = r.calc_type === 'PERCENT' ? '%' : (r.calc_type === 'PER_GRAM' ? ' ₹/g' : ' ₹');
         return `
           <tr>
-            <td><b>${r.product_name}</b></td>
-            <td>${r.calc_type}</td>
+            <td><b>${escHtml(r.product_name)}</b></td>
+            <td>${escHtml(r.calc_type)}</td>
             <td class="text-right">${r.l1_rate}${unit}</td>
             <td class="text-right">${r.l2_rate}${unit}</td>
             <td class="text-right">${r.l3_rate}${unit}</td>

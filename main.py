@@ -10010,7 +10010,7 @@ def api_agent_check_customer(mobile: str = "", id_no: str = ""):
     }
 
 
-@def _get_gss_and_rd_schemes_list():
+def _get_gss_and_rd_schemes_list():
     gss_list, rd_list = [], []
     for tbl in ("mg_savings_schemes", "mg_gss_schemes"):
         try:
@@ -10059,7 +10059,6 @@ def api_agent_check_customer(mobile: str = "", id_no: str = ""):
         pass
 
     return gss_list, rd_list
-
 
 @app.get("/api/agent/schemes")
 def get_agent_product_schemes():

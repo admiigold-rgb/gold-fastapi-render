@@ -72,7 +72,7 @@ _RECENT_POST_LOCKS = {}
 async def prevent_duplicate_post_middleware(request: Request, call_next):
     if request.method == "POST" and request.url.path.startswith("/api/"):
         # OTP சரிபார்ப்பு மற்றும் Login தவிர மற்ற அனைத்து POST கோரிக்கைகளுக்கும் Duplicate பாதுகாப்பு
-        if not any(x in request.url.path for x in ["/auth/staff-login", "/otp/verify", "/products/save"]):
+        if not any(x in request.url.path for x in ["/auth/staff-login", "/api/agent/login", "/otp/verify", "/products/save"]):
             raw_body = await request.body()
             sig_raw = f"{request.url.path}:{raw_body.decode('utf-8', errors='ignore')}"
             sig_hash = hashlib.sha256(sig_raw.encode("utf-8")).hexdigest()
@@ -9921,31 +9921,38 @@ def register_new_agent(data: dict):
 
 @app.post("/api/agent/login")
 def agent_portal_login(data: dict):
-    login_id = str(data.get("login_id") or "").strip()
-    password = str(data.get("password") or "").strip()
-    if not login_id or not password:
-        raise HTTPException(status_code=400, detail="Agent ID / Mobile மற்றும் கடவுச்சொல் உள்ளிடவும்.")
+    try:
+        login_id = str(data.get("login_id") or "").strip()
+        password = str(data.get("password") or "").strip()
+        if not login_id or not password:
+            raise HTTPException(status_code=400, detail="Agent ID / Mobile மற்றும் கடவுச்சொல் உள்ளிடவும்.")
 
-    m10 = _norm_mobile_10(login_id)
-    res = (
-        supabase.table("mg_agents")
-        .select("*")
-        .or_(f"agent_code.eq.{login_id.upper()},mobile.eq.{m10}")
-        .eq("password", password)
-        .execute()
-        .data or []
-    )
-    if not res:
-        raise HTTPException(status_code=401, detail="தவறான Agent ID / Mobile அல்லது கடவுச்சொல்!")
+        # முதலில் Agent Code மூலம் தேடுதல், இல்லையெனில் 10 இலக்க மொபைல் எண் மூலம் தேடுதல்
+        res = supabase.table("mg_agents").select("*").eq("agent_code", login_id.upper()).limit(1).execute().data or []
+        if not res:
+            m10 = _norm_mobile_10(login_id)
+            if m10:
+                res = supabase.table("mg_agents").select("*").eq("mobile", m10).limit(1).execute().data or []
 
-    ag = res[0]
-    if ag.get("status") == "PENDING":
-        raise HTTPException(status_code=403, detail="⏳ உங்கள் ஏஜென்ட் கணக்கு & ₹590 (₹500 + GST) கட்டணம் HQ ஒப்புதலுக்குக் காத்திருக்கிறது.")
-    if ag.get("status") != "APPROVED":
-        raise HTTPException(status_code=403, detail="🚫 உங்கள் ஏஜென்ட் கணக்கு முடக்கப்பட்டுள்ளது / நிராகரிக்கப்பட்டுள்ளது.")
+        if not res:
+            raise HTTPException(status_code=404, detail="இந்த Agent ID அல்லது மொபைல் எண்ணில் பதிவு ஏதுமில்லை. முதலில் புதிய ஏஜென்ட் பதிவு செய்யவும்.")
 
-    ag_safe = {k: v for k, v in ag.items() if k != "password"}
-    return {"status": "success", "agent": ag_safe}
+        ag = res[0]
+        if str(ag.get("password") or "").strip() != password:
+            raise HTTPException(status_code=401, detail="கடவுச்சொல் (Password) தவறானது! சரியான கடவுச்சொல்லை உள்ளிடவும்.")
+
+        st = str(ag.get("status") or "PENDING").upper()
+        if st == "PENDING":
+            raise HTTPException(status_code=403, detail="⏳ உங்கள் ஏஜென்ட் கணக்கு & ₹590 கட்டணம் இன்னும் HQ ஒப்புதலுக்குக் காத்திருக்கிறது. HQ Approvals பக்கத்தில் Approve செய்த பின் உள்நுழையவும்.")
+        if st != "APPROVED":
+            raise HTTPException(status_code=403, detail="🚫 உங்கள் ஏஜென்ட் கணக்கு முடக்கப்பட்டுள்ளது / நிராகரிக்கப்பட்டுள்ளது.")
+
+        ag_safe = {k: v for k, v in ag.items() if k != "password"}
+        return {"status": "success", "agent": ag_safe}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"உள்நுழைவு சர்வர் பிழை: {str(e)}")
 
 
 @app.get("/api/agent/{agent_id}/dashboard")

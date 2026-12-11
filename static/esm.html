@@ -615,6 +615,10 @@
       const cHanded = list.filter(p => p.is_handed_over === true).length;
       const cActionNeeded = list.filter(p => !p.is_handed_over && (p.pending_request_status === 'PENDING' || p.packet_status === 'REQUESTED_BY_BRANCH' || p.bank_verify_status === 'PENDING_PLEDGE_VERIFY' || p.bank_verify_status === 'PENDING_REDEEM_VERIFY')).length;
 
+      const cAuctionSale = (allGoldPacketsCache || []).filter(
+        p => p.is_auctioned && p.auction_disposal_type === 'COMPANY_RESALE' && p.current_location !== 'BANK_LOCKER'
+      ).length;
+
       const tabs = [
         { key: 'ALL', label: `அனைத்தும் (${cAll})`, activeCls: 'bg-slate-800 text-white', idleCls: 'bg-slate-100 text-slate-800' },
         { key: 'AT_BRANCH', label: `🏢 கிளையில் உள்ளவை (${cBranch})`, activeCls: 'bg-purple-700 text-white', idleCls: 'bg-purple-50 text-purple-900 border border-purple-200' },
@@ -622,6 +626,7 @@
         { key: 'HQ_VAULT', label: `🏛️ HQ லாக்கர் (${cHqVault})`, activeCls: 'bg-indigo-700 text-white', idleCls: 'bg-indigo-50 text-indigo-900 border border-indigo-200' },
         { key: 'BANK_LOCKER', label: `🏦 வங்கி லாக்கர் (${cBankLocker})`, activeCls: 'bg-amber-700 text-white', idleCls: 'bg-amber-50 text-amber-950 border border-amber-300' },
         { key: 'HANDED_OVER', label: `✅ ஒப்படைக்கப்பட்டவை (${cHanded})`, activeCls: 'bg-emerald-700 text-white', idleCls: 'bg-emerald-50 text-emerald-900 border border-emerald-200' },
+        { key: 'AUCTION_SALE', label: `🏷️ விற்பனைக்கு எடுக்கப்பட்டது (${cAuctionSale})`, activeCls: 'bg-fuchsia-700 text-white', idleCls: 'bg-fuchsia-50 text-fuchsia-900 border border-fuchsia-300 font-bold' },
         { key: 'HQ_PENDING_ACTIONS', label: `🛡️ ஒப்புதல் & கிளை கோரியவை (${cActionNeeded})`, activeCls: 'bg-rose-700 text-white', idleCls: 'bg-rose-100 text-rose-900 border border-rose-300 font-black' }
       ];
 
@@ -665,6 +670,8 @@
         list = list.filter(p => !p.is_handed_over && p.current_location === 'BANK_LOCKER');
       } else if (currentPacketStatusTab === 'HANDED_OVER') {
         list = list.filter(p => p.is_handed_over === true);
+      } else if (currentPacketStatusTab === 'AUCTION_SALE') {
+        list = list.filter(p => p.is_auctioned === true && p.auction_disposal_type === 'COMPANY_RESALE' && p.current_location !== 'BANK_LOCKER');
       } else if (currentPacketStatusTab === 'HQ_PENDING_ACTIONS') {
         list = list.filter(p => !p.is_handed_over && (p.pending_request_status === 'PENDING' || p.packet_status === 'REQUESTED_BY_BRANCH' || p.bank_verify_status === 'PENDING_PLEDGE_VERIFY' || p.bank_verify_status === 'PENDING_REDEEM_VERIFY'));
       }
@@ -722,12 +729,13 @@
     function updateBulkActionButtonsState() {
       const selectedLnos = getSelectedPacketLoanNos();
       const selectedPkts = allGoldPacketsCache.filter(p => selectedLnos.includes(p.loan_no));
-      const setBtn = (id, enabled) => {
+      const setBtn = (id, enabled, tip = '') => {
         const btn = document.getElementById(id);
         if (!btn) return;
         btn.disabled = !enabled;
         btn.style.opacity = enabled ? '1' : '0.35';
         btn.style.cursor = enabled ? 'pointer' : 'not-allowed';
+        btn.title = tip;
       };
 
       if (!selectedPkts.length) {
@@ -735,10 +743,25 @@
         return;
       }
 
+      const hasAuctioned = selectedPkts.some(
+        p => p.is_auctioned || p.packet_status === 'AUCTION_FOR_SALE' || p.packet_status === 'HANDED_OVER'
+      );
+
       setBtn('btnHqVerifyVault', selectedPkts.every(p => p.packet_status === 'IN_TRANSIT_TO_HQ'));
-      setBtn('btnHqBankPledge', selectedPkts.every(p => p.current_location === 'HQ_VAULT' && p.packet_status === 'AT_HQ_VAULT'));
-      setBtn('btnHqBankRedeem', selectedPkts.every(p => p.current_location === 'BANK_LOCKER' && p.packet_status === 'PLEDGED_IN_BANK'));
-      setBtn('btnHqSendBranch', selectedPkts.every(p => p.packet_status === 'REQUESTED_BY_BRANCH' && p.current_location === 'HQ_VAULT'));
+      setBtn(
+        'btnHqBankPledge',
+        !hasAuctioned && selectedPkts.every(p => p.current_location === 'HQ_VAULT' && p.packet_status === 'AT_HQ_VAULT'),
+        hasAuctioned ? 'ஏலம் விடப்பட்ட பாக்கெட்டை வங்கி லாக்கரில் வைக்க முடியாது' : ''
+      );
+      setBtn(
+        'btnHqBankRedeem',
+        selectedPkts.every(p => p.current_location === 'BANK_LOCKER' && p.packet_status === 'PLEDGED_IN_BANK')
+      );
+      setBtn(
+        'btnHqSendBranch',
+        !hasAuctioned && selectedPkts.every(p => p.packet_status === 'REQUESTED_BY_BRANCH' && p.current_location === 'HQ_VAULT'),
+        hasAuctioned ? 'ஏலம் விடப்பட்ட பாக்கெட்டை கிளைக்கு அனுப்ப முடியாது' : ''
+      );
     }
 
     function renderPacketsTable(list) {
@@ -754,14 +777,26 @@
       tbody.innerHTML = list.map(p => {
         const isClosed = Boolean(p.is_loan_closed);
         const isHanded = Boolean(p.is_handed_over);
+        const isAuctioned = Boolean(p.is_auctioned);
         const loc = p.current_location;
         const st = p.packet_status;
         const bVer = p.bank_verify_status || 'NONE';
         const branchName = p.mg_branches?.branch_name || '';
 
         let statusBadge = `<span class="px-2 py-0.5 bg-blue-50 text-blue-800 rounded font-bold text-[10px]">நடப்புக் கடன் (Active)</span>`;
-        if (isHanded) statusBadge = `<span class="px-2 py-0.5 bg-emerald-100 text-emerald-900 border border-emerald-300 rounded font-black text-[10px]">✅ வாடிக்கையாளரிடம் ஒப்படைக்கப்பட்டது</span>`;
-        else if (isClosed) statusBadge = `<span class="px-2 py-0.5 bg-rose-100 text-rose-800 border border-rose-300 rounded font-black text-[10px] animate-pulse">⚠️ கடன் முடிந்தது - ஒப்படைப்பு நிலுவை!</span>`;
+        if (isAuctioned) {
+          if (loc === 'BANK_LOCKER') {
+            statusBadge = `<span class="px-2 py-0.5 bg-rose-100 text-rose-950 border border-rose-400 rounded font-black text-[10px]">🔨 ஏலம் விடப்பட்டது (வங்கி லாக்கரில் உள்ளது)</span>`;
+          } else if (isHanded) {
+            statusBadge = `<span class="px-2 py-0.5 bg-emerald-100 text-emerald-900 border border-emerald-300 rounded font-black text-[10px]">🔨 ஏலம் விற்கப்பட்டு ஒப்படைக்கப்பட்டது</span>`;
+          } else {
+            statusBadge = `<span class="px-2 py-0.5 bg-fuchsia-100 text-fuchsia-950 border border-fuchsia-400 rounded font-black text-[10px]">🔨 ஏலம் விடப்பட்டது (AUCTIONED)</span>`;
+          }
+        } else if (isHanded) {
+          statusBadge = `<span class="px-2 py-0.5 bg-emerald-100 text-emerald-900 border border-emerald-300 rounded font-black text-[10px]">✅ வாடிக்கையாளரிடம் ஒப்படைக்கப்பட்டது</span>`;
+        } else if (isClosed) {
+          statusBadge = `<span class="px-2 py-0.5 bg-rose-100 text-rose-800 border border-rose-300 rounded font-black text-[10px] animate-pulse">⚠️ கடன் முடிந்தது - ஒப்படைப்பு நிலுவை!</span>`;
+        }
 
         const branchTag = branchName ? `<span class="inline-block ml-1 px-1.5 py-0.2 bg-purple-100 text-purple-900 rounded text-[10px] font-bold">🏢 ${branchName}</span>` : '';
         const prevNote = p.previous_loan_no ? `<span class="block text-[10px] text-amber-800 font-bold">🔄 பழைய எண்: ${p.previous_loan_no}</span>` : '';
@@ -772,7 +807,7 @@
         if (p.bank_redeem_receipt_photo) docLinksHtml += `<button type="button" onclick="previewDocImage('${p.bank_redeem_receipt_photo}')" class="mt-1 px-2 py-0.5 bg-teal-100 text-teal-900 rounded text-[10px] font-bold underline cursor-pointer">📄 மீட்பு ரசீது</button>`;
 
         let specBadge = '';
-        if (st === 'REQUESTED_BY_BRANCH') specBadge += `<span class="block mt-1 px-2 py-0.5 bg-indigo-100 text-indigo-950 border border-indigo-300 rounded font-black text-[10px]">📥 கிளை பாக்கெட் கேட்டுள்ளது!</span>`;
+        if (st === 'REQUESTED_BY_BRANCH' && !isAuctioned) specBadge += `<span class="block mt-1 px-2 py-0.5 bg-indigo-100 text-indigo-950 border border-indigo-300 rounded font-black text-[10px]">📥 கிளை பாக்கெட் கேட்டுள்ளது!</span>`;
         if (bVer === 'PENDING_PLEDGE_VERIFY' || bVer === 'PENDING_REDEEM_VERIFY') {
           const lbl = bVer === 'PENDING_PLEDGE_VERIFY' ? 'வங்கி லாக்கர் வைப்பு' : 'வங்கி லாக்கர் மீட்பு';
           specBadge += `<span class="block mt-1 px-2 py-0.5 bg-amber-200 text-amber-950 border border-amber-400 rounded font-black text-[10px]">🛡️ 2-வது HQ சரிபார்ப்பு நிலுவை (${lbl})</span>`;
@@ -781,7 +816,7 @@
         }
 
         const canSelectCheckbox = !isHanded && bVer !== 'PENDING_PLEDGE_VERIFY' && bVer !== 'PENDING_REDEEM_VERIFY' &&
-          (st === 'IN_TRANSIT_TO_HQ' || st === 'AT_HQ_VAULT' || st === 'PLEDGED_IN_BANK' || st === 'REQUESTED_BY_BRANCH');
+          (st === 'IN_TRANSIT_TO_HQ' || st === 'AT_HQ_VAULT' || st === 'PLEDGED_IN_BANK' || st === 'REQUESTED_BY_BRANCH' || st === 'AUCTION_FOR_SALE');
         const checkboxHtml = canSelectCheckbox
           ? `<input type="checkbox" class="pkt-chk" value="${p.loan_no}" onchange="updateBulkActionButtonsState()">`
           : `<span class="text-slate-300">🔒</span>`;
@@ -798,6 +833,10 @@
           } else {
             actionBtns = `<button type="button" onclick="openHqVerifyReviewModal('${p.loan_no}')" style="background-color:#723a91;color:#fde047;" class="px-3 py-1.5 rounded-lg font-black text-[11px] shadow cursor-pointer border border-amber-400">🔍 விவரம் பார்த்து சரிபார்</button>`;
           }
+        } else if (isAuctioned && p.auction_disposal_type === 'COMPANY_RESALE' && loc !== 'BANK_LOCKER') {
+          actionBtns = `<button type="button" onclick="openAuctionResaleTagModal('${p.loan_no}')" style="background-color:#a21caf;color:#fff;" class="px-3 py-1.5 rounded-lg font-black text-[11px] shadow cursor-pointer">📸 நகை படம் எடு & Tag செய்</button>`;
+        } else if (isAuctioned && loc === 'BANK_LOCKER') {
+          actionBtns = `<span class="text-[10px] text-rose-700 font-black">🏦 ஏலப் பாக்கெட் (வங்கியிலிருந்து Redeem செய்யவும்)</span>`;
         } else if (p.pending_request_status === 'PENDING') {
           if (!canApprovePackets) {
             actionBtns = `<span class="text-[10px] text-rose-700 font-bold bg-rose-50 px-2 py-1 rounded border border-rose-200 block">🔒 சிறப்பு ஒப்புதல் அதிகாரம் இல்லை</span>`;
@@ -817,7 +856,7 @@
         }
 
         return `
-          <tr class="${isHanded ? 'bg-slate-50 opacity-75' : (st === 'REQUESTED_BY_BRANCH' ? 'bg-indigo-50/70' : 'hover:bg-purple-50/40')}">
+          <tr class="${isHanded ? 'bg-slate-50 opacity-75' : (isAuctioned ? 'bg-fuchsia-50/50' : (st === 'REQUESTED_BY_BRANCH' ? 'bg-indigo-50/70' : 'hover:bg-purple-50/40'))}">
             <td class="p-2.5 text-center">${checkboxHtml}</td>
             <td class="p-2.5 font-mono font-black text-brand-violet">${p.loan_no}${branchTag}${prevNote}</td>
             <td class="p-2.5"><b>${p.mg_customers?.name || '-'}</b><br><span class="font-mono text-[11px]">${p.mg_customers?.mobile || '-'}</span></td>
@@ -827,6 +866,184 @@
           </tr>
         `;
       }).join('');
+    }
+
+    let currentAuctionResalePkt = null;
+
+    async function openAuctionResaleTagModal(loanNo) {
+      const p = allGoldPacketsCache.find(x => x.loan_no === loanNo);
+      if (!p) return alert('பாக்கெட் விபரம் கிடைக்கவில்லை.');
+      currentAuctionResalePkt = p;
+
+      let modal = document.getElementById('auctionResaleTagModal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'auctionResaleTagModal';
+        modal.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(15,23,42,0.72);z-index:9999;align-items:center;justify-content:center;padding:14px;';
+        modal.innerHTML = `
+          <div style="background:#fff;border-radius:18px;max-width:760px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,0.35);">
+            <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #f3e8ff;padding-bottom:10px;margin-bottom:12px;">
+              <div>
+                <h3 id="art_title" style="font-size:16px;font-weight:900;color:#701a75;">🏷️ விற்பனை / உருக்கு நகைகள் பிரிப்பு & படம் எடுத்தல்</h3>
+                <p id="art_sub" style="font-size:12px;color:#475569;"></p>
+              </div>
+              <button type="button" onclick="closeAuctionResaleTagModal()" style="background:#f1f5f9;border:none;border-radius:10px;padding:6px 11px;font-weight:900;cursor:pointer;">✕</button>
+            </div>
+
+            <div id="art_existing_box" style="margin-bottom:14px;"></div>
+
+            <div style="background:#fdf4ff;border:1px solid #f5d0fe;border-radius:12px;padding:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <b style="font-size:13px;color:#86198f;">📸 புதிய நகைகள் தனித்தனியாகப் படம் எடுத்து Tag செய்க (Bullion Hub-க்குச் செல்லும்):</b>
+                <button type="button" onclick="addAuctionResaleItemRow()" style="background:#723a91;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:11px;font-weight:800;cursor:pointer;">+ நகை சேர்</button>
+              </div>
+              <div id="art_rows_container" style="display:flex;flex-direction:column;gap:10px;"></div>
+            </div>
+
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+              <button type="button" onclick="closeAuctionResaleTagModal()" style="background:#e2e8f0;color:#1e293b;border:none;border-radius:10px;padding:9px 16px;font-weight:800;cursor:pointer;">மூடு</button>
+              <button type="button" id="btnSaveAuctionResaleItems" onclick="submitAuctionResaleItems()" style="background:#059669;color:#fff;border:none;border-radius:10px;padding:9px 18px;font-weight:900;cursor:pointer;">✓ சேமித்து Bullion Hub-க்கு அனுப்பு</button>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(modal);
+      }
+
+      document.getElementById('art_title').innerText = `🏷️ விற்பனை / உருக்கு நகைகள் பிரிப்பு — ${p.loan_no}`;
+      document.getElementById('art_sub').innerText = `கிளை: ${p.mg_branches?.branch_name || '-'} | வாடிக்கையாளர்: ${p.mg_customers?.name || '-'}`;
+      document.getElementById('art_rows_container').innerHTML = '';
+      addAuctionResaleItemRow();
+
+      const exBox = document.getElementById('art_existing_box');
+      exBox.innerHTML = `<div style="font-size:12px;color:#64748b;">ஏற்கனவே Tag செய்யப்பட்ட நகைகள் சரிபார்க்கப்படுகின்றன...</div>`;
+      modal.style.display = 'flex';
+
+      try {
+        const res = await fetch(`/api/hq/auction-resale/list?t=${Date.now()}`);
+        const out = await res.json();
+        const found = (out.packets || []).find(x => Number(x.id) === Number(p.id));
+        const tagged = found?.tagged_items || [];
+        if (!tagged.length) {
+          exBox.innerHTML = `<div style="font-size:12px;color:#64748b;background:#f8fafc;padding:8px 10px;border-radius:8px;">இந்தப் பாக்கெட்டிலிருந்து இன்னும் நகைகள் தனியாக Tag செய்யப்படவில்லை.</div>`;
+        } else {
+          exBox.innerHTML = `
+            <div style="font-size:12px;font-weight:900;color:#065f46;margin-bottom:6px;">✅ ஏற்கனவே Tag செய்யப்பட்டு Bullion Hub-ல் உள்ள நகைகள் (${tagged.length}):</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;">
+              ${tagged.map(t => `
+                <div style="border:1px solid #d1fae5;background:#ecfdf5;border-radius:10px;padding:8px;display:flex;gap:8px;align-items:center;">
+                  ${t.item_photo ? `<img src="${t.item_photo}" onclick="previewDocImage('${t.item_photo}')" style="width:48px;height:48px;object-fit:cover;border-radius:8px;cursor:pointer;border:1px solid #a7f3d0;">` : ''}
+                  <div style="font-size:11px;line-height:1.35;">
+                    <b style="color:#064e3b;">${t.tag_no}</b><br>
+                    <b>${t.item_name}</b><br>
+                    Net: <b>${Number(t.net_wt).toFixed(3)}g</b> | ${t.purity_pct}%<br>
+                    <span style="color:#047857;font-weight:800;">${t.status}</span>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        }
+      } catch (e) {
+        exBox.innerHTML = '';
+      }
+    }
+
+    function addAuctionResaleItemRow() {
+      const box = document.getElementById('art_rows_container');
+      if (!box) return;
+      const idx = box.children.length + 1;
+      const row = document.createElement('div');
+      row.className = 'art-item-row';
+      row.style.cssText = 'background:#fff;border:1px solid #e9d5ff;border-radius:10px;padding:10px;display:grid;grid-template-columns:1.5fr 0.8fr 0.8fr 0.7fr 1.3fr auto;gap:6px;align-items:end;';
+      row.innerHTML = `
+        <div>
+          <label style="font-size:10px;font-weight:800;color:#475569;display:block;">நகை விவரம் #${idx} *</label>
+          <input type="text" class="art-name" placeholder="எ.கா: செயின் / வளையல்" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px 7px;font-size:12px;">
+        </div>
+        <div>
+          <label style="font-size:10px;font-weight:800;color:#475569;display:block;">Gross Wt (g)</label>
+          <input type="number" step="0.001" class="art-gwt" placeholder="0.000" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px 7px;font-size:12px;">
+        </div>
+        <div>
+          <label style="font-size:10px;font-weight:800;color:#475569;display:block;">Net Wt (g) *</label>
+          <input type="number" step="0.001" class="art-nwt" placeholder="0.000" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px 7px;font-size:12px;">
+        </div>
+        <div>
+          <label style="font-size:10px;font-weight:800;color:#475569;display:block;">Purity %</label>
+          <input type="number" step="0.01" class="art-pur" value="91.6" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px 7px;font-size:12px;">
+        </div>
+        <div>
+          <label style="font-size:10px;font-weight:800;color:#475569;display:block;">நகை புகைப்படம் *</label>
+          <input type="file" accept="image/*" capture="environment" class="art-photo" style="width:100%;font-size:11px;">
+        </div>
+        <button type="button" onclick="this.parentElement.remove()" style="background:#fee2e2;color:#b91c1c;border:none;border-radius:7px;padding:6px 8px;font-weight:900;cursor:pointer;">✕</button>
+      `;
+      box.appendChild(row);
+    }
+
+    function closeAuctionResaleTagModal() {
+      const m = document.getElementById('auctionResaleTagModal');
+      if (m) m.style.display = 'none';
+    }
+
+    async function submitAuctionResaleItems() {
+      if (!currentAuctionResalePkt) return;
+      const rowEls = Array.from(document.querySelectorAll('#art_rows_container .art-item-row'));
+      if (!rowEls.length) return alert('குறைந்தது ஒரு நகையைச் சேர்க்கவும்.');
+
+      const btn = document.getElementById('btnSaveAuctionResaleItems');
+      btn.disabled = true;
+      btn.innerText = 'சேமிக்கப்படுகிறது...';
+      showLoader('நகைப் படங்கள் & Tag சேமிக்கப்படுகிறது...');
+
+      try {
+        const items = [];
+        for (const r of rowEls) {
+          const name = (r.querySelector('.art-name')?.value || '').trim();
+          const gwt = parseFloat(r.querySelector('.art-gwt')?.value) || 0;
+          const nwt = parseFloat(r.querySelector('.art-nwt')?.value) || 0;
+          const pur = parseFloat(r.querySelector('.art-pur')?.value) || 91.6;
+          const fileInp = r.querySelector('.art-photo');
+          if (!name || nwt <= 0) {
+            return alert('அனைத்து நகைகளுக்கும் பெயர் மற்றும் நிகர எடையை (Net Wt) உள்ளிடவும்.');
+          }
+          if (!fileInp?.files?.[0]) {
+            return alert(`"${name}" நகைக்குப் புகைப்படம் எடுக்கவும் / பதிவேற்றவும்!`);
+          }
+          const photoB64 = await readFileAsBase64(fileInp);
+          items.push({
+            item_name: name,
+            gross_wt: gwt || nwt,
+            net_wt: nwt,
+            purity_pct: pur,
+            item_photo: photoB64
+          });
+        }
+
+        const res = await fetch('/api/hq/auction-resale/save-items', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            packet_id: currentAuctionResalePkt.id,
+            loan_no: currentAuctionResalePkt.loan_no,
+            branch_id: currentAuctionResalePkt.branch_id,
+            items: items,
+            staff_id: currentUser?.id || 1
+          })
+        });
+        const out = await res.json();
+        alert(res.ok ? out.message : '❌ ' + (out.detail || 'பிழை'));
+        if (res.ok) {
+          closeAuctionResaleTagModal();
+          await loadGoldPacketsList();
+        }
+      } catch (e) {
+        alert('❌ பிழை: ' + e.message);
+      } finally {
+        hideLoader();
+        btn.disabled = false;
+        btn.innerText = '✓ சேமித்து Bullion Hub-க்கு அனுப்பு';
+      }
     }
 
     async function hqVerifyReceivedPackets() {

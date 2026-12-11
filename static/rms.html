@@ -353,7 +353,7 @@
         const isBranchUser = (role === 'BRANCH_STAFF' || role === 'BRANCH_MANAGER') && !isSuper;
 
         const perms = {};
-        RMS_10_KEYS.forEach(k => { perms[k] = Boolean(isSuper || p[k] === true || u[k] === true); });
+        RMS_10_KEYS.forEach(k => { perms[k] = Boolean(isSuper || p[k] || u[k]); });
         // பழைய 4 அனுமதிகளுக்கான இணக்கம்
         if (p.can_rms_admin) {
           perms.can_rms_set_auction_date = true;

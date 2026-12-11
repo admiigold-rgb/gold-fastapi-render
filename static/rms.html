@@ -537,7 +537,8 @@
         }
 
         try {
-          const url = `/api/rms/portfolio?branch_id=${brId}&rate_drop_per_gram=${dropVal}${forceRefresh ? '&force_refresh=1' : ''}&_t=${Date.now()}`;
+          const incAuc = ctx.isBranchUser ? 0 : 1;
+          const url = `/api/rms/portfolio?branch_id=${brId}&rate_drop_per_gram=${dropVal}&include_auctioned=${incAuc}${forceRefresh ? '&force_refresh=1' : ''}&_t=${Date.now()}`;
           const res = await apiFetch(url);
           const out = await res.json();
           rmsLoansCache = out.loans || [];
@@ -549,6 +550,7 @@
           let totDues = 0, totMkt = 0, critCnt = 0, highCnt = 0;
           for (let i = 0; i < rmsLoansCache.length; i++) {
             const x = rmsLoansCache[i];
+            if (x.stage === 'AUCTIONED') continue;
             totDues += (x.total_dues || 0);
             totMkt += (x.market_value || 0);
             if (x.risk_zone === 'CRITICAL') critCnt++;
@@ -595,6 +597,7 @@
       };
 
       function renderRmsStagePills() {
+        const ctx = getRmsContext();
         const STAGES = [
           { k: 'ALL', l: '📋 அனைத்தும்' },
           { k: 'RISK_PACKET', l: '🚨 Risk Packet' },
@@ -605,18 +608,23 @@
           { k: 'AUCTION_REMINDER', l: '⚠️ Auction Reminder' },
           { k: 'READY_FOR_AUCTION', l: '🔨 Ready For Auction' },
           { k: 'AUCTION_HOLD', l: '⏸️ Auction Hold' },
-          { k: 'AUCTION', l: '🔥 Auction' },
-          { k: 'AUCTIONED', l: '✅ Auctioned' }
+          { k: 'AUCTION', l: '🔥 Auction' }
         ];
+        if (!ctx.isBranchUser) {
+          STAGES.push({ k: 'AUCTIONED', l: '✅ Auctioned' });
+        }
+
         const stageCounts = {};
+        let activeOnlyCount = 0;
         for (let i = 0; i < rmsLoansCache.length; i++) {
           const s = rmsLoansCache[i].stage;
           stageCounts[s] = (stageCounts[s] || 0) + 1;
+          if (s !== 'AUCTIONED') activeOnlyCount++;
         }
         const fBar = document.getElementById('rmsStageFilterBar');
         if (fBar) {
           fBar.innerHTML = STAGES.map(st => {
-            const cnt = st.k === 'ALL' ? rmsLoansCache.length : (stageCounts[st.k] || 0);
+            const cnt = st.k === 'ALL' ? activeOnlyCount : (stageCounts[st.k] || 0);
             const active = activeStageFilter === st.k;
             const btnStyle = active
               ? 'background-color:#723a91; color:#fef08a; border:2px solid #d4af37;'
@@ -687,7 +695,7 @@
         const ctx = getRmsContext();
 
         let filtered = activeStageFilter === 'ALL'
-          ? rmsLoansCache
+          ? rmsLoansCache.filter(x => x.stage !== 'AUCTIONED')
           : rmsLoansCache.filter(x => x.stage === activeStageFilter);
 
         if (rmsSelectedLoanNoFilter) {
@@ -765,7 +773,9 @@
                   </td>
                   <td class="p-2.5 text-center">
                     <div class="flex flex-col gap-1 items-center">
-                      <button type="button" onclick="window.openRmsLoanActionModal(${ln.loan_id})" style="background-color:#723a91; color:#ffffff;" class="w-full px-2.5 py-1 rounded-lg font-extrabold text-[11px] cursor-pointer shadow-xs">⚙️ நடவடிக்கை</button>
+                      ${ln.stage === 'AUCTIONED'
+                     ? `<span class="w-full px-2.5 py-1 bg-emerald-100 text-emerald-900 border border-emerald-300 rounded-lg font-black text-[10.5px]">✅ ஏலம் முடிந்தது</span>`
+                     : `<button type="button" onclick="window.openRmsLoanActionModal(${ln.loan_id})" style="background-color:#723a91; color:#ffffff;" class="w-full px-2.5 py-1 rounded-lg font-extrabold text-[11px] cursor-pointer shadow-xs">⚙️ நடவடிக்கை</button>`}
                       <button type="button" onclick="window.openRmsFullActionHistoryModal(${ln.loan_id})" class="w-full px-2 py-0.5 bg-indigo-100 hover:bg-indigo-200 text-indigo-950 border border-indigo-300 rounded-lg text-[10px] font-black cursor-pointer">📜 வரலாறு &amp; பதிவுகள்</button>
                     </div>
                   </td>

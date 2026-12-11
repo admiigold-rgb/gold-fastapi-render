@@ -1024,13 +1024,7 @@
               ${ln.hold_status === 'PENDING_HQ' && p.can_rms_hold_approve ? `
                 <button type="button" onclick="window.approveRmsHold(${ln.loan_id})" style="background-color:#059669; color:#ffffff;" class="w-full py-2 rounded-xl font-black text-xs cursor-pointer shadow">✅ HQ: Auction Hold Approve (${escapeHtml(ln.hold_until_date)} வரை)</button>
               ` : ''}
-              ${p.can_rms_auction_mark ? `
-                <div class="border-t border-indigo-200 pt-2 grid grid-cols-2 gap-2">
-                  <input type="number" id="rms_auct_sale_amt" placeholder="ஏலம் போன தொகை (₹)" class="border border-indigo-300 p-1.5 rounded-xl bg-white font-mono text-slate-900">
-                  <input type="text" id="rms_auct_buyer" placeholder="ஏலம் எடுத்தவர் பெயர்" class="border border-indigo-300 p-1.5 rounded-xl bg-white text-slate-900">
-                </div>
-                <button type="button" onclick="window.submitRmsAuctioned(${ln.loan_id})" style="background-color:#1e293b; color:#ffffff;" class="w-full py-2 rounded-xl font-extrabold text-xs cursor-pointer shadow">🔨 ஏலம் முடிந்தது (Mark as AUCTIONED)</button>
-              ` : ''}
+              ${p.can_rms_auction_mark ? buildRmsAuctionSettlementHtml(ln) : ''}
             </div>
           `;
         }
@@ -1069,6 +1063,7 @@
       window.closeRmsActionModal = function() {
         const m = document.getElementById('rmsLoanActionModal');
         if (m) { m.classList.add('hidden'); m.style.display = 'none'; }
+        if (p.can_rms_auction_mark) window.initRmsAuctionCalcData(ln.loan_no);
       };
 
       // Action API Calls
@@ -1191,19 +1186,296 @@
         if (res.ok) { window.closeRmsActionModal(); await window.loadRmsLiveData(true); }
       };
 
-      window.submitRmsAuctioned = async function(loanId) {
-        const res = await apiFetch(`/api/rms/loan/${loanId}/settle-auctioned`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            auction_sale_amount: parseFloat(document.getElementById('rms_auct_sale_amt')?.value) || 0,
-            buyer_name: document.getElementById('rms_auct_buyer')?.value.trim()
-          })
-        });
-        const out = await res.json();
-        alert(res.ok ? out.message : ("❌ " + out.detail));
-        if (res.ok) { window.closeRmsActionModal(); await window.loadRmsLiveData(true); }
+      function buildRmsAuctionSettlementHtml(ln) {
+        const prin = Number(ln.principal || 0);
+        const intr = Number(ln.accrued_interest || 0);
+        const chg = Number((ln.hq_penal_interest || 0) + (ln.hq_notice_charge || 0));
+        const totDue = prin + intr + chg;
+        const netWt = Number(ln.net_weight || 0);
+        const rateG = Number(ln.applied_gram_rate || rmsSimRate || 7200);
+        const estVal = netWt * rateG;
+        const todayIso = new Date().toISOString().split('T')[0];
+
+        return `
+          <div class="border-t-2 border-indigo-300 pt-3 mt-2 space-y-2.5">
+            <div style="background:#1e1b4b;color:#fde047;" class="px-3 py-1.5 rounded-xl font-black text-xs flex justify-between items-center">
+              <span>🔨 விரிவான ஏல முடிப்பு &amp; கணக்கீடு (Auction Settlement)</span>
+              <span class="font-mono text-[11px]">${escapeHtml(ln.loan_no)}</span>
+            </div>
+
+            <!-- 1. கடன் நிலுவைக் கணக்கீடு -->
+            <div class="bg-white p-2.5 rounded-xl border border-indigo-200 space-y-1.5">
+              <div class="text-[11px] font-black text-indigo-950">1) கடன் நிலுவைக் கணக்கீடு (Loan Receivable):</div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <div>
+                  <label class="block text-[9.5px] font-bold text-slate-600">அசல் (Principal ₹)</label>
+                  <input type="number" step="0.01" id="rms_auc_prin" value="${prin.toFixed(2)}" oninput="window.recalcRmsAuctionValues()" class="w-full border border-slate-300 p-1 rounded-lg font-mono font-bold text-slate-900">
+                </div>
+                <div>
+                  <label class="block text-[9.5px] font-bold text-slate-600">வட்டி (Interest ₹)</label>
+                  <input type="number" step="0.01" id="rms_auc_int" value="${intr.toFixed(2)}" oninput="window.recalcRmsAuctionValues()" class="w-full border border-slate-300 p-1 rounded-lg font-mono font-bold text-slate-900">
+                </div>
+                <div>
+                  <label class="block text-[9.5px] font-bold text-slate-600">சார்ஜஸ் (Charges ₹)</label>
+                  <input type="number" step="0.01" id="rms_auc_chg" value="${chg.toFixed(2)}" oninput="window.recalcRmsAuctionValues()" class="w-full border border-slate-300 p-1 rounded-lg font-mono font-bold text-slate-900">
+                </div>
+              </div>
+              <div class="flex justify-between items-center bg-indigo-50 px-2.5 py-1 rounded-lg text-[11px]">
+                <span class="font-bold text-indigo-950">மொத்த வசூலிக்க வேண்டிய நிலுவை:</span>
+                <b id="rms_auc_total_due_lbl" class="font-mono font-black text-indigo-950">₹ ${totDue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</b>
+              </div>
+            </div>
+
+            <!-- 2. பாக்கெட் எடை & விலை மதிப்பீடு -->
+            <div class="bg-white p-2.5 rounded-xl border border-amber-300 space-y-1.5">
+              <div class="text-[11px] font-black text-amber-950">2) பாக்கெட் எடை &amp; தங்க விலை மதிப்பீடு (Weight &amp; Valuation):</div>
+              <div class="grid grid-cols-4 gap-1.5">
+                <div>
+                  <label class="block text-[9.5px] font-bold text-slate-600">மொத்த எடை (g)</label>
+                  <input type="number" step="0.001" id="rms_auc_gross_wt" value="${netWt.toFixed(3)}" oninput="window.recalcRmsAuctionValues('gross')" class="w-full border border-slate-300 p-1 rounded-lg font-mono text-slate-900">
+                </div>
+                <div>
+                  <label class="block text-[9.5px] font-bold text-slate-600">கழிவு (Ded g)</label>
+                  <input type="number" step="0.001" id="rms_auc_ded_wt" value="0.000" oninput="window.recalcRmsAuctionValues('ded')" class="w-full border border-slate-300 p-1 rounded-lg font-mono text-slate-900">
+                </div>
+                <div>
+                  <label class="block text-[9.5px] font-bold text-slate-600">நிகர எடை (Net g)*</label>
+                  <input type="number" step="0.001" id="rms_auc_net_wt" value="${netWt.toFixed(3)}" oninput="window.recalcRmsAuctionValues('net')" class="w-full border border-amber-400 bg-amber-50 p-1 rounded-lg font-mono font-black text-slate-950">
+                </div>
+                <div>
+                  <label class="block text-[9.5px] font-bold text-slate-600">கிராம் விலை (₹/g)</label>
+                  <input type="number" step="1" id="rms_auc_rate_g" value="${rateG}" oninput="window.recalcRmsAuctionValues()" class="w-full border border-slate-300 p-1 rounded-lg font-mono text-slate-900">
+                </div>
+              </div>
+              <div class="flex justify-between items-center bg-amber-50 px-2.5 py-1 rounded-lg text-[11px]">
+                <span class="font-bold text-amber-950">மதிப்பிடப்பட்ட தங்க மதிப்பு:</span>
+                <b id="rms_auc_est_val_lbl" class="font-mono font-black text-amber-900">₹ ${estVal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</b>
+              </div>
+            </div>
+
+            <!-- 3. இறுதி ஏலத் தொகை & உபரி/பற்றாக்குறை -->
+            <div class="bg-white p-2.5 rounded-xl border border-emerald-300 space-y-1.5">
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[10px] font-black text-emerald-950 mb-0.5">3) ஏலம் போன இறுதித் தொகை (₹) *</label>
+                  <input type="number" step="0.01" id="rms_auc_final_amt" placeholder="0.00" oninput="window.recalcRmsAuctionValues()" class="w-full border-2 border-emerald-500 p-1.5 rounded-xl bg-emerald-50/40 font-mono font-black text-sm text-slate-950">
+                </div>
+                <div>
+                  <label class="block text-[10px] font-bold text-slate-700 mb-0.5">ஏலத் தேதி (Auction Date) *</label>
+                  <input type="date" id="rms_auc_date" value="${todayIso}" class="w-full border border-slate-300 p-1.5 rounded-xl bg-white font-mono text-slate-900">
+                </div>
+              </div>
+              <div class="flex flex-wrap justify-between items-center gap-1 bg-slate-50 px-2.5 py-1.5 rounded-lg text-[10.5px] border border-slate-200">
+                <span>சராசரி ஏல விலை: <b id="rms_auc_avg_rate_lbl" class="font-mono text-purple-900">₹ 0 / g</b></span>
+                <span>வேறுபாடு: <b id="rms_auc_diff_lbl" class="font-mono">₹ 0.00</b></span>
+              </div>
+            </div>
+
+            <!-- 4. ஏல முடிவு வகை -->
+            <div class="bg-purple-50 p-2.5 rounded-xl border border-purple-300 space-y-2">
+              <div class="text-[11px] font-black text-purple-950">4) ஏல விற்பனை / ஒப்படைப்பு வகை:</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] font-bold">
+                <label class="flex items-center gap-1.5 bg-white p-2 rounded-lg border border-purple-200 cursor-pointer">
+                  <input type="radio" name="rms_auc_disp_type" value="EXTERNAL_BIDDER" checked onchange="window.toggleRmsAuctionDisposalFields()">
+                  <span>🤝 வெளி நபருக்கு ஏலம் விற்கப்பட்டது</span>
+                </label>
+                <label class="flex items-center gap-1.5 bg-white p-2 rounded-lg border border-purple-200 cursor-pointer">
+                  <input type="radio" name="rms_auc_disp_type" value="COMPANY_RESALE" onchange="window.toggleRmsAuctionDisposalFields()">
+                  <span>🏷️ நிறுவனமே விற்பனை / உருக்க எடுத்தது</span>
+                </label>
+              </div>
+
+              <div id="rms_auc_external_box" class="space-y-2 pt-1">
+                <div class="grid grid-cols-2 gap-2">
+                  <input type="text" id="rms_auc_bidder_name" placeholder="ஏலம் எடுத்தவர் பெயர் *" class="border border-purple-300 p-1.5 rounded-xl bg-white text-slate-900">
+                  <input type="text" id="rms_auc_bidder_mobile" placeholder="மொபைல் எண்" class="border border-purple-300 p-1.5 rounded-xl bg-white font-mono text-slate-900">
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-[10px] font-bold text-purple-950 mb-0.5">HQ வரவு வைக்கும் கணக்கு *</label>
+                    <select id="rms_auc_pay_mode" onchange="window.toggleRmsAuctionDisposalFields()" class="w-full border border-purple-300 p-1.5 rounded-xl bg-white font-bold text-slate-900">
+                      <option value="HQ_CASH">💵 தலைமையக கையிருப்பு ரொக்கம் (HQ Cash)</option>
+                      <option value="HQ_BANK">🏦 தலைமையக நிறுவன வங்கி (HQ Bank)</option>
+                    </select>
+                  </div>
+                  <div id="rms_auc_bank_wrap" class="hidden">
+                    <label class="block text-[10px] font-bold text-purple-950 mb-0.5">நிறுவன வங்கி தேர்வு *</label>
+                    <select id="rms_auc_bank_id" class="w-full border border-purple-300 p-1.5 rounded-xl bg-white font-bold text-slate-900">
+                      <option value="">-- வங்கி தேர்வு --</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div id="rms_auc_company_note" class="hidden bg-fuchsia-100 border border-fuchsia-300 text-fuchsia-950 p-2 rounded-lg text-[10.5px] font-bold">
+                🏷️ இந்தப் பாக்கெட் ESM-ல் <b>"விற்பனைக்கு எடுக்கப்பட்டது"</b> டேபிற்குச் சென்று, தனித்தனி நகைப் படங்களுடன் <b>Bullion Hub</b> உருக்குப் பட்டியலில் இணையும்.
+              </div>
+            </div>
+
+            <button type="button" id="btnSubmitRmsAuctionFinal" onclick="window.submitRmsAuctioned(${ln.loan_id})" style="background-color:#1e293b; color:#fde047;" class="w-full py-2.5 rounded-xl font-black text-xs cursor-pointer shadow-md border border-amber-400">
+              🔨 ஏலம் முடிந்தது — கணக்கு &amp; ESM பதிவு செய் (Mark as AUCTIONED)
+            </button>
+          </div>
+        `;
+      }
+
+      window.initRmsAuctionCalcData = async function(loanNo) {
+        try {
+          const res = await apiFetch(`/api/rms/auction-calc-details?loan_no=${encodeURIComponent(loanNo)}`);
+          if (!res.ok) return;
+          const d = await res.json();
+          const setIfPositive = (id, val, dec) => {
+            const el = document.getElementById(id);
+            if (el && Number(val) > 0) el.value = Number(val).toFixed(dec);
+          };
+          setIfPositive('rms_auc_gross_wt', d.gross_wt, 3);
+          const dedEl = document.getElementById('rms_auc_ded_wt');
+          if (dedEl) dedEl.value = Number(d.deduction_wt || 0).toFixed(3);
+          setIfPositive('rms_auc_net_wt', d.net_wt, 3);
+          setIfPositive('rms_auc_prin', d.principal_due, 2);
+          setIfPositive('rms_auc_int', d.interest_due, 2);
+          setIfPositive('rms_auc_chg', d.charges_due, 2);
+
+          const bankSel = document.getElementById('rms_auc_bank_id');
+          if (bankSel && Array.isArray(d.company_banks)) {
+            bankSel.innerHTML = `<option value="">-- வங்கி தேர்வு --</option>` +
+              d.company_banks.map(b => `<option value="${b.id}">${escapeHtml(b.bank_name)} (${escapeHtml(b.account_no)})</option>`).join('');
+          }
+          window.recalcRmsAuctionValues();
+        } catch (e) {}
       };
 
+      window.recalcRmsAuctionValues = function(changedField) {
+        const prin = parseFloat(document.getElementById('rms_auc_prin')?.value) || 0;
+        const intr = parseFloat(document.getElementById('rms_auc_int')?.value) || 0;
+        const chg = parseFloat(document.getElementById('rms_auc_chg')?.value) || 0;
+        const totDue = prin + intr + chg;
+
+        const gEl = document.getElementById('rms_auc_gross_wt');
+        const dEl = document.getElementById('rms_auc_ded_wt');
+        const nEl = document.getElementById('rms_auc_net_wt');
+        let grossWt = parseFloat(gEl?.value) || 0;
+        const dedWt = parseFloat(dEl?.value) || 0;
+        let netWt = parseFloat(nEl?.value) || 0;
+
+        if (changedField === 'gross' || changedField === 'ded') {
+          netWt = Math.max(0, grossWt - dedWt);
+          if (nEl) nEl.value = netWt.toFixed(3);
+        } else if (changedField === 'net' && grossWt === 0 && nEl) {
+          grossWt = netWt;
+          if (gEl) gEl.value = grossWt.toFixed(3);
+        }
+
+        const rateG = parseFloat(document.getElementById('rms_auc_rate_g')?.value) || 0;
+        const estVal = netWt * rateG;
+        const finalAmt = parseFloat(document.getElementById('rms_auc_final_amt')?.value) || 0;
+        const avgRate = (netWt > 0 && finalAmt > 0) ? (finalAmt / netWt) : 0;
+        const diff = finalAmt - totDue;
+
+        const dueLbl = document.getElementById('rms_auc_total_due_lbl');
+        if (dueLbl) dueLbl.innerText = `₹ ${totDue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+
+        const estLbl = document.getElementById('rms_auc_est_val_lbl');
+        if (estLbl) estLbl.innerText = `₹ ${estVal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+
+        const avgLbl = document.getElementById('rms_auc_avg_rate_lbl');
+        if (avgLbl) avgLbl.innerText = `₹ ${Math.round(avgRate).toLocaleString('en-IN')} / g`;
+
+        const diffLbl = document.getElementById('rms_auc_diff_lbl');
+        if (diffLbl) {
+          if (finalAmt <= 0) {
+            diffLbl.style.color = '#334155';
+            diffLbl.innerText = '₹ 0.00';
+          } else if (diff >= 0) {
+            diffLbl.style.color = '#059669';
+            diffLbl.innerText = `+₹ ${diff.toLocaleString('en-IN', { minimumFractionDigits: 2 })} (உபரி / Surplus)`;
+          } else {
+            diffLbl.style.color = '#dc2626';
+            diffLbl.innerText = `-₹ ${Math.abs(diff).toLocaleString('en-IN', { minimumFractionDigits: 2 })} (பற்றாக்குறை / Shortfall)`;
+          }
+        }
+      };
+
+      window.toggleRmsAuctionDisposalFields = function() {
+        const disp = document.querySelector('input[name="rms_auc_disp_type"]:checked')?.value || 'EXTERNAL_BIDDER';
+        const extBox = document.getElementById('rms_auc_external_box');
+        const compNote = document.getElementById('rms_auc_company_note');
+        if (extBox) extBox.classList.toggle('hidden', disp !== 'EXTERNAL_BIDDER');
+        if (compNote) compNote.classList.toggle('hidden', disp !== 'COMPANY_RESALE');
+
+        const payMode = document.getElementById('rms_auc_pay_mode')?.value || 'HQ_CASH';
+        const bankWrap = document.getElementById('rms_auc_bank_wrap');
+        if (bankWrap) bankWrap.classList.toggle('hidden', payMode !== 'HQ_BANK');
+      };
+
+      window.submitRmsAuctioned = async function(loanId) {
+        const ln = rmsLoansCache.find(x => Number(x.loan_id) === Number(loanId));
+        if (!ln) return;
+
+        const dispType = document.querySelector('input[name="rms_auc_disp_type"]:checked')?.value || 'EXTERNAL_BIDDER';
+        const grossWt = parseFloat(document.getElementById('rms_auc_gross_wt')?.value) || 0;
+        const dedWt = parseFloat(document.getElementById('rms_auc_ded_wt')?.value) || 0;
+        const netWt = parseFloat(document.getElementById('rms_auc_net_wt')?.value) || 0;
+        const rateG = parseFloat(document.getElementById('rms_auc_rate_g')?.value) || 0;
+        const prin = parseFloat(document.getElementById('rms_auc_prin')?.value) || 0;
+        const intr = parseFloat(document.getElementById('rms_auc_int')?.value) || 0;
+        const chg = parseFloat(document.getElementById('rms_auc_chg')?.value) || 0;
+        const finalAmt = parseFloat(document.getElementById('rms_auc_final_amt')?.value) || 0;
+        const auctDate = document.getElementById('rms_auc_date')?.value || '';
+        const bidderName = (document.getElementById('rms_auc_bidder_name')?.value || '').trim();
+        const bidderMob = (document.getElementById('rms_auc_bidder_mobile')?.value || '').trim();
+        const payMode = document.getElementById('rms_auc_pay_mode')?.value || 'HQ_CASH';
+        const bankId = parseInt(document.getElementById('rms_auc_bank_id')?.value) || 0;
+
+        if (netWt <= 0 || finalAmt <= 0) {
+          return alert('⚠️ நிகர எடை (Net Wt) மற்றும் ஏலம் போன இறுதித் தொகையைச் சரியாக உள்ளிடவும்!');
+        }
+        if (dispType === 'EXTERNAL_BIDDER' && !bidderName) {
+          return alert('⚠️ வெளி ஏலதாரர் பெயரை உள்ளிடவும்!');
+        }
+        if (dispType === 'EXTERNAL_BIDDER' && payMode === 'HQ_BANK' && !bankId) {
+          return alert('⚠️ ஏலத் தொகை வரவு வைக்கப்பட்ட நிறுவன வங்கியைத் தேர்வு செய்யவும்!');
+        }
+        if (!confirm(`கடன் (${ln.loan_no}) ஏலத் தொகை ₹${finalAmt.toLocaleString('en-IN')} என உறுதி செய்து, Active Loan முடித்து HQ வரவு வைக்கவா?`)) return;
+
+        const btn = document.getElementById('btnSubmitRmsAuctionFinal');
+        if (btn) { btn.disabled = true; btn.innerText = 'பதிவு செய்யப்படுகிறது...'; }
+
+        try {
+          const res = await apiFetch('/api/rms/auction-complete-full', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              loan_no: ln.loan_no,
+              disposal_type: dispType,
+              gross_wt: grossWt,
+              deduction_wt: dedWt,
+              net_wt: netWt,
+              rate_per_gram: rateG,
+              principal_due: prin,
+              interest_due: intr,
+              charges_due: chg,
+              auction_amount: finalAmt,
+              bidder_name: bidderName,
+              bidder_mobile: bidderMob,
+              payment_mode: payMode,
+              company_bank_id: bankId,
+              auction_date: auctDate,
+              staff_id: currentUser?.id || 1
+            })
+          });
+          const out = await res.json();
+          alert(res.ok ? out.message : ('❌ ' + (out.detail || 'பிழை')));
+          if (res.ok) {
+            window.closeRmsActionModal();
+            await window.loadRmsLiveData(true);
+          }
+        } catch (e) {
+          alert('❌ இணைப்புப் பிழை: ' + e.message);
+        } finally {
+          if (btn) { btn.disabled = false; btn.innerText = '🔨 ஏலம் முடிந்தது — கணக்கு & ESM பதிவு செய் (Mark as AUCTIONED)'; }
+        }
+      };
       // 6. 🔥 4 வகை A4 நோட்டீஸ் & TO + FROM ஸ்டிக்கர் பிரிண்ட்
       window.syncBulkNoticeTypeControls = function() {
         const typeVal = document.getElementById("bulkNoticeTypeSelect")?.value || "INTEREST_REMINDER";

@@ -6723,10 +6723,20 @@
       setChk('perm_ams_branch_req', s.can_ams_branch_view_req);
       setChk('perm_ams_create', s.can_ams_create_asset);
       setChk('perm_ams_print', s.can_ams_print);
-      setChk('perm_rms_admin', s.can_rms_admin);
-      setChk('perm_rms_quality', s.can_rms_quality);
-      setChk('perm_rms_notice', s.can_rms_notice);
-      setChk('perm_rms_branch', s.can_rms_branch);
+      setChk('perm_rms_admin', false);
+      setChk('perm_rms_quality', false);
+      setChk('perm_rms_notice', false);
+      setChk('perm_rms_branch', false);
+      setChk('perm_rms_set_auction_date', s.can_rms_set_auction_date || s.can_rms_admin);
+      setChk('perm_rms_purity_risk', s.can_rms_purity_risk || s.can_rms_quality);
+      setChk('perm_rms_call_confirm', s.can_rms_call_confirm || s.can_rms_notice);
+      setChk('perm_rms_rpad_entry', s.can_rms_rpad_entry || s.can_rms_notice);
+      setChk('perm_rms_hold_request', s.can_rms_hold_request || s.can_rms_notice);
+      setChk('perm_rms_hold_approve', s.can_rms_hold_approve || s.can_rms_admin);
+      setChk('perm_rms_auction_mark', s.can_rms_auction_mark);
+      setChk('perm_rms_release_request', s.can_rms_release_request || s.can_rms_branch);
+      setChk('perm_rms_release_approve', s.can_rms_release_approve || s.can_rms_admin);
+      setChk('perm_rms_print_notice', s.can_rms_print_notice || s.can_rms_notice);
     }
 
     function cancelStaffEdit() {
@@ -6772,7 +6782,10 @@
         'perm_crm_upload', 'perm_crm_telecaller', 'perm_crm_branch',
         'perm_ia_main_tab', 'perm_ia_doc_hub', 'perm_ia_branch_form', 'perm_ia_hq_monitor',
         'perm_ams_hq_approve', 'perm_ams_branch_req', 'perm_ams_create', 'perm_ams_print',
-        'perm_rms_admin', 'perm_rms_quality', 'perm_rms_notice', 'perm_rms_branch'
+        'perm_rms_admin', 'perm_rms_quality', 'perm_rms_notice', 'perm_rms_branch',
+        'perm_rms_set_auction_date', 'perm_rms_purity_risk', 'perm_rms_call_confirm',
+        'perm_rms_rpad_entry', 'perm_rms_hold_request', 'perm_rms_hold_approve',
+        'perm_rms_auction_mark', 'perm_rms_release_request', 'perm_rms_release_approve', 'perm_rms_print_notice'
       ].forEach(elId => {
         const el = document.getElementById(elId);
         if (el) el.checked = false;
@@ -6828,10 +6841,20 @@
         can_ams_branch_view_req: document.getElementById('perm_ams_branch_req')?.checked || false,
         can_ams_create_asset: document.getElementById('perm_ams_create')?.checked || false,
         can_ams_print: document.getElementById('perm_ams_print')?.checked || false,
-        can_rms_admin: document.getElementById('perm_rms_admin')?.checked || false,
-        can_rms_quality: document.getElementById('perm_rms_quality')?.checked || false,
-        can_rms_notice: document.getElementById('perm_rms_notice')?.checked || false,
-        can_rms_branch: document.getElementById('perm_rms_branch')?.checked || false
+        can_rms_admin: false,
+        can_rms_quality: false,
+        can_rms_notice: false,
+        can_rms_branch: false,
+        can_rms_set_auction_date: document.getElementById('perm_rms_set_auction_date')?.checked || false,
+        can_rms_purity_risk: document.getElementById('perm_rms_purity_risk')?.checked || false,
+        can_rms_call_confirm: document.getElementById('perm_rms_call_confirm')?.checked || false,
+        can_rms_rpad_entry: document.getElementById('perm_rms_rpad_entry')?.checked || false,
+        can_rms_hold_request: document.getElementById('perm_rms_hold_request')?.checked || false,
+        can_rms_hold_approve: document.getElementById('perm_rms_hold_approve')?.checked || false,
+        can_rms_auction_mark: document.getElementById('perm_rms_auction_mark')?.checked || false,
+        can_rms_release_request: document.getElementById('perm_rms_release_request')?.checked || false,
+        can_rms_release_approve: document.getElementById('perm_rms_release_approve')?.checked || false,
+        can_rms_print_notice: document.getElementById('perm_rms_print_notice')?.checked || false
       };
   
       try {

@@ -6723,10 +6723,6 @@
       setChk('perm_ams_branch_req', s.can_ams_branch_view_req);
       setChk('perm_ams_create', s.can_ams_create_asset);
       setChk('perm_ams_print', s.can_ams_print);
-      setChk('perm_rms_admin', false);
-      setChk('perm_rms_quality', false);
-      setChk('perm_rms_notice', false);
-      setChk('perm_rms_branch', false);
       setChk('perm_rms_set_auction_date', s.can_rms_set_auction_date || s.can_rms_admin);
       setChk('perm_rms_purity_risk', s.can_rms_purity_risk || s.can_rms_quality);
       setChk('perm_rms_call_confirm', s.can_rms_call_confirm || s.can_rms_notice);
@@ -6841,10 +6837,6 @@
         can_ams_branch_view_req: document.getElementById('perm_ams_branch_req')?.checked || false,
         can_ams_create_asset: document.getElementById('perm_ams_create')?.checked || false,
         can_ams_print: document.getElementById('perm_ams_print')?.checked || false,
-        can_rms_admin: false,
-        can_rms_quality: false,
-        can_rms_notice: false,
-        can_rms_branch: false,
         can_rms_set_auction_date: document.getElementById('perm_rms_set_auction_date')?.checked || false,
         can_rms_purity_risk: document.getElementById('perm_rms_purity_risk')?.checked || false,
         can_rms_call_confirm: document.getElementById('perm_rms_call_confirm')?.checked || false,

@@ -6999,7 +6999,6 @@
       const container = document.getElementById('activeLoansListContainer');
       if (!container || !activeCustomer) return;
 
-      // ⚡ ஏற்கனவே இதே வாடிக்கையாளரின் கடன்கள் லோட் ஆகியிருந்தால் மீண்டும் சர்வரில் தேடாமல் உடனே காட்டுதல்
       const alreadyLoaded = (
         !forceRefresh &&
         window._loansLoadedForCustId === activeCustomer.id &&
@@ -7018,11 +7017,15 @@
           window._loansLoadedForCustId = activeCustomer.id;
         }
 
-        // கடன்கள் எண்ணிக்கை பேட்ஜை உடனே புதுப்பித்தல்
+        const openLoansOnly = customerActiveLoansCache.filter(l =>
+          String(l.status || '').toUpperCase() !== 'AUCTIONED' &&
+          String(l.closed_reason || '').toUpperCase() !== 'AUCTIONED'
+        );
+
         const loanBadge = document.getElementById('qbadge_loans');
         if (loanBadge) {
-          if (customerActiveLoansCache.length > 0) {
-            loanBadge.innerText = customerActiveLoansCache.length;
+          if (openLoansOnly.length > 0) {
+            loanBadge.innerText = openLoansOnly.length;
             loanBadge.classList.remove('hidden');
           } else {
             loanBadge.classList.add('hidden');
@@ -7030,11 +7033,34 @@
         }
 
         container.innerHTML = customerActiveLoansCache.map(loan => {
-          const principal = parseFloat(loan.outstanding_principal ?? loan.loan_amount ?? 0);
-          const loanDate = loan.transaction_date || (loan.created_at ? loan.created_at.split('T')[0] : '-');
+          const isAuctionedLoan =
+            String(loan.status || '').toUpperCase() === 'AUCTIONED' ||
+            String(loan.closed_reason || '').toUpperCase() === 'AUCTIONED';
           const hasPhoto = Boolean(loan.ornament_photo || loan.photo_url);
 
-          // நகையின் பெயர், எண்ணிக்கை, மொத்த எடை, நிகர எடை, பியூரிட்டி ஆகிய அனைத்தையும் உருவாக்குதல்
+          // 🔨 ஏலம் முடிந்த கடன்: மேல் அறிவிப்புப் பட்டை + முடிக்கப்பட்டது நிலை + நகைப் படம் மட்டும்
+          if (isAuctionedLoan) {
+            return `
+              <div data-is-auctioned="1" class="p-3.5 rounded-2xl border-2 border-fuchsia-400 bg-fuchsia-50/50 flex flex-col justify-between gap-2.5 shadow-sm">
+                <div style="background-color:#701a75;color:#fde047;" class="px-3 py-1.5 rounded-xl font-black text-xs text-center tracking-wide shadow-xs">
+                  🔨 AUCTIONED — ஏலம் முடிக்கப்பட்டது
+                </div>
+                <div class="flex justify-between items-center gap-2 pt-1">
+                  <span class="font-mono text-sm font-black text-brand-violet">${loan.loan_no}</span>
+                  <span class="text-[10px] font-black bg-rose-100 text-rose-900 px-2.5 py-0.5 rounded-full border border-rose-300">முடிக்கப்பட்டது</span>
+                </div>
+                <div class="pt-1 border-t border-fuchsia-200 flex justify-center">
+                  <button type="button" onclick="viewLoanOrnamentPhotoById(${loan.id})" style="background-color:#723a91;color:#ffffff;" class="w-full py-2 px-3 hover:opacity-90 rounded-xl text-xs font-black shadow-sm cursor-pointer transition">
+                    📸 நகை படம் பார்க்க
+                  </button>
+                </div>
+              </div>
+            `;
+          }
+
+          const principal = parseFloat(loan.outstanding_principal ?? loan.loan_amount ?? 0);
+          const loanDate = loan.transaction_date || (loan.created_at ? loan.created_at.split('T')[0] : '-');
+
           const itemsHtml = (loan.mg_gold_loan_items || []).map(i => {
             const qty = i.item_count || i.quantity || i.count || 1;
             const gross = parseFloat(i.gross_weight || i.net_weight || 0).toFixed(3);
@@ -16849,21 +16875,29 @@
       if (qBk && Array.isArray(companyBanksCache)) {
         qBk.innerHTML = companyBanksCache.map(b => `<option value="${b.id}">${b.bank_name} (${b.account_no.slice(-4)})</option>`).join('');
       }
-
-      // A. GP பழைய நகைகள்
+        // A. GP பழைய நகைகள் + ஏலத்தில் விற்பனை/உருக்க எடுக்கப்பட்ட நகைகள்
       const rawTbody = document.getElementById('hbRawMeltItemsTbody');
       if (rawTbody) {
         rawTbody.innerHTML = rawItems.length === 0
           ? `<tr><td colspan="5" class="p-3 text-center text-slate-400">உருக்க வேண்டிய பழைய நகைகள் இல்லை</td></tr>`
-          : rawItems.map(it => `
-              <tr>
-                <td class="p-2 text-center"><input type="checkbox" class="hb-melt-chk" value="${it.id}" data-wt="${it.net_weight}" onchange="window.calcMeltingPreview()"></td>
-                <td class="p-2 font-mono font-bold text-brand-violet">${it.item_tag_no}</td>
-                <td class="p-2 font-bold">${it.item_type} (${it.quantity || 1})</td>
-                <td class="p-2">${it.purity}</td>
-                <td class="p-2 text-right font-mono font-bold">${Number(it.net_weight || 0).toFixed(3)}</td>
-              </tr>
-            `).join('');
+          : rawItems.map(it => {
+              const isAucItem = Boolean(it.is_auction_item) || String(it.item_tag_no || '').startsWith('AUC-TAG');
+              const aucTagHtml = isAucItem
+                ? ` <span class="px-1.5 py-0.2 bg-fuchsia-100 text-fuchsia-900 border border-fuchsia-300 rounded text-[9px] font-black">🔨 ஏல நகை</span>`
+                : '';
+              const photoBtnHtml = it.item_photo
+                ? ` <button type="button" onclick="if(typeof previewDocImage==='function') previewDocImage('${it.item_photo}')" class="text-[10px] underline text-purple-800 font-bold cursor-pointer">📸</button>`
+                : '';
+              return `
+                <tr class="${isAucItem ? 'bg-fuchsia-50/40' : ''}">
+                  <td class="p-2 text-center"><input type="checkbox" class="hb-melt-chk" value="${it.id}" data-wt="${it.net_weight}" onchange="window.calcMeltingPreview()"></td>
+                  <td class="p-2 font-mono font-bold text-brand-violet">${it.item_tag_no}</td>
+                  <td class="p-2 font-bold">${it.item_type} (${it.quantity || 1})${aucTagHtml}${photoBtnHtml}</td>
+                  <td class="p-2">${it.purity}</td>
+                  <td class="p-2 text-right font-mono font-bold">${Number(it.net_weight || 0).toFixed(3)}</td>
+                </tr>
+              `;
+            }).join('');
       }
 
       // B. முந்தைய பேட்ச்களின் டெஸ்டிங் கட்டிகள் (Testing Bits)
@@ -20021,6 +20055,7 @@
 
       const cards = Array.from(container.children);
       cards.forEach(card => {
+        if (card.dataset.isAuctioned === '1') return;
         const noEl = card.querySelector('.font-mono');
         if (!noEl) return;
         const lno = (noEl.textContent || '').trim();

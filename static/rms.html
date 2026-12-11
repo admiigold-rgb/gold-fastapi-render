@@ -293,7 +293,6 @@
       let rmsIsLoading = false;
       const selectedBulkLoanIds = new Set();
 
-      // ⚡ Errno 11 / தற்காலிக நெட்வொர்க் பிழைக்கு தானாக 3 முறை முயற்சிக்கும் Fetch
       async function apiFetch(url, options = {}) {
         for (let attempt = 0; attempt < 3; attempt++) {
           try {
@@ -347,36 +346,52 @@
 
       function getRmsContext() {
         const u = currentUser || {};
-        const p = u.permissions || {};
+        const p = (u.permissions && typeof u.permissions === 'object') ? u.permissions : {};
         const role = String(u.role_key || u.role || '').toUpperCase();
         const isSuper = ['HQ_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'MD', 'CEO'].includes(role);
         const isBranchUser = (role === 'BRANCH_STAFF' || role === 'BRANCH_MANAGER') && !isSuper;
+        const isFlagTrue = (v) => v === true || v === 1 || String(v).toLowerCase() === 'true';
 
         const perms = {};
-        RMS_10_KEYS.forEach(k => { perms[k] = Boolean(isSuper || p[k] || u[k]); });
-        // பழைய 4 அனுமதிகளுக்கான இணக்கம்
-        if (p.can_rms_admin) {
+        RMS_10_KEYS.forEach(k => {
+          perms[k] = Boolean(isSuper || isFlagTrue(p[k]) || isFlagTrue(u[k]));
+        });
+
+        // பழைய 4 அனுமதிகளுக்கான இணக்கம் (15.7 ஏல முடிப்பு தனி உரிமை மட்டுமே)
+        if (isFlagTrue(p.can_rms_admin) || isFlagTrue(u.can_rms_admin)) {
           perms.can_rms_set_auction_date = true;
           perms.can_rms_hold_approve = true;
           perms.can_rms_release_approve = true;
         }
-        if (p.can_rms_quality) perms.can_rms_purity_risk = true;
-        if (p.can_rms_notice) {
+        if (isFlagTrue(p.can_rms_quality) || isFlagTrue(u.can_rms_quality)) {
+          perms.can_rms_purity_risk = true;
+        }
+        if (isFlagTrue(p.can_rms_notice) || isFlagTrue(u.can_rms_notice)) {
           perms.can_rms_call_confirm = true;
           perms.can_rms_rpad_entry = true;
           perms.can_rms_hold_request = true;
-          perms.can_rms_auction_mark = true;
           perms.can_rms_print_notice = true;
         }
-        if (p.can_rms_branch) perms.can_rms_release_request = true;
+        if (isFlagTrue(p.can_rms_branch) || isFlagTrue(u.can_rms_branch)) {
+          perms.can_rms_release_request = true;
+        }
+
+        // கிளைப் பயனர்களுக்கு எந்தச் சூழ்நிலையிலும் ஏல முடிப்பு அனுமதி கிடையாது
+        if (isBranchUser) {
+          perms.can_rms_auction_mark = false;
+        }
 
         const hasBulkAuction = isSuper ||
-          u.can_rms_bulk_auction === true ||
-          String(u.can_rms_bulk_auction).toLowerCase() === "true" ||
-          p.can_rms_bulk_auction === true;
+          isFlagTrue(u.can_rms_bulk_auction) ||
+          isFlagTrue(p.can_rms_bulk_auction);
 
         const hasAnyRms = isSuper || hasBulkAuction || RMS_10_KEYS.some(k => perms[k]) ||
-          Boolean(p.can_rms_admin || p.can_rms_quality || p.can_rms_notice || p.can_rms_branch);
+          Boolean(
+            isFlagTrue(p.can_rms_admin) || isFlagTrue(u.can_rms_admin) ||
+            isFlagTrue(p.can_rms_quality) || isFlagTrue(u.can_rms_quality) ||
+            isFlagTrue(p.can_rms_notice) || isFlagTrue(u.can_rms_notice) ||
+            isFlagTrue(p.can_rms_branch) || isFlagTrue(u.can_rms_branch)
+          );
 
         return {
           u, perms, isSuper, isBranchUser, hasBulkAuction, hasAnyRms,
@@ -385,7 +400,6 @@
         };
       }
 
-      // 1. Login & அனுமதி சரிபார்ப்பு
       function readStoredUserData() {
         const keys = ['gold_app_user', 'currentUser', 'user', 'staff_user', 'mg_user'];
         for (const k of keys) {
@@ -422,6 +436,29 @@
         try { window.name = 'MSG_RMS_USER:' + serialized; } catch (e) {}
       }
 
+      async function refreshCurrentUserPermsFromServer() {
+        if (!currentUser) return;
+        try {
+          const res = await apiFetch('/api/admin/staff?t=' + Date.now());
+          if (!res.ok) return;
+          const out = await res.json();
+          const list = out.data || [];
+          const fresh = list.find(s =>
+            (currentUser.id && Number(s.id) === Number(currentUser.id)) ||
+            (currentUser.username && String(s.username || '').trim().toLowerCase() === String(currentUser.username || '').trim().toLowerCase())
+          );
+          if (fresh) {
+            const merged = { ...currentUser, ...fresh };
+            if (currentUser.permissions || fresh.permissions) {
+              merged.permissions = { ...(currentUser.permissions || {}), ...(fresh.permissions || {}) };
+            }
+            currentUser = merged;
+            window.currentUser = merged;
+            saveUserDataEverywhere(merged);
+          }
+        } catch (e) {}
+      }
+
       function showRmsInlineLogin() {
         if (document.getElementById('rmsInlineLoginOverlay')) return;
         const ov = document.createElement('div');
@@ -455,7 +492,12 @@
           if (res.ok && data.user) {
             saveUserDataEverywhere(data.user);
             ov.remove();
-            if (bootAuth()) { await loadBranches(); await window.loadRmsLiveData(false); }
+            if (bootAuth()) {
+              await refreshCurrentUserPermsFromServer();
+              bootAuth();
+              await loadBranches();
+              await window.loadRmsLiveData(false);
+            }
           } else {
             alert('❌ ' + (data.detail || 'Login தோல்வி'));
           }
@@ -499,6 +541,7 @@
         }
         return true;
       }
+
       async function loadBranches() {
         try {
           const r = await apiFetch('/api/admin/branches?t=' + Date.now());
@@ -522,7 +565,6 @@
         }
       }
 
-      // 2. RMS தரவு ஏற்றுதல்
       window.loadRmsLiveData = async function(forceRefresh = false) {
         if (rmsIsLoading) return;
         const ctx = getRmsContext();
@@ -579,7 +621,6 @@
             `).join('');
           }
 
-          // குறிப்பிட்ட கடன் எண் Dropdown நிரப்புதல்
           const loanSel = document.getElementById('rmsSpecificLoanSelect');
           if (loanSel) {
             loanSel.innerHTML = `<option value="">-- குறிப்பிட்ட கடன் எண் தேர்வு (${rmsLoansCache.length}) --</option>` +
@@ -774,8 +815,8 @@
                   <td class="p-2.5 text-center">
                     <div class="flex flex-col gap-1 items-center">
                       ${ln.stage === 'AUCTIONED'
-                     ? `<span class="w-full px-2.5 py-1 bg-emerald-100 text-emerald-900 border border-emerald-300 rounded-lg font-black text-[10.5px]">✅ ஏலம் முடிந்தது</span>`
-                     : `<button type="button" onclick="window.openRmsLoanActionModal(${ln.loan_id})" style="background-color:#723a91; color:#ffffff;" class="w-full px-2.5 py-1 rounded-lg font-extrabold text-[11px] cursor-pointer shadow-xs">⚙️ நடவடிக்கை</button>`}
+                        ? `<span class="w-full px-2.5 py-1 bg-emerald-100 text-emerald-900 border border-emerald-300 rounded-lg font-black text-[10.5px]">✅ ஏலம் முடிந்தது</span>`
+                        : `<button type="button" onclick="window.openRmsLoanActionModal(${ln.loan_id})" style="background-color:#723a91; color:#ffffff;" class="w-full px-2.5 py-1 rounded-lg font-extrabold text-[11px] cursor-pointer shadow-xs">⚙️ நடவடிக்கை</button>`}
                       <button type="button" onclick="window.openRmsFullActionHistoryModal(${ln.loan_id})" class="w-full px-2 py-0.5 bg-indigo-100 hover:bg-indigo-200 text-indigo-950 border border-indigo-300 rounded-lg text-[10px] font-black cursor-pointer">📜 வரலாறு &amp; பதிவுகள்</button>
                     </div>
                   </td>
@@ -797,7 +838,7 @@
         updateSelectedCountBadge();
       }
 
-      // 3. ✏️ விரைவு முகவரி திருத்தம் (அனைத்துக் கடன்களிலும் உடனடி அப்டேட்)
+      // 3. ✏️ விரைவு முகவரி திருத்தம்
       window.openRmsQuickAddressModal = function(loanId) {
         const ln = rmsLoansCache.find(x => Number(x.loan_id) === Number(loanId));
         if (!ln) return;
@@ -1013,7 +1054,7 @@
         if (p.can_rms_hold_request || p.can_rms_hold_approve || p.can_rms_auction_mark) {
           html += `
             <div style="background-color:#eef2ff; border:1px solid #a5b4fc;" class="p-3 rounded-2xl space-y-2">
-              <div style="color:#1e1b4b;" class="font-black text-xs">⏸️ 3) Auction Hold (அதிகபட்சம் 15 நாட்கள்) &amp; ஏலம் முடிப்பு</div>
+              <div style="color:#1e1b4b;" class="font-black text-xs">⏸️ 3) Auction Hold (அதிகபட்சம் 15 நாட்கள்) ${p.can_rms_auction_mark ? '&amp; ஏலம் முடிப்பு' : ''}</div>
               ${p.can_rms_hold_request ? `
                 <div class="grid grid-cols-2 gap-2">
                   <div>
@@ -1068,12 +1109,12 @@
         document.getElementById('rmsActionModalBody').innerHTML = html;
         const m = document.getElementById('rmsLoanActionModal');
         m.classList.remove('hidden'); m.style.display = 'flex';
+        if (p.can_rms_auction_mark) window.initRmsAuctionCalcData(ln.loan_no);
       };
 
       window.closeRmsActionModal = function() {
         const m = document.getElementById('rmsLoanActionModal');
         if (m) { m.classList.add('hidden'); m.style.display = 'none'; }
-        if (p.can_rms_auction_mark) window.initRmsAuctionCalcData(ln.loan_no);
       };
 
       // Action API Calls
@@ -1488,6 +1529,7 @@
           if (btn) { btn.disabled = false; btn.innerText = '🔨 ஏலம் முடிந்தது — கணக்கு & ESM பதிவு செய் (Mark as AUCTIONED)'; }
         }
       };
+
       // 6. 🔥 4 வகை A4 நோட்டீஸ் & TO + FROM ஸ்டிக்கர் பிரிண்ட்
       window.syncBulkNoticeTypeControls = function() {
         const typeVal = document.getElementById("bulkNoticeTypeSelect")?.value || "INTEREST_REMINDER";
@@ -1839,6 +1881,8 @@
       // தொடக்கம்
       window.addEventListener("DOMContentLoaded", async () => {
         if (!bootAuth()) return;
+        await refreshCurrentUserPermsFromServer();
+        bootAuth();
         await loadBranches();
         await window.loadRmsLiveData(false);
       });

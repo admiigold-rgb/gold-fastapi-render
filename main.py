@@ -2952,6 +2952,8 @@ def hq_packet_action(data: dict):
         now_t = datetime.now(IST).isoformat()
 
         if act_type == "SEND_TO_BRANCH":
+            if pkt.get("is_auctioned") or pkt.get("packet_status") in ("AUCTION_FOR_SALE", "HANDED_OVER"):
+                raise HTTPException(status_code=400, detail="❌ ஏலம் விடப்பட்ட பாக்கெட்டை கிளைக்கு அனுப்ப முடியாது!")
             if pkt.get("current_location") == "BANK_LOCKER":
                 raise HTTPException(status_code=400, detail="இந்தப் பாக்கெட் வங்கி லாக்கரில் உள்ளது! முதலில் வங்கியிலிருந்து மீட்டு HQ கொண்டு வந்த பின்னரே கிளைக்கு அனுப்ப முடியும்.")
             if pkt.get("packet_status") != "REQUESTED_BY_BRANCH":
@@ -3113,21 +3115,33 @@ def verify_bank_locker_second_staff(data: dict):
             share_int = float(r_data.get("interest_paid") or 0) / cnt
             total_debit = share_prin + share_int
 
-            supabase.table("mg_gold_packets").update({
+            redeem_upd = {
                 "packet_status": "AT_HQ_VAULT",
                 "current_location": "HQ_VAULT",
                 "bank_verify_status": "VERIFIED",
                 "pending_request_status": "APPROVED",
                 "audit_notes": "2-வது HQ பணியாளரால் சரிபார்க்கப்பட்டு வங்கியிலிருந்து மீட்கப்பட்டது",
                 "updated_at": now_t
-            }).eq("id", pkt["id"]).execute()
+            }
+            if pkt.get("is_auctioned"):
+                if pkt.get("auction_disposal_type") == "EXTERNAL_BIDDER":
+                    redeem_upd["packet_status"] = "HANDED_OVER"
+                    redeem_upd["current_location"] = "HANDED_OVER"
+                    redeem_upd["is_handed_over"] = True
+                    redeem_upd["audit_notes"] = "வங்கியிலிருந்து மீட்கப்பட்டு ஏலதாரருக்கு ஒப்படைக்கப்பட்டது"
+                else:
+                    redeem_upd["packet_status"] = "AUCTION_FOR_SALE"
+                    redeem_upd["current_location"] = "HQ_VAULT"
+                    redeem_upd["audit_notes"] = "வங்கியிலிருந்து மீட்கப்பட்டு விற்பனை / உருக்குவதற்கு எடுக்கப்பட்டது"
+
+            supabase.table("mg_gold_packets").update(redeem_upd).eq("id", pkt["id"]).execute()
 
             supabase.table("mg_gold_packet_movements").insert({
                 "packet_id": pkt["id"], "loan_no": lno, "action_type": "BANK_LOCKER_REDEEM_VERIFIED",
-                "from_location": "BANK_LOCKER", "to_location": "HQ_VAULT",
+                "from_location": "BANK_LOCKER", "to_location": redeem_upd["current_location"],
                 "company_bank_id": comp_bank_id, "amount_involved": round(share_prin, 2),
                 "charges_or_interest": round(share_int, 2), "verified_by_hq": True,
-                "performed_by": verifier_id, "remarks": "2-வது HQ சரிபார்ப்பு முடிந்து வங்கியிலிருந்து மீட்கப்பட்டது"
+                "performed_by": verifier_id, "remarks": redeem_upd["audit_notes"]
             }).execute()
 
             bk_res = supabase.table("mg_company_banks").select("*").eq("id", comp_bank_id).execute()
@@ -3143,6 +3157,331 @@ def verify_bank_locker_second_staff(data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+# ==================== விரிவான ஏல முடிப்பு, கணக்கு & விற்பனை/உருக்கு API-கள் ====================
+
+def _table_columns_safe(table_name: str) -> set:
+    try:
+        res = supabase.table(table_name).select("*").limit(1).execute().data
+        if res:
+            return set(res[0].keys())
+    except Exception:
+        pass
+    return set()
+
+
+@app.get("/api/rms/auction-calc-details")
+def get_rms_auction_calc_details(loan_no: str):
+    lno = str(loan_no or "").strip()
+    l_res = supabase.table("mg_gold_loans").select("*").eq("loan_no", lno).execute().data or []
+    if not l_res:
+        raise HTTPException(status_code=404, detail="கடன் விவரம் கிடைக்கவில்லை.")
+    loan = l_res[0]
+
+    pkt_res = supabase.table("mg_gold_packets").select("*").eq("loan_no", lno).execute().data or []
+    pkt = pkt_res[0] if pkt_res else {}
+
+    banks = []
+    try:
+        banks = supabase.table("mg_company_banks").select("id, bank_name, account_no").execute().data or []
+    except Exception:
+        pass
+
+    principal = float(loan.get("balance_principal") or loan.get("principal_amount") or loan.get("loan_amount") or 0)
+    interest = float(loan.get("accrued_interest") or loan.get("pending_interest") or 0)
+    charges = float(loan.get("notice_charges") or loan.get("penal_interest") or loan.get("other_charges") or 0)
+
+    gross_wt = float(loan.get("gross_weight") or loan.get("total_gross_wt") or pkt.get("gross_wt") or 0)
+    ded_wt = float(loan.get("stone_weight") or loan.get("deduction_wt") or 0)
+    net_wt = float(loan.get("net_weight") or loan.get("total_net_wt") or pkt.get("net_wt") or max(0.0, gross_wt - ded_wt))
+    purity = float(loan.get("purity") or 91.6)
+
+    return {
+        "status": "success",
+        "loan_no": lno,
+        "branch_id": loan.get("branch_id"),
+        "principal_due": round(principal, 2),
+        "interest_due": round(interest, 2),
+        "charges_due": round(charges, 2),
+        "gross_wt": round(gross_wt, 3),
+        "deduction_wt": round(ded_wt, 3),
+        "net_wt": round(net_wt, 3),
+        "purity_pct": purity,
+        "packet_location": pkt.get("current_location") or "BRANCH",
+        "company_banks": banks
+    }
+
+
+@app.post("/api/rms/auction-complete-full")
+def complete_rms_auction_full(data: dict):
+    lno = str(data.get("loan_no") or "").strip()
+    disposal_type = str(data.get("disposal_type") or "EXTERNAL_BIDDER").strip().upper()
+    gross_wt = float(data.get("gross_wt") or 0)
+    ded_wt = float(data.get("deduction_wt") or 0)
+    net_wt = float(data.get("net_wt") or 0)
+    rate_per_gram = float(data.get("rate_per_gram") or 0)
+
+    prin_due = float(data.get("principal_due") or 0)
+    int_due = float(data.get("interest_due") or 0)
+    chg_due = float(data.get("charges_due") or 0)
+    total_due = round(prin_due + int_due + chg_due, 2)
+
+    auction_amt = float(data.get("auction_amount") or 0)
+    surplus_shortfall = round(auction_amt - total_due, 2)
+
+    bidder_name = str(data.get("bidder_name") or "").strip()
+    bidder_mobile = str(data.get("bidder_mobile") or "").strip()
+    payment_mode = str(data.get("payment_mode") or "HQ_CASH").strip().upper()
+    comp_bank_id = int(data.get("company_bank_id") or 0)
+    auction_date = str(data.get("auction_date") or datetime.now(IST).strftime("%Y-%m-%d")).strip()
+    staff_id = int(data.get("staff_id") or 1)
+
+    if not lno or auction_amt <= 0 or net_wt <= 0:
+        raise HTTPException(status_code=400, detail="கடன் எண், நிகர எடை மற்றும் ஏலத் தொகையைச் சரியாக உள்ளிடவும்.")
+    if disposal_type == "EXTERNAL_BIDDER" and not bidder_name:
+        raise HTTPException(status_code=400, detail="வெளி ஏலதாரர் பெயரை உள்ளிடவும்.")
+    if disposal_type == "EXTERNAL_BIDDER" and payment_mode == "HQ_BANK" and not comp_bank_id:
+        raise HTTPException(status_code=400, detail="ஏலத் தொகை வரவு வைக்கப்பட்ட நிறுவன வங்கியைத் தேர்வு செய்யவும்.")
+
+    l_res = supabase.table("mg_gold_loans").select("*").eq("loan_no", lno).execute().data or []
+    if not l_res:
+        raise HTTPException(status_code=404, detail="நகைக்கடன் கிடைக்கவில்லை.")
+    loan = l_res[0]
+    branch_id = loan.get("branch_id")
+    now_t = datetime.now(IST).isoformat()
+
+    # 1. Active Loan கடனை AUCTIONED என மூடுதல்
+    loan_cols = _table_columns_safe("mg_gold_loans")
+    loan_upd = {"status": "AUCTIONED"}
+    if "is_closed" in loan_cols:
+        loan_upd["is_closed"] = True
+    if "balance_principal" in loan_cols:
+        loan_upd["balance_principal"] = 0
+    if "closed_date" in loan_cols:
+        loan_upd["closed_date"] = auction_date
+    if "closed_reason" in loan_cols:
+        loan_upd["closed_reason"] = "AUCTIONED"
+    if "updated_at" in loan_cols:
+        loan_upd["updated_at"] = now_t
+    supabase.table("mg_gold_loans").update(loan_upd).eq("id", loan["id"]).execute()
+
+    # 2. குறிப்பிட்ட நகைக்கடனுக்கு ஏலத் தொகை வசூலிக்கப்பட்டதாகப் பதிவு செய்தல்
+    for col_tbl in ("mg_gold_loan_collections", "mg_loan_collections", "mg_loan_payments"):
+        c_cols = _table_columns_safe(col_tbl)
+        if c_cols:
+            rec = {}
+            if "loan_id" in c_cols:
+                rec["loan_id"] = loan["id"]
+            if "loan_no" in c_cols:
+                rec["loan_no"] = lno
+            if "branch_id" in c_cols:
+                rec["branch_id"] = branch_id
+            if "collection_date" in c_cols:
+                rec["collection_date"] = auction_date
+            if "payment_date" in c_cols:
+                rec["payment_date"] = auction_date
+            if "total_amount" in c_cols:
+                rec["total_amount"] = auction_amt
+            if "amount" in c_cols:
+                rec["amount"] = auction_amt
+            if "principal_paid" in c_cols:
+                rec["principal_paid"] = min(prin_due, auction_amt)
+            if "interest_paid" in c_cols:
+                rec["interest_paid"] = max(0.0, auction_amt - prin_due)
+            if "payment_mode" in c_cols:
+                rec["payment_mode"] = "AUCTION_HQ_SETTLEMENT"
+            if "remarks" in c_cols:
+                rec["remarks"] = f"ஏலம் மூலம் வசூலிக்கப்பட்டு தலைமையகத்திற்குச் செலுத்தப்பட்டது ({lno})"
+            if "created_by" in c_cols:
+                rec["created_by"] = staff_id
+            try:
+                supabase.table(col_tbl).insert(rec).execute()
+            except Exception:
+                pass
+            break
+
+    # 3. கிளையிலிருந்து தலைமையகத்திற்குச் செலுத்தியதாகப் பதிவு (HQ Remittance) & HQ Cash/Bank வரவு
+    for rem_tbl in ("mg_hq_remittances", "mg_branch_remittances", "mg_cash_transfers"):
+        r_cols = _table_columns_safe(rem_tbl)
+        if r_cols:
+            rem_rec = {}
+            if "branch_id" in r_cols:
+                rem_rec["branch_id"] = branch_id
+            if "amount" in r_cols:
+                rem_rec["amount"] = auction_amt
+            if "transfer_date" in r_cols:
+                rem_rec["transfer_date"] = auction_date
+            if "remittance_date" in r_cols:
+                rem_rec["remittance_date"] = auction_date
+            if "mode" in r_cols:
+                rem_rec["mode"] = payment_mode
+            if "status" in r_cols:
+                rem_rec["status"] = "APPROVED"
+            if "remarks" in r_cols:
+                rem_rec["remarks"] = f"ஏல வசூல் HQ வரவு ({lno})"
+            if "created_by" in r_cols:
+                rem_rec["created_by"] = staff_id
+            try:
+                supabase.table(rem_tbl).insert(rem_rec).execute()
+            except Exception:
+                pass
+            break
+
+    if disposal_type == "EXTERNAL_BIDDER":
+        if payment_mode == "HQ_BANK" and comp_bank_id:
+            try:
+                record_company_bank_ledger(
+                    company_bank_id=comp_bank_id,
+                    category="AUCTION_SALE_RECEIPT",
+                    credit_amount=round(auction_amt, 2),
+                    debit_amount=0.0,
+                    reference_no=f"AUC-{lno}",
+                    party_name=bidder_name,
+                    description=f"ஏல விற்பனை வரவு - கடன் {lno} (HQ செலுத்துகை)",
+                    branch_id=branch_id,
+                    created_by=staff_id,
+                    update_bank_balance=True
+                )
+            except Exception:
+                pass
+        else:
+            cash_cols = _table_columns_safe("mg_hq_cash_ledger")
+            if cash_cols:
+                try:
+                    supabase.table("mg_hq_cash_ledger").insert({
+                        "txn_date": auction_date,
+                        "category": "AUCTION_SALE_CASH",
+                        "credit_amount": round(auction_amt, 2),
+                        "debit_amount": 0.0,
+                        "reference_no": f"AUC-{lno}",
+                        "remarks": f"ஏல விற்பனை ரொக்க வரவு - {lno} ({bidder_name})",
+                        "created_by": staff_id
+                    }).execute()
+                except Exception:
+                    pass
+
+    # 4. ESM பாக்கெட் நிலை புதுப்பித்தல்
+    auction_meta = {
+        "disposal_type": disposal_type,
+        "gross_wt": gross_wt,
+        "deduction_wt": ded_wt,
+        "net_wt": net_wt,
+        "rate_per_gram": rate_per_gram,
+        "principal_due": prin_due,
+        "interest_due": int_due,
+        "charges_due": chg_due,
+        "total_due": total_due,
+        "auction_amount": auction_amt,
+        "surplus_shortfall": surplus_shortfall,
+        "bidder_name": bidder_name if disposal_type == "EXTERNAL_BIDDER" else "நிறுவன கையகப்படுத்தல்",
+        "bidder_mobile": bidder_mobile,
+        "payment_mode": payment_mode,
+        "company_bank_id": comp_bank_id,
+        "auction_date": auction_date,
+        "auctioned_by": staff_id
+    }
+
+    pkt_res = supabase.table("mg_gold_packets").select("*").eq("loan_no", lno).execute().data or []
+    if pkt_res:
+        pkt = pkt_res[0]
+        in_bank = (pkt.get("current_location") == "BANK_LOCKER")
+        pkt_upd = {
+            "is_auctioned": True,
+            "auction_disposal_type": disposal_type,
+            "is_loan_closed": True,
+            "auction_details": auction_meta,
+            "updated_at": now_t
+        }
+        if in_bank:
+            pkt_upd["audit_notes"] = "🔨 ஏலம் விடப்பட்டது (வங்கி லாக்கரில் உள்ளது - மீட்டு எடுக்கவும்)"
+        elif disposal_type == "EXTERNAL_BIDDER":
+            pkt_upd["packet_status"] = "HANDED_OVER"
+            pkt_upd["current_location"] = "HANDED_OVER"
+            pkt_upd["is_handed_over"] = True
+            pkt_upd["audit_notes"] = f"🔨 ஏலம் விற்கப்பட்டு ஒப்படைக்கப்பட்டது ({bidder_name})"
+        else:
+            pkt_upd["packet_status"] = "AUCTION_FOR_SALE"
+            pkt_upd["current_location"] = "HQ_VAULT"
+            pkt_upd["audit_notes"] = "🏷️ ஏலம் முடிந்து விற்பனை / உருக்குவதற்கு எடுக்கப்பட்டது"
+
+        supabase.table("mg_gold_packets").update(pkt_upd).eq("id", pkt["id"]).execute()
+        supabase.table("mg_gold_packet_movements").insert({
+            "packet_id": pkt["id"],
+            "loan_no": lno,
+            "action_type": "AUCTION_SETTLED",
+            "from_location": pkt.get("current_location") or "HQ_VAULT",
+            "to_location": pkt_upd.get("current_location") or pkt.get("current_location") or "HQ_VAULT",
+            "amount_involved": round(auction_amt, 2),
+            "verified_by_hq": True,
+            "performed_by": staff_id,
+            "remarks": pkt_upd["audit_notes"]
+        }).execute()
+
+    return {
+        "status": "success",
+        "message": f"✅ கடன் ({lno}) ஏலம் முடிக்கப்பட்டு, வசூல் & தலைமையக வரவுப் பதிவு செய்யப்பட்டது!"
+    }
+
+
+@app.get("/api/hq/auction-resale/list")
+def get_hq_auction_resale_list():
+    pkts = supabase.table("mg_gold_packets").select("*, mg_branches(branch_name), mg_customers(name, mobile)").eq("is_auctioned", True).order("id", desc=True).execute().data or []
+    resale_pkts = [
+        p for p in pkts
+        if p.get("auction_disposal_type") == "COMPANY_RESALE" and p.get("current_location") != "BANK_LOCKER"
+    ]
+    items = supabase.table("mg_auction_resale_items").select("*").order("id", desc=True).execute().data or []
+    items_by_pkt = {}
+    for it in items:
+        items_by_pkt.setdefault(it["packet_id"], []).append(it)
+    for p in resale_pkts:
+        p["tagged_items"] = items_by_pkt.get(p["id"], [])
+    return {"status": "success", "packets": resale_pkts, "items": items}
+
+
+@app.post("/api/hq/auction-resale/save-items")
+def save_hq_auction_resale_items(data: dict):
+    packet_id = int(data.get("packet_id") or 0)
+    loan_no = str(data.get("loan_no") or "").strip()
+    branch_id = data.get("branch_id")
+    items = data.get("items") or []
+    staff_id = int(data.get("staff_id") or 1)
+
+    if not packet_id or not loan_no or not items:
+        raise HTTPException(status_code=400, detail="குறைந்தது ஒரு நகை விவரம், நிகர எடை மற்றும் படத்தை உள்ளிடவும்.")
+
+    existing_cnt = len(supabase.table("mg_auction_resale_items").select("id").execute().data or [])
+    ym = datetime.now(IST).strftime("%y%m")
+    saved_tags = []
+
+    for idx, it in enumerate(items, start=1):
+        iname = str(it.get("item_name") or "").strip()
+        gwt = float(it.get("gross_wt") or 0)
+        nwt = float(it.get("net_wt") or 0)
+        pur = float(it.get("purity_pct") or 91.6)
+        photo = it.get("item_photo") or ""
+        if not iname or nwt <= 0:
+            raise HTTPException(status_code=400, detail="அனைத்து நகைகளுக்கும் பெயர் மற்றும் நிகர எடையை உள்ளிடவும்.")
+        tag_no = f"AUC-TAG/{ym}/{existing_cnt + idx:04d}"
+        supabase.table("mg_auction_resale_items").insert({
+            "tag_no": tag_no,
+            "packet_id": packet_id,
+            "loan_no": loan_no,
+            "branch_id": branch_id,
+            "item_name": iname,
+            "gross_wt": round(gwt, 3),
+            "net_wt": round(nwt, 3),
+            "purity_pct": round(pur, 2),
+            "item_photo": photo,
+            "status": "READY_FOR_MELTING",
+            "created_by": staff_id
+        }).execute()
+        saved_tags.append(tag_no)
+
+    return {
+        "status": "success",
+        "message": f"✅ {len(saved_tags)} நகைகள் தனித்தனி டேக் எண்ணுடன் சேமிக்கப்பட்டு Bullion Hub உருக்குப் பட்டியலில் இணைக்கப்பட்டன!"
+    }
 
 @app.post("/api/packets/special-request")
 def create_packet_special_request(data: dict):

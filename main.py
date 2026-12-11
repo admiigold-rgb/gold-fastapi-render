@@ -3282,6 +3282,25 @@ def complete_rms_auction_full(data: dict):
         loan_upd["updated_at"] = now_t
     supabase.table("mg_gold_loans").update(loan_upd).eq("id", loan["id"]).execute()
 
+    try:
+        ctrl_chk = supabase.table("mg_rms_loan_controls").select("id").eq("loan_id", loan["id"]).execute().data or []
+        ctrl_upd = {
+            "current_stage": "AUCTIONED",
+            "auction_sale_amount": round(auction_amt, 2),
+            "auctioned_date": auction_date,
+            "updated_at": now_t
+        }
+        if ctrl_chk:
+            supabase.table("mg_rms_loan_controls").update(ctrl_upd).eq("id", ctrl_chk[0]["id"]).execute()
+        else:
+            ctrl_upd["loan_id"] = loan["id"]
+            ctrl_upd["loan_no"] = lno
+            ctrl_upd["branch_id"] = branch_id
+            supabase.table("mg_rms_loan_controls").insert(ctrl_upd).execute()
+    except Exception:
+        pass
+    _RMS_PORTFOLIO_CACHE.clear()
+
     # 2. குறிப்பிட்ட நகைக்கடனுக்கு ஏலத் தொகை வசூலிக்கப்பட்டதாகப் பதிவு செய்தல்
     for col_tbl in ("mg_gold_loan_collections", "mg_loan_collections", "mg_loan_payments"):
         c_cols = _table_columns_safe(col_tbl)
@@ -8829,9 +8848,10 @@ def _clear_rms_portfolio_cache():
 
 
 @app.get("/api/rms/portfolio")
-def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0, force_refresh: int = 0):
+def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0, force_refresh: int = 0, include_auctioned: int = 1):
     try:
-        cache_key = (int(branch_id or 0), round(float(rate_drop_per_gram or 0.0), 2))
+        inc_auc = 1 if int(include_auctioned or 0) == 1 else 0
+        cache_key = (int(branch_id or 0), round(float(rate_drop_per_gram or 0.0), 2), inc_auc)
         now_ts = time.time()
         if not force_refresh and cache_key in _RMS_PORTFOLIO_CACHE:
             cached_ts, cached_payload = _RMS_PORTFOLIO_CACHE[cache_key]
@@ -8842,7 +8862,6 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0, 
         today_str = str(today_dt)
         drop_val = float(rate_drop_per_gram or 0.0)
 
-        # கட்டம் 1: சிறிய மாஸ்டர் அட்டவணைகள் + நடப்பு (ACTIVE) கடன்களை மட்டும் Parallel-ஆக எடுத்தல்
         def load_purity():
             try:
                 return supabase.table("mg_gold_purity_rates").select("purity_code, rate_per_gram, is_active").execute().data or []
@@ -8859,8 +8878,15 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0, 
             flt = {"status": "ACTIVE"}
             if branch_id and int(branch_id) > 0:
                 flt["branch_id"] = int(branch_id)
-            cols = "id, loan_no, branch_id, customer_id, scheme_name, transaction_date, last_interest_paid_date, loan_amount, outstanding_principal, total_net_weight"
-            return _fetch_all_rows_paginated("mg_gold_loans", cols, eq_filters=flt, order_col="id", desc=True)
+            cols = "id, loan_no, branch_id, customer_id, scheme_name, status, transaction_date, last_interest_paid_date, loan_amount, outstanding_principal, total_net_weight"
+            active_rows = _fetch_all_rows_paginated("mg_gold_loans", cols, eq_filters=flt, order_col="id", desc=True)
+            if inc_auc == 1:
+                flt_auc = {"status": "AUCTIONED"}
+                if branch_id and int(branch_id) > 0:
+                    flt_auc["branch_id"] = int(branch_id)
+                auc_rows = _fetch_all_rows_paginated("mg_gold_loans", cols, eq_filters=flt_auc, order_col="id", desc=True)
+                return active_rows + auc_rows
+            return active_rows
 
         def load_ctrls():
             try:
@@ -9101,27 +9127,43 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0, 
             reminder_days = int(sch.get("reminder_days") or 30)
             tenure_days = int(sch.get("tenure_months") or 12) * 30
 
-            stage = _compute_rms_stage_with_hold_and_auction(
-                ctrl, today_dt, ltv_pct, due_days, tenure_days, reminder_days, slabs, active_slab_idx
+            is_auctioned_row = (
+                str(ln.get("status") or "").upper() == "AUCTIONED"
+                or str(ctrl.get("current_stage") or "").upper() == "AUCTIONED"
             )
 
-            if bid not in br_summary:
-                br_summary[bid] = {
-                    "branch_id": bid, "branch_name": bname, "loan_count": 0,
-                    "total_dues": 0.0, "total_market_val": 0.0, "total_melt_val": 0.0,
-                    "critical_count": 0, "high_risk_count": 0, "risk_packet_count": 0
-                }
-            bs = br_summary[bid]
-            bs["loan_count"] += 1
-            bs["total_dues"] = round(bs["total_dues"] + total_dues, 2)
-            bs["total_market_val"] = round(bs["total_market_val"] + market_val, 2)
-            bs["total_melt_val"] = round(bs["total_melt_val"] + melt_val, 2)
-            if risk_zone == "CRITICAL":
-                bs["critical_count"] += 1
-            if risk_zone == "HIGH_RISK":
-                bs["high_risk_count"] += 1
-            if stage == "RISK_PACKET":
-                bs["risk_packet_count"] += 1
+            if is_auctioned_row:
+                stage = "AUCTIONED"
+                principal = float(ln.get("loan_amount") or 0)
+                accrued_int = 0
+                auc_sold_amt = float(ctrl.get("auction_sale_amount") or 0)
+                total_dues = auc_sold_amt if auc_sold_amt > 0 else principal
+                safety_margin = 0.0
+                safety_margin_pct = 0.0
+                ltv_pct = 0.0
+                risk_zone = "SAFE"
+            else:
+                stage = _compute_rms_stage_with_hold_and_auction(
+                    ctrl, today_dt, ltv_pct, due_days, tenure_days, reminder_days, slabs, active_slab_idx
+                )
+
+                if bid not in br_summary:
+                    br_summary[bid] = {
+                        "branch_id": bid, "branch_name": bname, "loan_count": 0,
+                        "total_dues": 0.0, "total_market_val": 0.0, "total_melt_val": 0.0,
+                        "critical_count": 0, "high_risk_count": 0, "risk_packet_count": 0
+                    }
+                bs = br_summary[bid]
+                bs["loan_count"] += 1
+                bs["total_dues"] = round(bs["total_dues"] + total_dues, 2)
+                bs["total_market_val"] = round(bs["total_market_val"] + market_val, 2)
+                bs["total_melt_val"] = round(bs["total_melt_val"] + melt_val, 2)
+                if risk_zone == "CRITICAL":
+                    bs["critical_count"] += 1
+                if risk_zone == "HIGH_RISK":
+                    bs["high_risk_count"] += 1
+                if stage == "RISK_PACKET":
+                    bs["risk_packet_count"] += 1
 
             loan_rows.append({
                 "loan_id": lid,

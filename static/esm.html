@@ -1024,23 +1024,56 @@
       const p = allGoldPacketsCache.find(x => x.loan_no === loanNo);
       if (!p) return alert('பாக்கெட் விபரம் கிடைக்கவில்லை.');
 
+      let reqData = {};
+      try {
+        reqData = typeof p.pending_request_data === 'string'
+          ? JSON.parse(p.pending_request_data || '{}')
+          : (p.pending_request_data || {});
+      } catch (e) {
+        reqData = {};
+      }
+      const pktCnt = Math.max(1, Number(reqData.packet_count || 1));
+
       const isPledge = p.bank_verify_status === 'PENDING_PLEDGE_VERIFY';
       document.getElementById('vr_modal_title').innerText = isPledge
         ? `🏦 வங்கி லாக்கர் வைப்பு சரிபார்ப்பு — ${p.loan_no}`
         : `🔓 வங்கி லாக்கர் மீட்பு சரிபார்ப்பு — ${p.loan_no}`;
 
       const fmtAmt = (v) => `₹ ${Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+
+      const bankName = (p.bank_name && p.bank_name !== '-') ? p.bank_name : (reqData.bank_name || '-');
+      const lockerName = (p.bank_locker_name && p.bank_locker_name !== '-') ? p.bank_locker_name : (reqData.bank_locker_name || '-');
+      const bankRef = (p.bank_loan_ref && p.bank_loan_ref !== '-') ? p.bank_loan_ref : (reqData.bank_loan_ref || '-');
+
+      const pledgeAmt = Number(p.bank_pledge_amount || 0) > 0
+        ? Number(p.bank_pledge_amount)
+        : (Number(reqData.total_received || 0) / pktCnt);
+
+      const bankChargesAmt = Number(p.bank_charges || p.bank_charges_amount || 0) > 0
+        ? Number(p.bank_charges || p.bank_charges_amount)
+        : (Number(reqData.bank_charges || 0) / pktCnt);
+
+      const redeemPrinAmt = Number(reqData.principal_paid || 0) / pktCnt;
+      const redeemIntAmt = Number(p.bank_redeem_interest || 0) > 0
+        ? Number(p.bank_redeem_interest)
+        : (Number(reqData.interest_paid || 0) / pktCnt);
+
+      const pledgeAmtText = (isPledge && pktCnt > 1 && Number(reqData.total_received || 0) > 0)
+        ? `${fmtAmt(pledgeAmt)} <span class="text-xs text-slate-500">(${pktCnt} பாக்கெட் மொத்தம்: ${fmtAmt(reqData.total_received)})</span>`
+        : fmtAmt(pledgeAmt);
+
       const rows = [
         ['கடன் எண் (Loan No)', `<span class="font-mono font-black text-brand-violet">${p.loan_no}</span>`],
         ['கிளை & வாடிக்கையாளர்', `${p.mg_branches?.branch_name || '-'} — <b>${p.mg_customers?.name || '-'}</b> (${p.mg_customers?.mobile || '-'})`],
-        ['வங்கி பெயர் (Bank)', `<b>${p.bank_name || '-'}</b>`],
-        ['லாக்கர் பெயர் (Locker)', `<b>${p.bank_locker_name || '-'}</b>`],
-        ['வங்கி கடன் எண் (Bank Ref)', `<span class="font-mono font-black text-indigo-900">${p.bank_loan_ref || '-'}</span>`],
-        ['வங்கி தொகை (Principal / Pledge)', `<b class="text-emerald-700 font-mono">${fmtAmt(p.bank_pledge_amount)}</b>`]
+        ['வங்கி பெயர் (Bank)', `<b>${bankName}</b>`],
+        ['லாக்கர் பெயர் (Locker)', `<b>${lockerName}</b>`],
+        ['வங்கி கடன் எண் (Bank Ref)', `<span class="font-mono font-black text-indigo-900">${bankRef}</span>`],
+        ['வங்கி தொகை (Principal / Pledge)', `<b class="text-emerald-700 font-mono">${pledgeAmtText}</b>`]
       ];
 
-      if (Number(p.bank_charges || 0) > 0) rows.push(['வங்கி சார்ஜஸ் / கட்டணம்', `<b class="text-rose-600 font-mono">${fmtAmt(p.bank_charges)}</b>`]);
-      if (!isPledge && Number(p.bank_redeem_interest || 0) > 0) rows.push(['செலுத்திய வட்டி / சார்ஜஸ்', `<b class="text-rose-600 font-mono">${fmtAmt(p.bank_redeem_interest)}</b>`]);
+      if (bankChargesAmt > 0) rows.push(['வங்கி சார்ஜஸ் / கட்டணம்', `<b class="text-rose-600 font-mono">${fmtAmt(bankChargesAmt)}</b>`]);
+      if (!isPledge && redeemPrinAmt > 0) rows.push(['மீட்பு செலுத்திய அசல்', `<b class="text-indigo-700 font-mono">${fmtAmt(redeemPrinAmt)}</b>`]);
+      if (!isPledge && redeemIntAmt > 0) rows.push(['செலுத்திய வட்டி / சார்ஜஸ்', `<b class="text-rose-600 font-mono">${fmtAmt(redeemIntAmt)}</b>`]);
       if (p.is_split_packet) {
         rows.push(['பகுதி எடைப் பிரிப்பு', `வங்கி: <b>${Number(p.bank_pledged_net_wt || 0).toFixed(3)}g</b> | HQ: <b>${Number(p.hq_vault_net_wt || 0).toFixed(3)}g</b> (Box: ${p.hq_vault_box_no || '-'})`]);
       }
@@ -1074,7 +1107,6 @@
 
       document.getElementById('hqBankVerifyReviewModal').style.display = 'flex';
     }
-
     function closeHqVerifyReviewModal() {
       const m = document.getElementById('hqBankVerifyReviewModal');
       if (m) m.style.display = 'none';

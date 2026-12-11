@@ -1038,7 +1038,7 @@ def get_customer_active_loans(customer_id: int):
             supabase.table("mg_gold_loans")
             .select("*, mg_gold_loan_items(*)")
             .eq("customer_id", customer_id)
-            .eq("status", "ACTIVE")
+            .in_("status", ["ACTIVE", "AUCTIONED"])
             .order("id", desc=False)
             .execute()
         )
@@ -1066,6 +1066,18 @@ def get_customer_active_loans(customer_id: int):
 
         valid_active_loans = []
         for loan in loans:
+            is_auctioned_loan = (
+                str(loan.get("status") or "").upper() == "AUCTIONED"
+                or str(loan.get("closed_reason") or "").upper() == "AUCTIONED"
+            )
+            if is_auctioned_loan:
+                loan["status"] = "AUCTIONED"
+                loan["repayment_history"] = []
+                loan["mg_gold_loan_items"] = []
+                loan["rms_info"] = {"stage": "AUCTIONED"}
+                valid_active_loans.append(loan)
+                continue
+
             history = rep_by_loan.get(loan["id"], [])
             total_prin_paid = sum(float(h.get("principal_paid") or 0) for h in history)
             orig_amt = float(loan.get("loan_amount") or 0)
@@ -1085,14 +1097,17 @@ def get_customer_active_loans(customer_id: int):
             loan["repayment_history"] = history
             valid_active_loans.append(loan)
 
-        # ⚡ முழு நிறுவனத்தின் RMS டேபிளையும் இழுக்காமல், இந்த வாடிக்கையாளரின் கடன்களுக்கு மட்டும் எடுத்தல்
-        valid_ids = [ln["id"] for ln in valid_active_loans if ln.get("id")]
-        if valid_ids:
+        # ⚡ நடப்புக் கடன்களுக்கு மட்டும் RMS கட்டுப்பாடுகளை இணைத்தல்
+        open_valid_ids = [
+            ln["id"] for ln in valid_active_loans
+            if ln.get("id") and str(ln.get("status") or "").upper() != "AUCTIONED"
+        ]
+        if open_valid_ids:
             try:
                 ctrls = (
                     supabase.table("mg_rms_loan_controls")
                     .select("*")
-                    .in_("loan_id", valid_ids)
+                    .in_("loan_id", open_valid_ids)
                     .execute()
                     .data or []
                 )
@@ -1101,6 +1116,8 @@ def get_customer_active_loans(customer_id: int):
                 today_str = now_ist.strftime("%Y-%m-%d")
 
                 for loan in valid_active_loans:
+                    if str(loan.get("status") or "").upper() == "AUCTIONED":
+                        continue
                     c_row = ctrl_by_loan.get(loan["id"]) or {}
                     sched_dt = str(c_row.get("scheduled_auction_date") or "")[:10]
                     is_auction_now = bool(sched_dt and sched_dt <= today_str and c_row.get("current_stage") != "AUCTIONED")
@@ -7104,7 +7121,7 @@ def get_bullion_vendor_ledger(vendor_id: int):
 @app.get("/api/hq/bullion/summary")
 def get_hq_bullion_summary():
     try:
-        # A. உருக்கப்படாத HQ பழைய நகை இருப்பு (SENT_TO_HQ)
+        # A1. உருக்கப்படாத GP பழைய நகை இருப்பு (SENT_TO_HQ)
         raw_items = (
             supabase.table("mg_gold_purchase_items")
             .select("id, item_tag_no, item_type, quantity, gross_weight, net_weight, purity, item_amount, stock_status")
@@ -7113,7 +7130,37 @@ def get_hq_bullion_summary():
             .execute()
             .data or []
         )
-        raw_net_grams = round(sum(float(x.get("net_weight") or 0) for x in raw_items), 3)
+
+        # A2. ESM 'விற்பனைக்கு எடுக்கப்பட்டது' பிரிவில் Tag செய்யப்பட்ட ஏல நகைகள்
+        auc_items = []
+        try:
+            auc_rows = (
+                supabase.table("mg_auction_resale_items")
+                .select("*")
+                .eq("status", "READY_FOR_MELTING")
+                .order("id", desc=False)
+                .execute()
+                .data or []
+            )
+            for a in auc_rows:
+                auc_items.append({
+                    "id": -int(a["id"]),
+                    "item_tag_no": a.get("tag_no") or f"AUC-TAG-{a['id']}",
+                    "item_type": f"{a.get('item_name') or 'Auction Gold'} [கடன்: {a.get('loan_no') or '-'}]",
+                    "quantity": 1,
+                    "gross_weight": float(a.get("gross_wt") or a.get("net_wt") or 0),
+                    "net_weight": float(a.get("net_wt") or 0),
+                    "purity": f"{a.get('purity_pct') or 91.6}%",
+                    "item_amount": 0,
+                    "stock_status": "SENT_TO_HQ",
+                    "is_auction_item": True,
+                    "item_photo": a.get("item_photo") or ""
+                })
+        except Exception:
+            pass
+
+        combined_raw_items = raw_items + auc_items
+        raw_net_grams = round(sum(float(x.get("net_weight") or 0) for x in combined_raw_items), 3)
 
         # B. உருக்கிய கட்டித் தங்க இருப்பு (MELTED_BAR) & Testing Bits
         melted_batches = (
@@ -7128,7 +7175,6 @@ def get_hq_bullion_summary():
         trade_bar_grams = round(sum(float(x.get("trade_bar_weight") or x.get("melted_bar_weight") or 0) for x in avail_melted), 3)
         melted_fine_grams = round(sum(float(x.get("fine_gold_grams") or 0) for x in avail_melted), 3)
 
-        # அடுத்த உருக்குதலில் சேர்க்கக்கூடிய டெஸ்டிங் கட்டிகள் (Testing Bits)
         avail_testing_bits = [
             m for m in melted_batches
             if m.get("testing_bit_status") == "AVAILABLE" and float(m.get("testing_bit_weight") or 0) > 0
@@ -7163,7 +7209,7 @@ def get_hq_bullion_summary():
             "status": "success",
             "cards": {
                 "raw_old_gold_grams": raw_net_grams,
-                "raw_old_gold_count": len(raw_items),
+                "raw_old_gold_count": len(combined_raw_items),
                 "testing_bits_grams": testing_bits_grams,
                 "testing_bits_count": len(avail_testing_bits),
                 "melted_bar_grams": trade_bar_grams,
@@ -7172,7 +7218,7 @@ def get_hq_bullion_summary():
                 "hq_retail_stock_grams": hq_retail_grams,
                 "branch_allocated_stock_grams": branch_retail_grams
             },
-            "raw_items": raw_items,
+            "raw_items": combined_raw_items,
             "available_testing_bits": avail_testing_bits,
             "melted_batches": melted_batches,
             "refined_batches": refined_batches,
@@ -7183,7 +7229,7 @@ def get_hq_bullion_summary():
 
 
 # ------------------------------------------------------------------------------
-# 3. பழைய நகைகள் + பழைய Testing கட்டிகளை உருக்குதல் (Create Melting Batch)
+# 3. பழைய நகைகள் + ஏல நகைகள் + பழைய Testing கட்டிகளை உருக்குதல்
 # ------------------------------------------------------------------------------
 @app.post("/api/hq/bullion/melt")
 def create_gold_melting_batch(data: dict):
@@ -7192,7 +7238,7 @@ def create_gold_melting_batch(data: dict):
         testing_batch_ids = data.get("testing_batch_ids") or []
         testing_bit_wt = float(data.get("testing_bit_weight") or 0)
         trade_bar_wt = float(data.get("trade_bar_weight") or 0)
-        avg_purity = float(data.get("average_purity_pct") or 0) # விருப்பமானது (0 எனில் பின்னர் Testing Purity பதியலாம்)
+        avg_purity = float(data.get("average_purity_pct") or 0)
         melt_date = (data.get("melt_date") or datetime.now(IST).strftime("%Y-%m-%d"))[:10]
         remarks = str(data.get("remarks") or "").strip()
         staff_id = int(data.get("staff_id") or 1)
@@ -7206,10 +7252,18 @@ def create_gold_melting_batch(data: dict):
         if avg_purity < 0 or avg_purity > 100:
             raise HTTPException(status_code=400, detail="சராசரி தரம் (%) 0 முதல் 100-க்குள் இருக்க வேண்டும்.")
 
+        gp_ids = [int(i) for i in item_ids if int(i) > 0]
+        auc_ids = [abs(int(i)) for i in item_ids if int(i) < 0]
+
         valid_items = []
-        if item_ids:
-            items_res = supabase.table("mg_gold_purchase_items").select("id, net_weight, stock_status").in_("id", item_ids).execute()
+        if gp_ids:
+            items_res = supabase.table("mg_gold_purchase_items").select("id, net_weight, stock_status").in_("id", gp_ids).execute()
             valid_items = [x for x in (items_res.data or []) if x.get("stock_status") == "SENT_TO_HQ"]
+
+        valid_auc_items = []
+        if auc_ids:
+            auc_res = supabase.table("mg_auction_resale_items").select("id, net_wt, status").in_("id", auc_ids).execute()
+            valid_auc_items = [x for x in (auc_res.data or []) if x.get("status") == "READY_FOR_MELTING"]
 
         valid_tbits = []
         if testing_batch_ids:
@@ -7219,12 +7273,13 @@ def create_gold_melting_batch(data: dict):
                 if x.get("testing_bit_status") == "AVAILABLE" and float(x.get("testing_bit_weight") or 0) > 0
             ]
 
-        if not valid_items and not valid_tbits:
+        if not valid_items and not valid_auc_items and not valid_tbits:
             raise HTTPException(status_code=400, detail="தேர்வு செய்த நகைகள் / கட்டிகள் உருக்கும் நிலையில் இல்லை.")
 
         in_items_wt = sum(float(x.get("net_weight") or 0) for x in valid_items)
+        in_auc_wt = sum(float(x.get("net_wt") or 0) for x in valid_auc_items)
         in_tbits_wt = sum(float(x.get("testing_bit_weight") or 0) for x in valid_tbits)
-        input_net = round(in_items_wt + in_tbits_wt, 3)
+        input_net = round(in_items_wt + in_auc_wt + in_tbits_wt, 3)
 
         total_output_wt = round(testing_bit_wt + trade_bar_wt, 3)
         if total_output_wt > input_net + 0.05:
@@ -7240,7 +7295,7 @@ def create_gold_melting_batch(data: dict):
         ins = supabase.table("mg_gold_melting_batches").insert({
             "batch_no": batch_no,
             "melt_date": melt_date,
-            "input_item_ids": [x["id"] for x in valid_items],
+            "input_item_ids": [x["id"] for x in valid_items] + [-int(x["id"]) for x in valid_auc_items],
             "input_testing_batch_ids": [x["id"] for x in valid_tbits],
             "input_total_net_weight": input_net,
             "testing_bit_weight": round(testing_bit_wt, 3),
@@ -7257,6 +7312,12 @@ def create_gold_melting_batch(data: dict):
 
         if valid_items:
             supabase.table("mg_gold_purchase_items").update({"stock_status": "MELTED"}).in_("id", [x["id"] for x in valid_items]).execute()
+        if valid_auc_items:
+            batch_id_created = ins.data[0]["id"] if ins.data else None
+            supabase.table("mg_auction_resale_items").update({
+                "status": "MELTED",
+                "melting_batch_id": batch_id_created
+            }).in_("id", [x["id"] for x in valid_auc_items]).execute()
         if valid_tbits:
             supabase.table("mg_gold_melting_batches").update({"testing_bit_status": "REMELTED"}).in_("id", [x["id"] for x in valid_tbits]).execute()
 

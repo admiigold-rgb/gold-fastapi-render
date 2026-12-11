@@ -1038,7 +1038,7 @@ def get_customer_active_loans(customer_id: int):
             supabase.table("mg_gold_loans")
             .select("*, mg_gold_loan_items(*)")
             .eq("customer_id", customer_id)
-            .in_("status", ["ACTIVE", "AUCTIONED"])
+            .eq("status", "ACTIVE")
             .order("id", desc=False)
             .execute()
         )

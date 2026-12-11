@@ -1442,27 +1442,29 @@
         if (btn) { btn.disabled = true; btn.innerText = 'பதிவு செய்யப்படுகிறது...'; }
 
         try {
+          const payload = {
+            loan_no: ln.loan_no,
+            disposal_type: dispType,
+            gross_wt: grossWt,
+            deduction_wt: dedWt,
+            net_wt: netWt,
+            rate_per_gram: rateG,
+            principal_due: prin,
+            interest_due: intr,
+            charges_due: chg,
+            auction_amount: finalAmt,
+            bidder_name: bidderName,
+            bidder_mobile: bidderMob,
+            payment_mode: payMode,
+            company_bank_id: bankId,
+            auction_date: auctDate,
+            staff_id: (currentUser && currentUser.id) ? currentUser.id : 1
+          };
+
           const res = await apiFetch('/api/rms/auction-complete-full', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              loan_no: ln.loan_no,
-              disposal_type: dispType,
-              gross_wt: grossWt,
-              deduction_wt: dedWt,
-              net_wt: netWt,
-              rate_per_gram: rateG,
-              principal_due: prin,
-              interest_due: intr,
-              charges_due: chg,
-              auction_amount: finalAmt,
-              bidder_name: bidderName,
-              bidder_mobile: bidderMob,
-              payment_mode: payMode,
-              company_bank_id: bankId,
-              auction_date: auctDate,
-              staff_id: currentUser?.id || 1
-            })
+            body: JSON.stringify(payload)
           });
           const out = await res.json();
           alert(res.ok ? out.message : ('❌ ' + (out.detail || 'பிழை')));
@@ -1471,7 +1473,7 @@
             await window.loadRmsLiveData(true);
           }
         } catch (e) {
-          alert('❌ இணைப்புப் பிழை: ' + e.message);
+          alert('❌ இணைப்புப் பிழை: ' + (e.message || e));
         } finally {
           if (btn) { btn.disabled = false; btn.innerText = '🔨 ஏலம் முடிந்தது — கணக்கு & ESM பதிவு செய் (Mark as AUCTIONED)'; }
         }

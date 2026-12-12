@@ -87,9 +87,9 @@ async def prevent_duplicate_post_middleware(request: Request, call_next):
                 cached = _RECENT_POST_LOCKS[sig_hash]
                 if cached.get("response_body") is not None:
                     return JSONResponse(content=cached["response_body"], status_code=cached.get("status_code", 200))
-                return JSONResponse(
-                    content={"status": "success", "message": "⏳ உங்கள் முந்தைய கோரிக்கை ஏற்கனவே செயலாக்கப்படுகிறது!"},
-                    status_code=200
+                raise HTTPException(
+                    status_code=409,
+                    detail="⏳ உங்கள் முந்தைய கோரிக்கை ஏற்கனவே செயலாக்கப்படுகிறது. சற்றுப் பொறுத்திருக்கவும்!"
                 )
 
             _RECENT_POST_LOCKS[sig_hash] = {"ts": now_t, "response_body": None, "status_code": 200}
@@ -998,8 +998,8 @@ def get_next_loan_no(branch_id: int = Query(...)):
 
         max_num = 0
 
-        loans_res = supabase.table("mg_gold_loans").select("loan_no").eq("branch_id", branch_id).execute()
-        for row in (loans_res.data or []):
+        loans_rows = _fetch_all_rows_paginated("mg_gold_loans", "loan_no", eq_filters={"branch_id": branch_id})
+        for row in loans_rows:
             lno = str(row.get("loan_no") or "").strip().upper()
             if "/" in lno:
                 tail = lno.split("/")[-1]
@@ -2058,6 +2058,75 @@ def trigger_otp_sms(payload: SendOtpPayload):
 
 @app.post("/api/transaction/settle-with-otp")
 def settle_with_otp(data: SettleWithOtpPayload):
+    # Rollback கண்காணிப்புப் பட்டியல்கள் (இடையில் பிழை வந்தால் அனைத்தையும் தானாக ரத்து செய்ய)
+    created_loan_ids = []
+    created_packet_ids = []
+    created_repayment_ids = []
+    reverted_loans_snapshot = []
+    created_gp_ids = []
+    created_gs_entries = []
+    created_gss_txn_ids = []
+    created_gss_acc_ids = []
+    created_rd_txn_ids = []
+    created_rd_acc_ids = []
+    created_si_acc_ids = []
+    created_si_payout_ids = []
+    new_settle_id = None
+    verified_otp_id = None
+
+    def _rollback_partial_transaction():
+        try:
+            if new_settle_id:
+                supabase.table("mg_cash_denominations").delete().eq("settlement_id", new_settle_id).execute()
+                supabase.table("mg_transaction_settlements").delete().eq("id", new_settle_id).execute()
+        except Exception:
+            pass
+        try:
+            for pid in created_packet_ids:
+                supabase.table("mg_gold_packets").delete().eq("id", pid).execute()
+            for lid in created_loan_ids:
+                supabase.table("mg_gold_loan_items").delete().eq("loan_id", lid).execute()
+                supabase.table("mg_gold_loans").delete().eq("id", lid).execute()
+        except Exception:
+            pass
+        try:
+            for rid in created_repayment_ids:
+                supabase.table("mg_loan_repayments").delete().eq("id", rid).execute()
+            for snap in reverted_loans_snapshot:
+                supabase.table("mg_gold_loans").update({
+                    "outstanding_principal": snap["outstanding_principal"],
+                    "last_interest_paid_date": snap["last_interest_paid_date"],
+                    "status": snap["status"],
+                    "closed_date": snap["closed_date"]
+                }).eq("id", snap["id"]).execute()
+                if snap.get("loan_no"):
+                    supabase.table("mg_gold_packets").update({"is_loan_closed": False}).eq("loan_no", snap["loan_no"]).execute()
+        except Exception:
+            pass
+        try:
+            for gpid in created_gp_ids:
+                supabase.table("mg_gold_purchase_items").delete().eq("purchase_id", gpid).execute()
+                supabase.table("mg_gold_purchases").delete().eq("id", gpid).execute()
+            for gs_obj in created_gs_entries:
+                supabase.table("mg_gold_sales").delete().eq("id", gs_obj["gs_id"]).execute()
+                supabase.table("mg_gold_purchase_items").update({"stock_status": "ALLOCATED_FOR_SALE"}).eq("id", gs_obj["stock_item_id"]).execute()
+            for tid in created_gss_txn_ids:
+                supabase.table("mg_savings_transactions").delete().eq("id", tid).execute()
+            for aid in created_gss_acc_ids:
+                supabase.table("mg_customer_savings_accounts").delete().eq("id", aid).execute()
+            for tid in created_rd_txn_ids:
+                supabase.table("mg_rd_transactions").delete().eq("id", tid).execute()
+            for aid in created_rd_acc_ids:
+                supabase.table("mg_rd_accounts").delete().eq("id", aid).execute()
+            for pid in created_si_payout_ids:
+                supabase.table("mg_si_return_payouts").delete().eq("id", pid).execute()
+            for aid in created_si_acc_ids:
+                supabase.table("mg_si_accounts").delete().eq("id", aid).execute()
+            if verified_otp_id:
+                supabase.table("mg_transaction_otps").update({"is_verified": False}).eq("id", verified_otp_id).execute()
+        except Exception:
+            pass
+
     try:
         txn_date = data.transaction_date or datetime.now(IST).strftime("%Y-%m-%d")
         day_status_res = _retry_db_call(
@@ -2073,7 +2142,63 @@ def settle_with_otp(data: SettleWithOtpPayload):
                 detail="தேர்வு செய்யப்பட்ட நாள் ஏற்கனவே பூட்டப்பட்டுவிட்டது (CLOSED). இதில் பணப் பரிவர்த்தனை செய்ய முடியாது!"
             )
 
-        for item in (data.cart_items or []):
+        # 🔒 0. வருகை (Visit) ஏற்கனவே முடிக்கப்பட்டுவிட்டதா எனச் சரிபார்த்தல் (இரட்டை கிளிக் தடுப்பு)
+        target_visit_id = data.visit_id
+        if not target_visit_id:
+            last_visit = _retry_db_call(
+                lambda: supabase.table("mg_customer_visits")
+                .select("id, status")
+                .eq("customer_id", data.customer_id)
+                .eq("branch_id", data.branch_id)
+                .order("id", desc=True)
+                .limit(1)
+                .execute()
+            )
+            if last_visit.data:
+                target_visit_id = last_visit.data[0]["id"]
+
+        if target_visit_id:
+            v_chk = _retry_db_call(
+                lambda vid=target_visit_id: supabase.table("mg_customer_visits")
+                .select("id, status")
+                .eq("id", vid)
+                .limit(1)
+                .execute()
+            )
+            if v_chk.data and str(v_chk.data[0].get("status") or "").upper() in ("PENDING_HQ", "VERIFIED"):
+                raise HTTPException(
+                    status_code=409,
+                    detail="⚠️ இந்த வருகைக்கான கணக்கு ஏற்கனவே பதிவு செய்யப்பட்டுவிட்டது! மீண்டும் சமர்ப்பிக்கத் தேவையில்லை."
+                )
+
+        # 🔒 1. சேமிப்பதற்கு முன்பே அனைத்து கூடை உருப்படிகளையும் சரிபார்த்தல் (Pre-Flight Validation)
+        cart_list = data.cart_items or []
+        if not cart_list and float(data.net_amount or 0) > 0:
+            raise HTTPException(status_code=400, detail="கூடையில் பரிவர்த்தனை விவரங்கள் எதுவும் இல்லை!")
+
+        for idx, item in enumerate(cart_list, start=1):
+            is_pawn_flag = (
+                item.get("is_new_pawn") is True
+                or (
+                    not item.get("is_repayment")
+                    and not item.get("is_gold_purchase")
+                    and not item.get("is_gold_sale")
+                    and not item.get("is_gss_account")
+                    and not item.get("is_rd_account")
+                    and not item.get("is_si_account")
+                    and (item.get("pawn_meta") or item.get("loan_no"))
+                )
+            )
+            if is_pawn_flag:
+                p_meta = item.get("pawn_meta") or {}
+                l_id = item.get("loan_id")
+                loan_amt_chk = float(p_meta.get("loan_amount") or item.get("loan_amount") or item.get("debit") or 0)
+                if not l_id and (not p_meta or loan_amt_chk <= 0 or not (p_meta.get("items") or [])):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"பாதுகாப்புப் பிழை: புதிய நகைக்கடன் #{idx} விவரங்கள் முழுமையாக இல்லை. பக்கத்தை Refresh செய்து மீண்டும் சேர்க்கவும்!"
+                    )
+
             if item.get("is_repayment") is True:
                 meta = item.get("repayment_meta") or {}
                 disc_amt = float(meta.get("discount_amount", 0))
@@ -2093,6 +2218,7 @@ def settle_with_otp(data: SettleWithOtpPayload):
                             detail="❌ பரிவர்த்தனை நிராகரிக்கப்பட்டது: வட்டி தள்ளுபடிக்குத் தலைமையக ஒப்புதல் கிடைக்கவில்லை!"
                         )
 
+        # 🔒 2. OTP சரிபார்த்தல்
         if not data.is_exempted:
             otp_query = _retry_db_call(
                 lambda: supabase.table("mg_transaction_otps")
@@ -2105,12 +2231,593 @@ def settle_with_otp(data: SettleWithOtpPayload):
             )
             if not otp_query.data or otp_query.data[0]["otp_code"] != (data.otp_code or "").strip():
                 raise HTTPException(status_code=400, detail="OTP தவறானது அல்லது காலாவதியானது.")
+            verified_otp_id = otp_query.data[0]["id"]
             _retry_db_call(
-                lambda oid=otp_query.data[0]["id"]: supabase.table("mg_transaction_otps")
+                lambda oid=verified_otp_id: supabase.table("mg_transaction_otps")
                 .update({"is_verified": True})
                 .eq("id", oid)
                 .execute()
             )
+
+        # =====================================================================
+        # கட்டம் 1: முதலில் கடன், பாக்கெட், வட்டி, GP, GS, GSS, RD, SI அனைத்தையும் சேமித்தல்
+        # (எந்தப் பிழை வந்தாலும் நாள் ஏடு & வருகையில் பணம் விழாமல் தடுக்கப்படும்)
+        # =====================================================================
+        default_src_staff = data.business_source_staff_id
+        pending_incentives = []
+        created_loan_nos = []
+
+        for idx, item in enumerate(cart_list, start=1):
+            item_src_staff = item.get("business_source_staff_id") or default_src_staff
+
+            # 🏆 A. புதிய அடகுக் கடன் (Loan + Loan Items + Gold Packet)
+            if (
+                item.get("is_new_pawn") is True
+                or (
+                    not item.get("is_repayment")
+                    and not item.get("is_gold_purchase")
+                    and not item.get("is_gold_sale")
+                    and not item.get("is_gss_account")
+                    and not item.get("is_rd_account")
+                    and not item.get("is_si_account")
+                    and (item.get("pawn_meta") or item.get("loan_no"))
+                )
+            ):
+                p_meta = item.get("pawn_meta") or {}
+                l_no = str(item.get("loan_no") or "").strip()
+                l_id = item.get("loan_id")
+                loan_amt_val = float(p_meta.get("loan_amount") or item.get("loan_amount") or item.get("debit") or 0)
+                chg_amt_val = float(p_meta.get("charges_amount") or item.get("credit") or 0)
+
+                if not l_id and p_meta:
+                    br_res = _retry_db_call(
+                        lambda: supabase.table("mg_branches").select("branch_code").eq("id", data.branch_id).execute()
+                    )
+                    b_code = br_res.data[0]["branch_code"].strip().upper() if br_res.data else "BR"
+
+                    # 1,000-க்கும் மேற்பட்ட அனைத்துக் கடன்கள் & பாக்கெட்டுகளையும் சரிபார்த்து அடுத்த எண் எடுத்தல்
+                    all_branch_loans = _fetch_all_rows_paginated("mg_gold_loans", "loan_no", eq_filters={"branch_id": data.branch_id})
+                    all_branch_pkts = _fetch_all_rows_paginated("mg_gold_packets", "loan_no", eq_filters={"branch_id": data.branch_id})
+                    max_seq = 0
+                    for r in (all_branch_loans + all_branch_pkts):
+                        m = re.search(r"/(\d+)$", str(r.get("loan_no") or "").strip())
+                        if m:
+                            max_seq = max(max_seq, int(m.group(1)))
+
+                    loan_ins_data = None
+                    last_loan_err = None
+                    for seq_try in range(10):
+                        candidate_no = f"{b_code}/{max_seq + 1 + seq_try:04d}"
+                        try:
+                            res_try = _retry_db_call(
+                                lambda cno=candidate_no: supabase.table("mg_gold_loans").insert({
+                                    "loan_no": cno,
+                                    "customer_id": data.customer_id,
+                                    "branch_id": data.branch_id,
+                                    "visit_id": target_visit_id,
+                                    "scheme_name": p_meta.get("scheme_name", ""),
+                                    "total_gross_weight": float(p_meta.get("total_gross_weight") or 0),
+                                    "total_net_weight": float(p_meta.get("total_net_weight") or 0),
+                                    "loan_amount": loan_amt_val,
+                                    "outstanding_principal": loan_amt_val,
+                                    "charges_amount": chg_amt_val,
+                                    "net_payable_amount": max(0.0, loan_amt_val - chg_amt_val),
+                                    "ornament_photo": p_meta.get("ornament_photo"),
+                                    "photo_url": p_meta.get("ornament_photo"),
+                                    "transaction_date": txn_date,
+                                    "last_interest_paid_date": txn_date,
+                                    "status": "ACTIVE"
+                                }).execute()
+                            )
+                            if res_try.data:
+                                loan_ins_data = res_try.data[0]
+                                l_no = candidate_no
+                                break
+                        except Exception as l_ins_err:
+                            last_loan_err = l_ins_err
+                            if "duplicate" in str(l_ins_err).lower() or "unique" in str(l_ins_err).lower():
+                                continue
+                            raise
+
+                    if not loan_ins_data:
+                        raise RuntimeError(f"புதிய நகைக்கடன் #{idx} சேமிக்க முடியவில்லை: {last_loan_err}")
+
+                    l_id = loan_ins_data["id"]
+                    created_loan_ids.append(l_id)
+                    created_loan_nos.append(l_no)
+
+                    p_items = p_meta.get("items") or []
+                    if p_items:
+                        _retry_db_call(
+                            lambda: supabase.table("mg_gold_loan_items").insert([
+                                {
+                                    "loan_id": l_id,
+                                    "item_type": it.get("item_type"),
+                                    "item_count": int(it.get("item_count") or 1),
+                                    "gross_weight": float(it.get("gross_weight") or 0),
+                                    "net_weight": float(it.get("net_weight") or 0),
+                                    "purity": it.get("purity")
+                                }
+                                for it in p_items
+                            ]).execute()
+                        )
+
+                    pkt_ins = _retry_db_call(
+                        lambda: supabase.table("mg_gold_packets").insert({
+                            "loan_id": l_id,
+                            "loan_no": l_no,
+                            "customer_id": data.customer_id,
+                            "branch_id": data.branch_id,
+                            "packet_status": "AT_BRANCH_NEW",
+                            "current_location": "BRANCH",
+                            "is_loan_closed": False
+                        }).execute()
+                    )
+                    if pkt_ins.data:
+                        created_packet_ids.append(pkt_ins.data[0]["id"])
+
+                if loan_amt_val > 0 and l_no:
+                    pending_incentives.append({
+                        "branch_id": data.branch_id,
+                        "txn_type": "GL_NEW",
+                        "ref_no": l_no,
+                        "amount_or_grams": loan_amt_val,
+                        "source_staff_id": item_src_staff,
+                        "txn_date": txn_date,
+                        "remarks": f"புதிய நகைக்கடன் ({l_no}) - ₹{loan_amt_val:,.0f}"
+                    })
+
+            # B. வட்டி / பகுதி அசல் / முழு கடன் முடிப்பு
+            elif item.get("is_repayment") is True:
+                loan_id = item.get("loan_id")
+                action_type = item.get("action_type")
+                meta = item.get("repayment_meta") or {}
+
+                int_paid = float(meta.get("interest_paid", 0))
+                prin_paid = float(meta.get("principal_paid", 0))
+                disc_amt = float(meta.get("discount_amount", 0))
+
+                rep_ins = _retry_db_call(
+                    lambda: supabase.table("mg_loan_repayments").insert({
+                        "visit_id": target_visit_id,
+                        "loan_id": loan_id,
+                        "customer_id": data.customer_id,
+                        "branch_id": data.branch_id,
+                        "action_type": action_type,
+                        "interest_paid": int_paid,
+                        "principal_paid": prin_paid,
+                        "discount_amount": disc_amt,
+                        "other_charges": float(meta.get("other_charges", 0)) + float(meta.get("hq_notice_charge", 0)),
+                        "auction_notice_charges": float(meta.get("auction_charges", 0)) + float(meta.get("hq_penal_interest", 0)),
+                        "days_calculated": meta.get("days_calculated", 0),
+                        "rate_applied": meta.get("rate_applied", 0),
+                        "transaction_date": txn_date
+                    }).execute()
+                )
+                if rep_ins.data:
+                    created_repayment_ids.append(rep_ins.data[0]["id"])
+
+                loan_res = _retry_db_call(
+                    lambda: supabase.table("mg_gold_loans").select("*").eq("id", loan_id).execute()
+                )
+                if loan_res.data:
+                    loan_row = loan_res.data[0]
+                    reverted_loans_snapshot.append({
+                        "id": loan_id,
+                        "loan_no": loan_row.get("loan_no"),
+                        "outstanding_principal": loan_row.get("outstanding_principal"),
+                        "last_interest_paid_date": loan_row.get("last_interest_paid_date"),
+                        "status": loan_row.get("status"),
+                        "closed_date": loan_row.get("closed_date")
+                    })
+                    curr_prin = float(loan_row.get("outstanding_principal") or loan_row.get("loan_amount") or 0)
+                    new_prin = max(0.0, curr_prin - prin_paid)
+
+                    update_fields = {
+                        "outstanding_principal": new_prin,
+                        "last_interest_paid_date": txn_date
+                    }
+                    if action_type == "FULL_CLOSURE" or new_prin <= 0:
+                        update_fields["status"] = "CLOSED"
+                        update_fields["closed_date"] = txn_date
+
+                    _retry_db_call(
+                        lambda: supabase.table("mg_gold_loans").update(update_fields).eq("id", loan_id).execute()
+                    )
+
+                    if action_type == "FULL_CLOSURE" or new_prin <= 0:
+                        _retry_db_call(
+                            lambda: supabase.table("mg_gold_packets").update({
+                                "is_loan_closed": True,
+                                "updated_at": datetime.now(IST).isoformat()
+                            }).eq("loan_no", loan_row["loan_no"]).execute()
+                        )
+
+                    if prin_paid > 0:
+                        inc_code = "GL_CLOSE" if (action_type == "FULL_CLOSURE" or new_prin <= 0) else "GL_PART_PRINCIPAL"
+                        pending_incentives.append({
+                            "branch_id": data.branch_id,
+                            "txn_type": inc_code,
+                            "ref_no": loan_row.get("loan_no", str(loan_id)),
+                            "amount_or_grams": prin_paid,
+                            "source_staff_id": item_src_staff,
+                            "txn_date": txn_date,
+                            "remarks": f"கடன் அசல் வரவு/முடிப்பு ({loan_row.get('loan_no')}) - ₹{prin_paid:,.0f}"
+                        })
+
+            # C. பழைய தங்கம் வாங்குதல் (GP)
+            elif item.get("is_gold_purchase") is True:
+                gp_meta = item.get("gp_meta") or {}
+                gp_items = gp_meta.get("items") or []
+                if gp_items:
+                    br_res = _retry_db_call(
+                        lambda: supabase.table("mg_branches").select("branch_code").eq("id", data.branch_id).execute()
+                    )
+                    b_code = br_res.data[0]["branch_code"].strip().upper() if br_res.data else "BR"
+                    all_gps = _fetch_all_rows_paginated("mg_gold_purchases", "gp_no", eq_filters={"branch_id": data.branch_id})
+                    max_gp = 0
+                    for g_row in all_gps:
+                        m = re.search(r"/(\d+)$", str(g_row.get("gp_no") or "").strip())
+                        if m:
+                            max_gp = max(max_gp, int(m.group(1)))
+                    final_gp_no = f"{b_code}/GP/{max_gp + 1:04d}"
+
+                    tot_gross = sum(float(x.get("gross_weight") or 0) for x in gp_items)
+                    tot_net = sum(float(x.get("net_weight") or 0) for x in gp_items)
+                    tot_amt = sum(float(x.get("item_amount") or 0) for x in gp_items)
+
+                    gp_master = {
+                        "gp_no": final_gp_no,
+                        "branch_id": data.branch_id,
+                        "customer_id": data.customer_id,
+                        "visit_id": target_visit_id,
+                        "transaction_date": txn_date,
+                        "total_items": len(gp_items),
+                        "total_gross_weight": round(tot_gross, 3),
+                        "total_net_weight": round(tot_net, 3),
+                        "total_purchase_amount": round(tot_amt, 2),
+                        "handover_photo_url": gp_meta.get("handover_photo"),
+                        "status": "COMPLETED"
+                    }
+                    gp_ins = _retry_db_call(lambda: supabase.table("mg_gold_purchases").insert(gp_master).execute())
+                    if gp_ins.data:
+                        new_gp_id = gp_ins.data[0]["id"]
+                        created_gp_ids.append(new_gp_id)
+                        total_cnt = len(gp_items)
+                        items_to_save = []
+                        for g_idx, g_item in enumerate(gp_items, start=1):
+                            tag_no = f"{final_gp_no}/{g_idx}/{total_cnt}"
+                            items_to_save.append({
+                                "purchase_id": new_gp_id,
+                                "item_tag_no": tag_no,
+                                "item_type": g_item.get("item_type"),
+                                "quantity": int(g_item.get("quantity") or 1),
+                                "gross_weight": float(g_item.get("gross_weight") or 0),
+                                "net_weight": float(g_item.get("net_weight") or 0),
+                                "purity": g_item.get("purity"),
+                                "rate_per_gram": float(g_item.get("rate_per_gram") or 0),
+                                "item_amount": float(g_item.get("item_amount") or 0),
+                                "item_photo_url": g_item.get("item_photo"),
+                                "stock_status": "AT_BRANCH"
+                            })
+                        _retry_db_call(lambda: supabase.table("mg_gold_purchase_items").insert(items_to_save).execute())
+
+                    if tot_net > 0:
+                        pending_incentives.append({
+                            "branch_id": data.branch_id,
+                            "txn_type": "OLD_GOLD",
+                            "ref_no": final_gp_no,
+                            "amount_or_grams": tot_net,
+                            "source_staff_id": item_src_staff,
+                            "txn_date": txn_date,
+                            "remarks": f"பழைய தங்கம் கொள்முதல் ({final_gp_no}) - {tot_net:.3f}g"
+                        })
+
+            # D. நகை விற்பனை (GS)
+            elif item.get("is_gold_sale") is True:
+                gs_meta = item.get("gs_meta") or {}
+                stock_item_id = gs_meta.get("stock_item_id")
+                if stock_item_id:
+                    br_res = _retry_db_call(
+                        lambda: supabase.table("mg_branches").select("branch_code").eq("id", data.branch_id).execute()
+                    )
+                    b_code = br_res.data[0]["branch_code"].strip().upper() if br_res.data else "BR"
+                    all_gs = _fetch_all_rows_paginated("mg_gold_sales", "gs_no", eq_filters={"branch_id": data.branch_id})
+                    max_gs = 0
+                    for gs_row in all_gs:
+                        m = re.search(r"/(\d+)$", str(gs_row.get("gs_no") or "").strip())
+                        if m:
+                            max_gs = max(max_gs, int(m.group(1)))
+                    final_gs_no = f"{b_code}/GS/{max_gs + 1:04d}"
+                    sale_net_wt = float(gs_meta.get("net_weight") or 0)
+
+                    gs_record = {
+                        "gs_no": final_gs_no,
+                        "branch_id": data.branch_id,
+                        "customer_id": data.customer_id,
+                        "visit_id": target_visit_id,
+                        "purchase_item_id": stock_item_id,
+                        "item_tag_no": gs_meta.get("item_tag_no", "-"),
+                        "transaction_date": txn_date,
+                        "net_weight": sale_net_wt,
+                        "gold_value": float(gs_meta.get("gold_value") or 0),
+                        "making_charge": float(gs_meta.get("making_charge") or 0),
+                        "gst_amount": float(gs_meta.get("gst_amount") or 0),
+                        "total_sale_amount": float(gs_meta.get("total_sale_amount") or 0)
+                    }
+                    gs_ins = _retry_db_call(lambda: supabase.table("mg_gold_sales").insert(gs_record).execute())
+                    _retry_db_call(lambda: supabase.table("mg_gold_purchase_items").update({"stock_status": "SOLD"}).eq("id", stock_item_id).execute())
+                    if gs_ins.data:
+                        created_gs_entries.append({"gs_id": gs_ins.data[0]["id"], "stock_item_id": stock_item_id})
+
+                    if sale_net_wt > 0:
+                        pending_incentives.append({
+                            "branch_id": data.branch_id,
+                            "txn_type": "GOLD_SALE",
+                            "ref_no": final_gs_no,
+                            "amount_or_grams": sale_net_wt,
+                            "source_staff_id": item_src_staff,
+                            "txn_date": txn_date,
+                            "remarks": f"நகை விற்பனை ({final_gs_no}) - {sale_net_wt:.3f}g"
+                        })
+
+            # E. GSS நகைச் சேமிப்பு
+            elif item.get("is_gss_account") is True:
+                gss_meta = item.get("gss_meta") or {}
+                mode = gss_meta.get("mode", "NEW")
+                gss_no = gss_meta.get("gss_no")
+                scheme_id = int(gss_meta.get("scheme_id") or 1)
+                init_amount = float(gss_meta.get("initial_amount") or 0)
+                penalty_amt = float(gss_meta.get("penalty_amount") or 0)
+                gold_rate = float(gss_meta.get("gold_rate") or 0)
+                wt_credited = float(gss_meta.get("weight_credited") or 0)
+                maturity_opt = gss_meta.get("maturity_option", "GOLD")
+
+                if mode == "CLOSE":
+                    acc_id = gss_meta.get("account_id")
+                    if acc_id:
+                        _retry_db_call(
+                            lambda: supabase.table("mg_customer_savings_accounts").update({
+                                "status": "CLOSED",
+                                "maturity_option": gss_meta.get("close_type", "GOLD")
+                            }).eq("id", acc_id).execute()
+                        )
+                else:
+                    acc_res = _retry_db_call(
+                        lambda: supabase.table("mg_customer_savings_accounts").select("*").eq("gss_no", gss_no).execute()
+                    )
+                    if acc_res.data:
+                        acc_row = acc_res.data[0]
+                        account_id = acc_row["id"]
+                        old_total = float(acc_row.get("total_amount_paid") or 0)
+                        old_wt = float(acc_row.get("total_accumulated_weight") or 0)
+                        old_penalty = float(acc_row.get("total_penalty_accrued") or 0)
+
+                        t_ins = _retry_db_call(
+                            lambda: supabase.table("mg_savings_transactions").insert({
+                                "account_id": account_id,
+                                "visit_id": target_visit_id,
+                                "transaction_date": txn_date,
+                                "amount_paid": init_amount,
+                                "gold_rate_on_day": gold_rate,
+                                "weight_credited": wt_credited,
+                                "penalty_amount": penalty_amt,
+                                "receipt_no": f"{gss_no}/INST"
+                            }).execute()
+                        )
+                        if t_ins.data:
+                            created_gss_txn_ids.append(t_ins.data[0]["id"])
+
+                        _retry_db_call(
+                            lambda: supabase.table("mg_customer_savings_accounts").update({
+                                "total_amount_paid": round(old_total + init_amount, 2),
+                                "total_accumulated_weight": round(old_wt + wt_credited, 3),
+                                "total_penalty_accrued": round(old_penalty + penalty_amt, 2)
+                            }).eq("id", account_id).execute()
+                        )
+                        pending_incentives.append({
+                            "branch_id": data.branch_id,
+                            "txn_type": "GSS_INST",
+                            "ref_no": gss_no,
+                            "amount_or_grams": init_amount,
+                            "source_staff_id": item_src_staff,
+                            "txn_date": txn_date,
+                            "remarks": f"GSS தவணை வசூல் ({gss_no})"
+                        })
+                    else:
+                        new_acc_res = _retry_db_call(
+                            lambda: supabase.table("mg_customer_savings_accounts").insert({
+                                "gss_no": gss_no,
+                                "customer_id": data.customer_id,
+                                "branch_id": data.branch_id,
+                                "scheme_id": scheme_id,
+                                "start_date": txn_date,
+                                "maturity_option": maturity_opt,
+                                "total_amount_paid": round(init_amount, 2),
+                                "total_accumulated_weight": round(wt_credited, 3),
+                                "total_penalty_accrued": round(penalty_amt, 2),
+                                "status": "ACTIVE"
+                            }).execute()
+                        )
+                        if new_acc_res.data:
+                            new_account_id = new_acc_res.data[0]["id"]
+                            created_gss_acc_ids.append(new_account_id)
+                            t_ins = _retry_db_call(
+                                lambda: supabase.table("mg_savings_transactions").insert({
+                                    "account_id": new_account_id,
+                                    "visit_id": target_visit_id,
+                                    "transaction_date": txn_date,
+                                    "amount_paid": init_amount,
+                                    "gold_rate_on_day": gold_rate,
+                                    "weight_credited": wt_credited,
+                                    "penalty_amount": penalty_amt,
+                                    "receipt_no": f"{gss_no}/NEW"
+                                }).execute()
+                            )
+                            if t_ins.data:
+                                created_gss_txn_ids.append(t_ins.data[0]["id"])
+                        pending_incentives.append({
+                            "branch_id": data.branch_id,
+                            "txn_type": "GSS_JOIN",
+                            "ref_no": gss_no,
+                            "amount_or_grams": init_amount,
+                            "source_staff_id": item_src_staff,
+                            "txn_date": txn_date,
+                            "remarks": f"புதிய GSS திட்டம் துவக்கம் ({gss_no})"
+                        })
+
+            # F. RD தொடர்வைப்பு
+            elif item.get("is_rd_account") is True:
+                rd_meta = item.get("rd_meta") or {}
+                mode = rd_meta.get("mode", "NEW")
+                rd_no = rd_meta.get("rd_no")
+                scheme_id = int(rd_meta.get("scheme_id") or 1)
+                init_amount = float(rd_meta.get("initial_amount") or 0)
+
+                if mode == "CLOSE":
+                    acc_id = rd_meta.get("account_id")
+                    if acc_id:
+                        _retry_db_call(lambda: supabase.table("mg_rd_accounts").update({"status": "CLOSED"}).eq("id", acc_id).execute())
+                else:
+                    acc_res = _retry_db_call(lambda: supabase.table("mg_rd_accounts").select("*").eq("rd_no", rd_no).execute())
+                    if acc_res.data:
+                        acc_row = acc_res.data[0]
+                        account_id = acc_row["id"]
+                        old_total = float(acc_row.get("total_amount_paid") or 0)
+                        t_ins = _retry_db_call(
+                            lambda: supabase.table("mg_rd_transactions").insert({
+                                "account_id": account_id,
+                                "visit_id": target_visit_id,
+                                "transaction_date": txn_date,
+                                "amount_paid": init_amount,
+                                "receipt_no": f"{rd_no}/INST"
+                            }).execute()
+                        )
+                        if t_ins.data:
+                            created_rd_txn_ids.append(t_ins.data[0]["id"])
+                        _retry_db_call(
+                            lambda: supabase.table("mg_rd_accounts").update({
+                                "total_amount_paid": round(old_total + init_amount, 2)
+                            }).eq("id", account_id).execute()
+                        )
+                        pending_incentives.append({
+                            "branch_id": data.branch_id,
+                            "txn_type": "RD_INST",
+                            "ref_no": rd_no,
+                            "amount_or_grams": init_amount,
+                            "source_staff_id": item_src_staff,
+                            "txn_date": txn_date,
+                            "scheme_id": scheme_id,
+                            "remarks": f"RD தவணை வசூல் ({rd_no})"
+                        })
+                    else:
+                        new_acc = _retry_db_call(
+                            lambda: supabase.table("mg_rd_accounts").insert({
+                                "rd_no": rd_no,
+                                "customer_id": data.customer_id,
+                                "branch_id": data.branch_id,
+                                "scheme_id": scheme_id,
+                                "start_date": txn_date,
+                                "installment_amount": round(init_amount, 2),
+                                "monthly_amount": round(init_amount, 2),
+                                "total_amount_paid": round(init_amount, 2),
+                                "nominee_name": rd_meta.get("nominee_name"),
+                                "nominee_relation": rd_meta.get("nominee_relation"),
+                                "nominee_mobile": rd_meta.get("nominee_mobile"),
+                                "status": "ACTIVE"
+                            }).execute()
+                        )
+                        if new_acc.data:
+                            new_acc_id = new_acc.data[0]["id"]
+                            created_rd_acc_ids.append(new_acc_id)
+                            t_ins = _retry_db_call(
+                                lambda: supabase.table("mg_rd_transactions").insert({
+                                    "account_id": new_acc_id,
+                                    "visit_id": target_visit_id,
+                                    "transaction_date": txn_date,
+                                    "amount_paid": init_amount,
+                                    "receipt_no": f"{rd_no}/NEW"
+                                }).execute()
+                            )
+                            if t_ins.data:
+                                created_rd_txn_ids.append(t_ins.data[0]["id"])
+                        pending_incentives.append({
+                            "branch_id": data.branch_id,
+                            "txn_type": "RD_JOIN",
+                            "ref_no": rd_no,
+                            "amount_or_grams": init_amount,
+                            "source_staff_id": item_src_staff,
+                            "txn_date": txn_date,
+                            "scheme_id": scheme_id,
+                            "remarks": f"புதிய RD திட்டம் துவக்கம் ({rd_no})"
+                        })
+
+            # G. SI / FD வைப்பு
+            elif item.get("is_si_account") and item.get("si_meta"):
+                sm = item["si_meta"]
+                s_mode = sm.get("mode")
+                if s_mode == "NEW":
+                    prin_val = float(sm.get("principal_amount") or 0)
+                    si_no_val = sm.get("si_no")
+                    si_ins = _retry_db_call(
+                        lambda: supabase.table("mg_si_accounts").insert({
+                            "si_no": si_no_val,
+                            "customer_id": data.customer_id,
+                            "branch_id": data.branch_id,
+                            "scheme_id": sm.get("scheme_id"),
+                            "principal_amount": prin_val,
+                            "nominees": sm.get("nominees", []),
+                            "status": "ACTIVE"
+                        }).execute()
+                    )
+                    if si_ins.data:
+                        created_si_acc_ids.append(si_ins.data[0]["id"])
+                    if prin_val > 0:
+                        pending_incentives.append({
+                            "branch_id": data.branch_id,
+                            "txn_type": "FD_NEW",
+                            "ref_no": si_no_val,
+                            "amount_or_grams": prin_val,
+                            "source_staff_id": item_src_staff,
+                            "txn_date": txn_date,
+                            "remarks": f"புதிய FD / SI வைப்பு ({si_no_val}) - ₹{prin_val:,.0f}"
+                        })
+                elif s_mode == "RETURN_PAYOUT":
+                    acc_id = sm.get("account_id")
+                    ret_amt = float(sm.get("return_amount", 0))
+                    p_ins = _retry_db_call(
+                        lambda: supabase.table("mg_si_return_payouts").insert({
+                            "si_account_id": acc_id,
+                            "visit_id": target_visit_id,
+                            "voucher_no": f"SIV-{target_visit_id or 0}-{acc_id}",
+                            "payout_date": txn_date,
+                            "period_label": sm.get("period_label", "Periodic Return"),
+                            "return_amount": ret_amt
+                        }).execute()
+                    )
+                    if p_ins.data:
+                        created_si_payout_ids.append(p_ins.data[0]["id"])
+                    cur = _retry_db_call(lambda: supabase.table("mg_si_accounts").select("total_return_paid").eq("id", acc_id).execute())
+                    prev_paid = float(cur.data[0]["total_return_paid"] or 0) if cur.data else 0
+                    _retry_db_call(lambda: supabase.table("mg_si_accounts").update({"total_return_paid": prev_paid + ret_amt}).eq("id", acc_id).execute())
+                elif s_mode == "CLOSE":
+                    acc_id = sm.get("account_id")
+                    _retry_db_call(
+                        lambda: supabase.table("mg_si_accounts").update({
+                            "status": "CLOSED",
+                            "closed_at": datetime.now(IST).isoformat()
+                        }).eq("id", acc_id).execute()
+                    )
+
+        # =====================================================================
+        # கட்டம் 2: உண்மையான கடன் எண்களுடன் (TNG/xxxx) நாள் ஏடு & வருகையைப் பதிதல்
+        # =====================================================================
+        final_summary = data.actions_summary or "நகைக்கடன் பரிவர்த்தனை நிறைவுற்றது"
+        for real_lno in created_loan_nos:
+            final_summary = re.sub(r"புதிய அடகு #\d+", real_lno, final_summary, count=1)
+
+        if "புதிய அடகு #" in final_summary:
+            raise RuntimeError("புதிய கடன் எண் உருவாக்கம் முழுமையடையவில்லை; பணப்புழக்கப் பதிவு தடுக்கப்பட்டது.")
 
         settle_record = {
             "customer_id": data.customer_id,
@@ -2128,7 +2835,7 @@ def settle_with_otp(data: SettleWithOtpPayload):
             lambda: supabase.table("mg_transaction_settlements").insert(settle_record).execute()
         )
         if not res_settle.data:
-            raise HTTPException(status_code=500, detail="பரிவர்த்தனை பதிவு தோல்வியடைந்தது.")
+            raise RuntimeError("பரிவர்த்தனை தீர்வு (Daybook) பதிவு தோல்வியடைந்தது.")
         new_settle_id = res_settle.data[0]["id"]
 
         if data.cash_amount > 0 and data.denominations:
@@ -2146,569 +2853,39 @@ def settle_with_otp(data: SettleWithOtpPayload):
                 }).execute()
             )
 
-        target_visit_id = data.visit_id
-        if not target_visit_id:
-            last_visit = _retry_db_call(
-                lambda: supabase.table("mg_customer_visits")
-                .select("id")
-                .eq("customer_id", data.customer_id)
-                .eq("branch_id", data.branch_id)
-                .order("id", desc=True)
-                .limit(1)
-                .execute()
-            )
-            if last_visit.data:
-                target_visit_id = last_visit.data[0]["id"]
-
         if target_visit_id:
             _retry_db_call(
-                lambda vid=target_visit_id: supabase.table("mg_customer_visits").update({
+                lambda vid=target_visit_id, fs=final_summary: supabase.table("mg_customer_visits").update({
                     "status": "PENDING_HQ",
                     "transaction_date": txn_date,
                     "net_amount": data.net_amount,
                     "cash_amount": data.cash_amount,
                     "bank_amount": data.bank_amount,
                     "direction": data.direction,
-                    "actions_summary": data.actions_summary or "நகைக்கடன் பரிவர்த்தனை நிறைவுற்றது"
+                    "actions_summary": fs
                 }).eq("id", vid).execute()
             )
 
-        default_src_staff = data.business_source_staff_id
         warnings_list = []
-        created_loan_nos = []
-
-        for idx, item in enumerate(data.cart_items or [], start=1):
+        for inc_kw in pending_incentives:
             try:
-                item_src_staff = item.get("business_source_staff_id") or default_src_staff
-
-                # 🏆 0. புதிய அடகுக் கடன் (OTP முடிந்த பிறகே Loan No + Loan + Packet மூன்றும் ஒரே நேரத்தில் உருவாகும்)
-                if (
-                    item.get("is_new_pawn") is True
-                    or (
-                        not item.get("is_repayment")
-                        and not item.get("is_gold_purchase")
-                        and not item.get("is_gold_sale")
-                        and not item.get("is_gss_account")
-                        and not item.get("is_rd_account")
-                        and not item.get("is_si_account")
-                        and (item.get("pawn_meta") or item.get("loan_no"))
-                    )
-                ):
-                    p_meta = item.get("pawn_meta") or {}
-                    l_no = str(item.get("loan_no") or "").strip()
-                    l_id = item.get("loan_id")
-                    loan_amt_val = float(p_meta.get("loan_amount") or item.get("loan_amount") or item.get("debit") or 0)
-                    chg_amt_val = float(p_meta.get("charges_amount") or item.get("credit") or 0)
-
-                    # இன்னும் டேட்டாபேஸில் உருவாகாத புதிய கடனாக இருந்தால் இப்போது உருவாக்குதல்
-                    if not l_id and p_meta:
-                        br_res = supabase.table("mg_branches").select("branch_code").eq("id", data.branch_id).execute()
-                        b_code = br_res.data[0]["branch_code"].strip().upper() if br_res.data else "BR"
-
-                        # கடைசி கடன் எண்ணிலிருந்து அடுத்த தொடர் எண்ணை எடுத்தல்
-                        existing_loans = supabase.table("mg_gold_loans").select("loan_no").eq("branch_id", data.branch_id).execute().data or []
-                        max_seq = 0
-                        for r in existing_loans:
-                            m = re.search(r"/(\d+)$", str(r.get("loan_no") or ""))
-                            if m:
-                                max_seq = max(max_seq, int(m.group(1)))
-                        l_no = f"{b_code}/{max_seq + 1:04d}"
-
-                        loan_ins = supabase.table("mg_gold_loans").insert({
-                            "loan_no": l_no,
-                            "customer_id": data.customer_id,
-                            "branch_id": data.branch_id,
-                            "visit_id": target_visit_id,
-                            "scheme_name": p_meta.get("scheme_name", ""),
-                            "total_gross_weight": float(p_meta.get("total_gross_weight") or 0),
-                            "total_net_weight": float(p_meta.get("total_net_weight") or 0),
-                            "loan_amount": loan_amt_val,
-                            "outstanding_principal": loan_amt_val,
-                            "charges_amount": chg_amt_val,
-                            "net_payable_amount": max(0.0, loan_amt_val - chg_amt_val),
-                            "ornament_photo": p_meta.get("ornament_photo"),
-                            "photo_url": p_meta.get("ornament_photo"),
-                            "transaction_date": txn_date,
-                            "last_interest_paid_date": txn_date,
-                            "status": "ACTIVE"
-                        }).execute()
-
-                        if loan_ins.data:
-                            l_id = loan_ins.data[0]["id"]
-                            created_loan_nos.append(l_no)
-
-                            p_items = p_meta.get("items") or []
-                            if p_items:
-                                supabase.table("mg_gold_loan_items").insert([
-                                    {
-                                        "loan_id": l_id,
-                                        "item_type": it.get("item_type"),
-                                        "item_count": int(it.get("item_count") or 1),
-                                        "gross_weight": float(it.get("gross_weight") or 0),
-                                        "net_weight": float(it.get("net_weight") or 0),
-                                        "purity": it.get("purity")
-                                    }
-                                    for it in p_items
-                                ]).execute()
-
-                            # அதே வினாடியில் mg_gold_packets அட்டவணையிலும் பாக்கெட் உருவாக்குதல்
-                            supabase.table("mg_gold_packets").insert({
-                                "loan_id": l_id,
-                                "loan_no": l_no,
-                                "customer_id": data.customer_id,
-                                "branch_id": data.branch_id,
-                                "packet_status": "AT_BRANCH_NEW",
-                                "current_location": "BRANCH",
-                                "is_loan_closed": False
-                            }).execute()
-
-                    if loan_amt_val > 0 and l_no:
-                        try:
-                            record_incentive_points(
-                                branch_id=data.branch_id,
-                                txn_type="GL_NEW",
-                                ref_no=l_no,
-                                amount_or_grams=loan_amt_val,
-                                source_staff_id=item_src_staff,
-                                txn_date=txn_date,
-                                remarks=f"புதிய நகைக்கடன் ({l_no}) - ₹{loan_amt_val:,.0f}"
-                            )
-                        except Exception as inc_err:
-                            warnings_list.append(f"Item #{idx} Incentive warning: {str(inc_err)}")
-
-                if item.get("is_repayment") is True:
-                    loan_id = item.get("loan_id")
-                    action_type = item.get("action_type")
-                    meta = item.get("repayment_meta") or {}
-
-                    int_paid = float(meta.get("interest_paid", 0))
-                    prin_paid = float(meta.get("principal_paid", 0))
-                    disc_amt = float(meta.get("discount_amount", 0))
-
-                    _retry_db_call(
-                        lambda: supabase.table("mg_loan_repayments").insert({
-                            "visit_id": target_visit_id,
-                            "loan_id": loan_id,
-                            "customer_id": data.customer_id,
-                            "branch_id": data.branch_id,
-                            "action_type": action_type,
-                            "interest_paid": int_paid,
-                            "principal_paid": prin_paid,
-                            "discount_amount": disc_amt,
-                            "other_charges": float(meta.get("other_charges", 0)) + float(meta.get("hq_notice_charge", 0)),
-                            "auction_notice_charges": float(meta.get("auction_charges", 0)) + float(meta.get("hq_penal_interest", 0)),
-                            "days_calculated": meta.get("days_calculated", 0),
-                            "rate_applied": meta.get("rate_applied", 0),
-                            "transaction_date": txn_date
-                        }).execute()
-                    )
-
-                    loan_res = _retry_db_call(
-                        lambda: supabase.table("mg_gold_loans").select("*").eq("id", loan_id).execute()
-                    )
-                    if loan_res.data:
-                        loan_row = loan_res.data[0]
-                        curr_prin = float(loan_row.get("outstanding_principal") or loan_row.get("loan_amount") or 0)
-                        new_prin = max(0.0, curr_prin - prin_paid)
-
-                        update_fields = {
-                            "outstanding_principal": new_prin,
-                            "last_interest_paid_date": txn_date
-                        }
-                        if action_type == "FULL_CLOSURE" or new_prin <= 0:
-                            update_fields["status"] = "CLOSED"
-                            update_fields["closed_date"] = txn_date
-
-                        _retry_db_call(
-                            lambda: supabase.table("mg_gold_loans").update(update_fields).eq("id", loan_id).execute()
-                        )
-
-                        if action_type == "FULL_CLOSURE" or new_prin <= 0:
-                            try:
-                                _retry_db_call(
-                                    lambda: supabase.table("mg_gold_packets").update({
-                                        "is_loan_closed": True,
-                                        "updated_at": datetime.now(IST).isoformat()
-                                    }).eq("loan_no", loan_row["loan_no"]).execute()
-                                )
-                            except Exception as pe:
-                                warnings_list.append(f"Packet close flag warning: {str(pe)}")
-
-                        if prin_paid > 0:
-                            try:
-                                inc_code = "GL_CLOSE" if (action_type == "FULL_CLOSURE" or new_prin <= 0) else "GL_PART_PRINCIPAL"
-                                record_incentive_points(
-                                    branch_id=data.branch_id,
-                                    txn_type=inc_code,
-                                    ref_no=loan_row.get("loan_no", str(loan_id)),
-                                    amount_or_grams=prin_paid,
-                                    source_staff_id=item_src_staff,
-                                    txn_date=txn_date,
-                                    remarks=f"கடன் அசல் வரவு/முடிப்பு ({loan_row.get('loan_no')}) - ₹{prin_paid:,.0f}"
-                                )
-                            except Exception as inc_err:
-                                warnings_list.append(f"Repayment incentive warning: {str(inc_err)}")
-
-                elif item.get("is_gold_purchase") is True:
-                    gp_meta = item.get("gp_meta") or {}
-                    gp_items = gp_meta.get("items") or []
-                    if gp_items:
-                        br_res = supabase.table("mg_branches").select("branch_code").eq("id", data.branch_id).execute()
-                        b_code = br_res.data[0]["branch_code"].strip().upper() if br_res.data else "BR"
-                        cnt_res = supabase.table("mg_gold_purchases").select("id", count="exact").eq("branch_id", data.branch_id).execute()
-                        next_seq = (cnt_res.count or len(cnt_res.data or [])) + 1
-                        final_gp_no = f"{b_code}/GP/{next_seq:04d}"
-
-                        tot_gross = sum(float(x.get("gross_weight") or 0) for x in gp_items)
-                        tot_net = sum(float(x.get("net_weight") or 0) for x in gp_items)
-                        tot_amt = sum(float(x.get("item_amount") or 0) for x in gp_items)
-
-                        gp_master = {
-                            "gp_no": final_gp_no,
-                            "branch_id": data.branch_id,
-                            "customer_id": data.customer_id,
-                            "visit_id": target_visit_id,
-                            "transaction_date": txn_date,
-                            "total_items": len(gp_items),
-                            "total_gross_weight": round(tot_gross, 3),
-                            "total_net_weight": round(tot_net, 3),
-                            "total_purchase_amount": round(tot_amt, 2),
-                            "handover_photo_url": gp_meta.get("handover_photo"),
-                            "status": "COMPLETED"
-                        }
-                        gp_ins = supabase.table("mg_gold_purchases").insert(gp_master).execute()
-                        if gp_ins.data:
-                            new_gp_id = gp_ins.data[0]["id"]
-                            total_cnt = len(gp_items)
-                            items_to_save = []
-                            for g_idx, g_item in enumerate(gp_items, start=1):
-                                tag_no = f"{final_gp_no}/{g_idx}/{total_cnt}"
-                                items_to_save.append({
-                                    "purchase_id": new_gp_id,
-                                    "item_tag_no": tag_no,
-                                    "item_type": g_item.get("item_type"),
-                                    "quantity": int(g_item.get("quantity") or 1),
-                                    "gross_weight": float(g_item.get("gross_weight") or 0),
-                                    "net_weight": float(g_item.get("net_weight") or 0),
-                                    "purity": g_item.get("purity"),
-                                    "rate_per_gram": float(g_item.get("rate_per_gram") or 0),
-                                    "item_amount": float(g_item.get("item_amount") or 0),
-                                    "item_photo_url": g_item.get("item_photo"),
-                                    "stock_status": "AT_BRANCH"
-                                })
-                            supabase.table("mg_gold_purchase_items").insert(items_to_save).execute()
-
-                        if tot_net > 0:
-                            try:
-                                record_incentive_points(
-                                    branch_id=data.branch_id,
-                                    txn_type="OLD_GOLD",
-                                    ref_no=final_gp_no,
-                                    amount_or_grams=tot_net,
-                                    source_staff_id=item_src_staff,
-                                    txn_date=txn_date,
-                                    remarks=f"பழைய தங்கம் கொள்முதல் ({final_gp_no}) - {tot_net:.3f}g"
-                                )
-                            except Exception as inc_err:
-                                warnings_list.append(f"GP incentive warning: {str(inc_err)}")
-
-                elif item.get("is_gold_sale") is True:
-                    gs_meta = item.get("gs_meta") or {}
-                    stock_item_id = gs_meta.get("stock_item_id")
-                    if stock_item_id:
-                        br_res = supabase.table("mg_branches").select("branch_code").eq("id", data.branch_id).execute()
-                        b_code = br_res.data[0]["branch_code"].strip().upper() if br_res.data else "BR"
-                        cnt_res = supabase.table("mg_gold_sales").select("id", count="exact").eq("branch_id", data.branch_id).execute()
-                        next_gs_seq = (cnt_res.count or len(cnt_res.data or [])) + 1
-                        final_gs_no = f"{b_code}/GS/{next_gs_seq:04d}"
-                        sale_net_wt = float(gs_meta.get("net_weight") or 0)
-
-                        gs_record = {
-                            "gs_no": final_gs_no,
-                            "branch_id": data.branch_id,
-                            "customer_id": data.customer_id,
-                            "visit_id": target_visit_id,
-                            "purchase_item_id": stock_item_id,
-                            "item_tag_no": gs_meta.get("item_tag_no", "-"),
-                            "transaction_date": txn_date,
-                            "net_weight": sale_net_wt,
-                            "gold_value": float(gs_meta.get("gold_value") or 0),
-                            "making_charge": float(gs_meta.get("making_charge") or 0),
-                            "gst_amount": float(gs_meta.get("gst_amount") or 0),
-                            "total_sale_amount": float(gs_meta.get("total_sale_amount") or 0)
-                        }
-                        supabase.table("mg_gold_sales").insert(gs_record).execute()
-                        supabase.table("mg_gold_purchase_items").update({"stock_status": "SOLD"}).eq("id", stock_item_id).execute()
-
-                        if sale_net_wt > 0:
-                            try:
-                                record_incentive_points(
-                                    branch_id=data.branch_id,
-                                    txn_type="GOLD_SALE",
-                                    ref_no=final_gs_no,
-                                    amount_or_grams=sale_net_wt,
-                                    source_staff_id=item_src_staff,
-                                    txn_date=txn_date,
-                                    remarks=f"நகை விற்பனை ({final_gs_no}) - {sale_net_wt:.3f}g"
-                                )
-                            except Exception as inc_err:
-                                warnings_list.append(f"GS incentive warning: {str(inc_err)}")
-
-                elif item.get("is_gss_account") is True:
-                    gss_meta = item.get("gss_meta") or {}
-                    mode = gss_meta.get("mode", "NEW")
-                    gss_no = gss_meta.get("gss_no")
-                    scheme_id = int(gss_meta.get("scheme_id") or 1)
-                    init_amount = float(gss_meta.get("initial_amount") or 0)
-                    penalty_amt = float(gss_meta.get("penalty_amount") or 0)
-                    gold_rate = float(gss_meta.get("gold_rate") or 0)
-                    wt_credited = float(gss_meta.get("weight_credited") or 0)
-                    maturity_opt = gss_meta.get("maturity_option", "GOLD")
-
-                    if mode == "CLOSE":
-                        acc_id = gss_meta.get("account_id")
-                        if acc_id:
-                            supabase.table("mg_customer_savings_accounts").update({
-                                "status": "CLOSED",
-                                "maturity_option": gss_meta.get("close_type", "GOLD")
-                            }).eq("id", acc_id).execute()
-                    else:
-                        acc_res = supabase.table("mg_customer_savings_accounts").select("*").eq("gss_no", gss_no).execute()
-                        if acc_res.data:
-                            acc_row = acc_res.data[0]
-                            account_id = acc_row["id"]
-                            old_total = float(acc_row.get("total_amount_paid") or 0)
-                            old_wt = float(acc_row.get("total_accumulated_weight") or 0)
-                            old_penalty = float(acc_row.get("total_penalty_accrued") or 0)
-
-                            supabase.table("mg_savings_transactions").insert({
-                                "account_id": account_id,
-                                "visit_id": target_visit_id,
-                                "transaction_date": txn_date,
-                                "amount_paid": init_amount,
-                                "gold_rate_on_day": gold_rate,
-                                "weight_credited": wt_credited,
-                                "penalty_amount": penalty_amt,
-                                "receipt_no": f"{gss_no}/INST"
-                            }).execute()
-
-                            supabase.table("mg_customer_savings_accounts").update({
-                                "total_amount_paid": round(old_total + init_amount, 2),
-                                "total_accumulated_weight": round(old_wt + wt_credited, 3),
-                                "total_penalty_accrued": round(old_penalty + penalty_amt, 2)
-                            }).eq("id", account_id).execute()
-
-                            try:
-                                record_incentive_points(
-                                    branch_id=data.branch_id,
-                                    txn_type="GSS_INST",
-                                    ref_no=gss_no,
-                                    amount_or_grams=init_amount,
-                                    source_staff_id=item_src_staff,
-                                    txn_date=txn_date,
-                                    remarks=f"GSS தவணை வசூல் ({gss_no})"
-                                )
-                            except Exception as inc_err:
-                                warnings_list.append(f"GSS inst incentive warning: {str(inc_err)}")
-                        else:
-                            new_acc_res = supabase.table("mg_customer_savings_accounts").insert({
-                                "gss_no": gss_no,
-                                "customer_id": data.customer_id,
-                                "branch_id": data.branch_id,
-                                "scheme_id": scheme_id,
-                                "start_date": txn_date,
-                                "maturity_option": maturity_opt,
-                                "total_amount_paid": round(init_amount, 2),
-                                "total_accumulated_weight": round(wt_credited, 3),
-                                "total_penalty_accrued": round(penalty_amt, 2),
-                                "status": "ACTIVE"
-                            }).execute()
-
-                            if new_acc_res.data:
-                                new_account_id = new_acc_res.data[0]["id"]
-                                supabase.table("mg_savings_transactions").insert({
-                                    "account_id": new_account_id,
-                                    "visit_id": target_visit_id,
-                                    "transaction_date": txn_date,
-                                    "amount_paid": init_amount,
-                                    "gold_rate_on_day": gold_rate,
-                                    "weight_credited": wt_credited,
-                                    "penalty_amount": penalty_amt,
-                                    "receipt_no": f"{gss_no}/NEW"
-                                }).execute()
-
-                            try:
-                                record_incentive_points(
-                                    branch_id=data.branch_id,
-                                    txn_type="GSS_JOIN",
-                                    ref_no=gss_no,
-                                    amount_or_grams=init_amount,
-                                    source_staff_id=item_src_staff,
-                                    txn_date=txn_date,
-                                    remarks=f"புதிய GSS திட்டம் துவக்கம் ({gss_no})"
-                                )
-                            except Exception as inc_err:
-                                warnings_list.append(f"GSS join incentive warning: {str(inc_err)}")
-
-                elif item.get("is_rd_account") is True:
-                    rd_meta = item.get("rd_meta") or {}
-                    mode = rd_meta.get("mode", "NEW")
-                    rd_no = rd_meta.get("rd_no")
-                    scheme_id = int(rd_meta.get("scheme_id") or 1)
-                    init_amount = float(rd_meta.get("initial_amount") or 0)
-
-                    if mode == "CLOSE":
-                        acc_id = rd_meta.get("account_id")
-                        if acc_id:
-                            supabase.table("mg_rd_accounts").update({"status": "CLOSED"}).eq("id", acc_id).execute()
-                    else:
-                        acc_res = supabase.table("mg_rd_accounts").select("*").eq("rd_no", rd_no).execute()
-                        if acc_res.data:
-                            acc_row = acc_res.data[0]
-                            account_id = acc_row["id"]
-                            old_total = float(acc_row.get("total_amount_paid") or 0)
-                            supabase.table("mg_rd_transactions").insert({
-                                "account_id": account_id,
-                                "visit_id": target_visit_id,
-                                "transaction_date": txn_date,
-                                "amount_paid": init_amount,
-                                "receipt_no": f"{rd_no}/INST"
-                            }).execute()
-                            supabase.table("mg_rd_accounts").update({
-                                "total_amount_paid": round(old_total + init_amount, 2)
-                            }).eq("id", account_id).execute()
-
-                            try:
-                                record_incentive_points(
-                                    branch_id=data.branch_id,
-                                    txn_type="RD_INST",
-                                    ref_no=rd_no,
-                                    amount_or_grams=init_amount,
-                                    source_staff_id=item_src_staff,
-                                    txn_date=txn_date,
-                                    scheme_id=scheme_id,
-                                    remarks=f"RD தவணை வசூல் ({rd_no})"
-                                )
-                            except Exception as inc_err:
-                                warnings_list.append(f"RD inst incentive warning: {str(inc_err)}")
-                        else:
-                            new_acc = supabase.table("mg_rd_accounts").insert({
-                                "rd_no": rd_no,
-                                "customer_id": data.customer_id,
-                                "branch_id": data.branch_id,
-                                "scheme_id": scheme_id,
-                                "start_date": txn_date,
-                                "installment_amount": round(init_amount, 2),
-                                "monthly_amount": round(init_amount, 2),
-                                "total_amount_paid": round(init_amount, 2),
-                                "nominee_name": rd_meta.get("nominee_name"),
-                                "nominee_relation": rd_meta.get("nominee_relation"),
-                                "nominee_mobile": rd_meta.get("nominee_mobile"),
-                                "status": "ACTIVE"
-                            }).execute()
-                            if new_acc.data:
-                                new_acc_id = new_acc.data[0]["id"]
-                                supabase.table("mg_rd_transactions").insert({
-                                    "account_id": new_acc_id,
-                                    "visit_id": target_visit_id,
-                                    "transaction_date": txn_date,
-                                    "amount_paid": init_amount,
-                                    "receipt_no": f"{rd_no}/NEW"
-                                }).execute()
-
-                            try:
-                                record_incentive_points(
-                                    branch_id=data.branch_id,
-                                    txn_type="RD_JOIN",
-                                    ref_no=rd_no,
-                                    amount_or_grams=init_amount,
-                                    source_staff_id=item_src_staff,
-                                    txn_date=txn_date,
-                                    scheme_id=scheme_id,
-                                    remarks=f"புதிய RD திட்டம் துவக்கம் ({rd_no})"
-                                )
-                            except Exception as inc_err:
-                                warnings_list.append(f"RD join incentive warning: {str(inc_err)}")
-
-                elif item.get("is_si_account") and item.get("si_meta"):
-                    sm = item["si_meta"]
-                    s_mode = sm.get("mode")
-                    if s_mode == "NEW":
-                        prin_val = float(sm.get("principal_amount") or 0)
-                        si_no_val = sm.get("si_no")
-                        supabase.table("mg_si_accounts").insert({
-                            "si_no": si_no_val,
-                            "customer_id": data.customer_id,
-                            "branch_id": data.branch_id,
-                            "scheme_id": sm.get("scheme_id"),
-                            "principal_amount": prin_val,
-                            "nominees": sm.get("nominees", []),
-                            "status": "ACTIVE"
-                        }).execute()
-
-                        if prin_val > 0:
-                            try:
-                                record_incentive_points(
-                                    branch_id=data.branch_id,
-                                    txn_type="FD_NEW",
-                                    ref_no=si_no_val,
-                                    amount_or_grams=prin_val,
-                                    source_staff_id=item_src_staff,
-                                    txn_date=txn_date,
-                                    remarks=f"புதிய FD / SI வைப்பு ({si_no_val}) - ₹{prin_val:,.0f}"
-                                )
-                            except Exception as inc_err:
-                                warnings_list.append(f"FD/SI incentive warning: {str(inc_err)}")
-                    elif s_mode == "RETURN_PAYOUT":
-                        acc_id = sm.get("account_id")
-                        ret_amt = float(sm.get("return_amount", 0))
-                        supabase.table("mg_si_return_payouts").insert({
-                            "si_account_id": acc_id,
-                            "visit_id": target_visit_id,
-                            "settlement_id": new_settle_id,
-                            "voucher_no": f"SIV-{new_settle_id}-{acc_id}",
-                            "payout_date": txn_date,
-                            "period_label": sm.get("period_label", "Periodic Return"),
-                            "return_amount": ret_amt
-                        }).execute()
-                        cur = supabase.table("mg_si_accounts").select("total_return_paid").eq("id", acc_id).execute()
-                        prev_paid = float(cur.data[0]["total_return_paid"] or 0) if cur.data else 0
-                        supabase.table("mg_si_accounts").update({"total_return_paid": prev_paid + ret_amt}).eq("id", acc_id).execute()
-                    elif s_mode == "CLOSE":
-                        acc_id = sm.get("account_id")
-                        supabase.table("mg_si_accounts").update({
-                            "status": "CLOSED",
-                            "closed_at": datetime.now(IST).isoformat()
-                        }).eq("id", acc_id).execute()
-
-            except Exception as item_err:
-                warnings_list.append(f"Item #{idx} error: {str(item_err)}")
-
-        # ✅ புதிதாக உருவான உண்மையான நகைக்கடன் எண்களை actions_summary-ல் நிரந்தரமாகச் சேமித்தல்
-        if target_visit_id and created_loan_nos:
-            try:
-                final_summary = data.actions_summary or ""
-                for real_lno in created_loan_nos:
-                    final_summary = re.sub(r"புதிய அடகு #\d+", real_lno, final_summary, count=1)
-                _retry_db_call(
-                    lambda vid=target_visit_id, fs=final_summary: supabase.table("mg_customer_visits")
-                    .update({"actions_summary": fs})
-                    .eq("id", vid)
-                    .execute()
-                )
-            except Exception:
-                pass
+                record_incentive_points(**inc_kw)
+            except Exception as inc_err:
+                warnings_list.append(f"Incentive note: {str(inc_err)}")
 
         return {
             "status": "success",
-            "message": "பரிவர்த்தனை முடிந்தது!",
+            "message": "பரிவர்த்தனை வெற்றிகரமாக முடிந்தது!",
             "settlement_id": new_settle_id,
+            "created_loan_nos": created_loan_nos,
             "warnings": warnings_list
         }
-    except HTTPException:
-        raise
+    except HTTPException as he:
+        _rollback_partial_transaction()
+        raise he
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"தீர்வுப் பிழை: {str(e)}")
+        _rollback_partial_transaction()
+        raise HTTPException(status_code=500, detail=f"தீர்வுப் பிழை (அனைத்துப் பதிவுகளும் பாதுகாப்பாக ரத்து செய்யப்பட்டன): {str(e)}")
         
 # =========================================================================
 # 🔐 நகைக்கடன் பாக்கெட் & லாக்கர் மேலாண்மை (Gold Packet Lifecycle APIs)

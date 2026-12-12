@@ -8805,14 +8805,12 @@ def _compute_rms_stage_with_hold_and_auction(ctrl: dict, today_dt, ltv_pct: floa
     if ctrl.get("current_stage") == "AUCTIONED":
         return "AUCTIONED"
 
-    # 1. Auction Hold (கடிதத்தில் குறிப்பிட்டுள்ள தேதி வரை READY_FOR_AUCTION, அதன் பின் AUCTION)
+    # 1. Auction Hold (அனுமதிக்கப்பட்ட தேதி வரை AUCTION_HOLD; தேதி முடிந்தபின் இயல்பான நிலைக்குச் செல்லும்)
     if ctrl.get("hold_status") == "APPROVED" and ctrl.get("hold_until_date"):
         try:
             h_end = datetime.strptime(str(ctrl["hold_until_date"])[:10], "%Y-%m-%d").date()
             if today_dt <= h_end:
-                return "READY_FOR_AUCTION"
-            else:
-                return "AUCTION"
+                return "AUCTION_HOLD"
         except Exception:
             pass
 
@@ -8988,6 +8986,7 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0, 
         ctrl_map = {c["loan_id"]: c for c in ctrls}
 
         # காலாவதியான Auction Hold-களை ஒரே Bulk Update மூலம் மாற்றுதல் (N+1 தவிர்ப்பு)
+        # காலாவதியான Auction Hold-களை ஒரே Bulk Update மூலம் EXPIRED ஆக்கி இயல்பான நிலைக்கு விடுவித்தல்
         expired_hold_ids = []
         for c in ctrls:
             if c.get("hold_status") == "APPROVED" and c.get("hold_until_date"):
@@ -8996,14 +8995,15 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0, 
                     if h_end < today_dt:
                         expired_hold_ids.append(c["id"])
                         c["hold_status"] = "EXPIRED"
-                        c["current_stage"] = "AUCTION"
+                        if c.get("current_stage") == "AUCTION_HOLD":
+                            c["current_stage"] = None
                 except Exception:
                     pass
         if expired_hold_ids:
             try:
                 supabase.table("mg_rms_loan_controls").update({
                     "hold_status": "EXPIRED",
-                    "current_stage": "AUCTION"
+                    "current_stage": None
                 }).in_("id", expired_hold_ids).execute()
             except Exception:
                 pass

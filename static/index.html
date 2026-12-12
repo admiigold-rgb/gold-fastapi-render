@@ -5173,23 +5173,30 @@
       if (modal) modal.classList.add('hidden');
     }
 
+    function toggleGlobalTxnLockOverlay(show, msg = "⏳ கணக்குப் பதிவு செய்யப்படுகிறது... பக்கத்தை மூடவோ மீண்டும் அழுத்தவோ வேண்டாம்!") {
+      let ov = document.getElementById('globalTxnBlockingOverlay');
+      if (!ov) {
+        ov = document.createElement('div');
+        ov.id = 'globalTxnBlockingOverlay';
+        ov.style.cssText = 'position:fixed;inset:0;background:rgba(30,10,48,0.82);z-index:999999;display:none;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(2px);';
+        ov.innerHTML = `
+          <div style="background:#ffffff;border:2.5px solid #d4af37;border-radius:20px;padding:24px 28px;max-width:380px;width:100%;text-align:center;box-shadow:0 20px 45px rgba(0,0,0,0.45);">
+            <div style="font-size:34px;margin-bottom:8px;">⏳</div>
+            <div id="globalTxnBlockingMsg" style="font-weight:900;color:#4a1566;font-size:15px;line-height:1.5;"></div>
+            <div style="margin-top:8px;font-size:11.5px;color:#64748b;font-weight:700;">தயவுசெய்து சில வினாடிகள் காத்திருக்கவும்...</div>
+          </div>
+        `;
+        document.body.appendChild(ov);
+      }
+      const msgEl = document.getElementById('globalTxnBlockingMsg');
+      if (msgEl) msgEl.innerText = msg;
+      ov.style.display = show ? 'flex' : 'none';
+    }
+
     async function confirmSettleWithOtp(isExempted = false) {
-      // 🔒 தீவிரமான வட்டி தள்ளுபடி ஒப்புதல் சரிபார்ப்பு
-      const rebateItem = (cartItems || []).find(item => item.rebate_req_id);
-      if (rebateItem && rebateItem.rebate_req_id) {
-        try {
-          const rRes = await fetch(`/api/rebate/status/${rebateItem.rebate_req_id}`);
-          const rData = await rRes.json();
-          
-          // தலைமையகம் ஒப்புதல் (APPROVED) அளித்தால் மட்டுமே அனுமதி
-          if (rData.approval_status !== 'APPROVED') {
-            alert(`❌ தள்ளுபடி அனுமதி வழங்கப்படவில்லை!\nதற்போதைய நிலை: [${rData.approval_status || 'PENDING'}]\n\nதலைமையகம் 'APPROVED' (அனுமதி) அளித்த பிறகு மட்டுமே இந்தப் பரிவர்த்தனையை நிறைவு செய்ய முடியும்.`);
-            return; 
-          }
-        } catch (e) {
-          alert("❌ தள்ளுபடி ஒப்புதல் நிலையைச் சரிபார்ப்பதில் பிழை ஏற்பட்டது. பரிவர்த்தனை ரத்து செய்யப்படுகிறது.");
-          return;
-        }
+      // 🔒 0. இரட்டை கிளிக் & ஒரே நேரத்தில் இருமுறை சமர்ப்பிப்பதை உடனடியாகத் தடுத்தல்
+      if (window._isSettlingTransaction) {
+        return;
       }
 
       // 🔒 1. ரொக்கம் இருந்தால் தாள்கள் எண்ணாமல் எந்தப் பரிவர்த்தனையும் முடியாது
@@ -5200,119 +5207,152 @@
         enteredOtp = document.getElementById('input_otp').value.trim();
         if (!enteredOtp || enteredOtp.length !== 6) return alert("6 இலக்க OTP உள்ளிடவும்.");
       }
-    
-      const cVal = parseFloat(document.getElementById('pay_cash').value) || 0;
-      const bVal = parseFloat(document.getElementById('pay_bank').value) || 0;
-      const branchId = parseInt(document.getElementById('active_branch_id').value) || 1;
-      const selDate = document.getElementById('txn_date').value;
-    
-      let denomPayload = null;
-      if (cVal > 0) {
-        denomPayload = {
-          c_500: parseInt(document.getElementById('d500').value) || 0,
-          c_200: parseInt(document.getElementById('d200').value) || 0,
-          c_100: parseInt(document.getElementById('d100').value) || 0,
-          c_50: parseInt(document.getElementById('d50').value) || 0,
-          c_20: parseInt(document.getElementById('d20').value) || 0,
-          c_10: parseInt(document.getElementById('d10').value) || 0,
-          c_coins: parseInt(document.getElementById('dcoins').value) || 0
-        };
+
+      if (!cartItems || cartItems.length === 0) {
+        return alert("⚠️ கூடையில் பரிவர்த்தனை விவரங்கள் எதுவும் இல்லை!");
       }
-    
+
+      window._isSettlingTransaction = true;
       const btn = document.getElementById('btn_confirm_settle');
       if (btn) {
-        btn.innerText = "சரிபார்க்கப்படுகிறது...";
+        btn.innerText = "⏳ சேமிக்கப்படுகிறது...";
         btn.disabled = true;
       }
-      await ensureActiveVisitId();
-      const settlePayload = {
-        customer_id: activeCustomer.id,
-        branch_id: branchId,
-        visit_id: activeVisitId,
-        otp_code: enteredOtp,
-        is_exempted: isExempted,
-        net_amount: currentNetAbs,
-        direction: currentDirection,
-        settlement_type: selectedMode,
-        cash_amount: cVal,
-        bank_amount: bVal,
-        bank_ref_no: document.getElementById('receipt_ref_no')?.value.trim() || null,
-        bank_name: document.getElementById('receipt_company_bank')?.value || null,
-        denominations: denomPayload,
-        transaction_date: selDate,
-        actions_summary: cartItems.map(c => c.title).join(", "),
-        business_source_staff_id: parseInt(document.getElementById('cart_business_source_staff')?.value) || 0,
-        cart_items: cartItems
-      };
-    
-      const resSettle = await fetch('/api/transaction/settle-with-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settlePayload)
-      });
-      const settleData = await resSettle.json();
-    
-      if (!resSettle.ok) {
+      toggleGlobalTxnLockOverlay(true);
+
+      try {
+        // 🔒 தீவிரமான வட்டி தள்ளுபடி ஒப்புதல் சரிபார்ப்பு
+        const rebateItem = (cartItems || []).find(item => item.rebate_req_id);
+        if (rebateItem && rebateItem.rebate_req_id) {
+          try {
+            const rRes = await fetch(`/api/rebate/status/${rebateItem.rebate_req_id}`);
+            const rData = await rRes.json();
+
+            // தலைமையகம் ஒப்புதல் (APPROVED) அளித்தால் மட்டுமே அனுமதி
+            if (rData.approval_status !== 'APPROVED') {
+              alert(`❌ தள்ளுபடி அனுமதி வழங்கப்படவில்லை!\nதற்போதைய நிலை: [${rData.approval_status || 'PENDING'}]\n\nதலைமையகம் 'APPROVED' (அனுமதி) அளித்த பிறகு மட்டுமே இந்தப் பரிவர்த்தனையை நிறைவு செய்ய முடியும்.`);
+              return;
+            }
+          } catch (e) {
+            alert("❌ தள்ளுபடி ஒப்புதல் நிலையைச் சரிபார்ப்பதில் பிழை ஏற்பட்டது. பரிவர்த்தனை ரத்து செய்யப்படுகிறது.");
+            return;
+          }
+        }
+
+        const cVal = parseFloat(document.getElementById('pay_cash').value) || 0;
+        const bVal = parseFloat(document.getElementById('pay_bank').value) || 0;
+        const branchId = parseInt(document.getElementById('active_branch_id').value) || 1;
+        const selDate = document.getElementById('txn_date').value;
+
+        let denomPayload = null;
+        if (cVal > 0) {
+          denomPayload = {
+            c_500: parseInt(document.getElementById('d500').value) || 0,
+            c_200: parseInt(document.getElementById('d200').value) || 0,
+            c_100: parseInt(document.getElementById('d100').value) || 0,
+            c_50: parseInt(document.getElementById('d50').value) || 0,
+            c_20: parseInt(document.getElementById('d20').value) || 0,
+            c_10: parseInt(document.getElementById('d10').value) || 0,
+            c_coins: parseInt(document.getElementById('dcoins').value) || 0
+          };
+        }
+
+        await ensureActiveVisitId();
+        const settlePayload = {
+          customer_id: activeCustomer.id,
+          branch_id: branchId,
+          visit_id: activeVisitId,
+          otp_code: enteredOtp,
+          is_exempted: isExempted,
+          net_amount: currentNetAbs,
+          direction: currentDirection,
+          settlement_type: selectedMode,
+          cash_amount: cVal,
+          bank_amount: bVal,
+          bank_ref_no: document.getElementById('receipt_ref_no')?.value.trim() || null,
+          bank_name: document.getElementById('receipt_company_bank')?.value || null,
+          denominations: denomPayload,
+          transaction_date: selDate,
+          actions_summary: cartItems.map(c => c.title).join(", "),
+          business_source_staff_id: parseInt(document.getElementById('cart_business_source_staff')?.value) || 0,
+          cart_items: cartItems
+        };
+
+        const resSettle = await fetch('/api/transaction/settle-with-otp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(settlePayload)
+        });
+        const settleData = await resSettle.json();
+
+        if (!resSettle.ok) {
+          return alert("❌ பிழை: " + (settleData.detail || "பரிவர்த்தனை சேமிக்க முடியவில்லை"));
+        }
+
+        if (bVal > 0 && !window.currentActiveBankTransferId) {
+          if (currentDirection === "COMPANY_PAYABLE") {
+            const passbookBase64 = await readFileAsBase64(document.getElementById('payout_file_passbook'));
+            const consentBase64 = await readFileAsBase64(document.getElementById('payout_file_consent'));
+            await fetch('/api/bank/request-transfer', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                customer_id: activeCustomer.id,
+                branch_id: branchId,
+                settlement_id: settleData.settlement_id,
+                direction: "PAYOUT",
+                amount: bVal,
+                pay_mode: document.getElementById('payout_mode').value,
+                beneficiary_name: document.getElementById('payout_beneficiary').value.trim(),
+                account_no: document.getElementById('payout_acc_no').value.trim() || null,
+                ifsc_code: document.getElementById('payout_ifsc').value.trim() || null,
+                bank_name: document.getElementById('payout_bank_name').value.trim() || null,
+                upi_id: document.getElementById('payout_upi_id').value.trim() || null,
+                is_third_party: document.getElementById('payout_is_third_party').checked,
+                passbook_photo: passbookBase64,
+                consent_doc_photo: consentBase64
+              })
+            });
+          } else {
+            const screenBase64 = await readFileAsBase64(document.getElementById('receipt_file_screenshot'));
+            await fetch('/api/bank/request-transfer', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                customer_id: activeCustomer.id,
+                branch_id: branchId,
+                settlement_id: settleData.settlement_id,
+                direction: "RECEIPT",
+                amount: bVal,
+                pay_mode: "BANK_TRANSFER",
+                company_bank_name: document.getElementById('receipt_company_bank').value,
+                receipt_ref_no: document.getElementById('receipt_ref_no').value.trim(),
+                receipt_screenshot: screenBase64
+              })
+            });
+          }
+        }
+
+        const newLoanNosTxt = (Array.isArray(settleData.created_loan_nos) && settleData.created_loan_nos.length > 0)
+          ? `\n📌 உருவான நகைக்கடன் எண்: ${settleData.created_loan_nos.join(', ')}`
+          : "";
+
+        toggleGlobalTxnLockOverlay(false);
+        alert("🎉 " + settleData.message + newLoanNosTxt + (bVal > 0 ? "\n🏦 வங்கி பரிவர்த்தனை தலைமையக ஒப்புதலுக்கு அனுப்பப்பட்டது." : ""));
+        closeOtpModal();
+        resetCustomer();
+        checkBranchBankStatus();
+        checkCurrentDateStatus();
+      } catch (err) {
+        alert("❌ இணைப்புப் பிழை (பணம் கழியவில்லை, மீண்டும் முயற்சிக்கலாம்): " + (err.message || err));
+      } finally {
+        window._isSettlingTransaction = false;
+        toggleGlobalTxnLockOverlay(false);
         if (btn) {
           btn.innerText = "சரிபார்த்து முடி";
           btn.disabled = false;
         }
-        return alert("❌ பிழை: " + settleData.detail);
       }
-    
-      if (bVal > 0 && !window.currentActiveBankTransferId) {
-        if (currentDirection === "COMPANY_PAYABLE") {
-          const passbookBase64 = await readFileAsBase64(document.getElementById('payout_file_passbook'));
-          const consentBase64 = await readFileAsBase64(document.getElementById('payout_file_consent'));
-          await fetch('/api/bank/request-transfer', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              customer_id: activeCustomer.id,
-              branch_id: branchId,
-              settlement_id: settleData.settlement_id,
-              direction: "PAYOUT",
-              amount: bVal,
-              pay_mode: document.getElementById('payout_mode').value,
-              beneficiary_name: document.getElementById('payout_beneficiary').value.trim(),
-              account_no: document.getElementById('payout_acc_no').value.trim() || null,
-              ifsc_code: document.getElementById('payout_ifsc').value.trim() || null,
-              bank_name: document.getElementById('payout_bank_name').value.trim() || null,
-              upi_id: document.getElementById('payout_upi_id').value.trim() || null,
-              is_third_party: document.getElementById('payout_is_third_party').checked,
-              passbook_photo: passbookBase64,
-              consent_doc_photo: consentBase64
-            })
-          });
-        } else {
-          const screenBase64 = await readFileAsBase64(document.getElementById('receipt_file_screenshot'));
-          await fetch('/api/bank/request-transfer', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              customer_id: activeCustomer.id,
-              branch_id: branchId,
-              settlement_id: settleData.settlement_id,
-              direction: "RECEIPT",
-              amount: bVal,
-              pay_mode: "BANK_TRANSFER",
-              company_bank_name: document.getElementById('receipt_company_bank').value,
-              receipt_ref_no: document.getElementById('receipt_ref_no').value.trim(),
-              receipt_screenshot: screenBase64
-            })
-          });
-        }
-      }
-    
-      if (btn) {
-        btn.innerText = "சரிபார்த்து முடி";
-        btn.disabled = false;
-      }
-      alert("🎉 " + settleData.message + (bVal > 0 ? " வங்கி பரிவர்த்தனை தலைமையக ஒப்புதலுக்கு அனுப்பப்பட்டது." : ""));
-      closeOtpModal();
-      resetCustomer();
-      checkBranchBankStatus();
-      checkCurrentDateStatus();
     }
     // 8. Admin APIs
     async function checkBranchBankStatus() {

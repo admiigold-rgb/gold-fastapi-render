@@ -1596,6 +1596,56 @@ def get_cash_day_report(branch_id: int, date_str: str):
         except Exception as inc_err:
             print("Other income report err:", inc_err)
 
+        # ✅ குறிப்பிட்ட txn_date == date_str கொண்ட அங்கீகரிக்கப்பட்ட உரிமையாளர் ரொக்க வரவு/பற்று (Director Cash In/Out)
+        try:
+            dir_res = (
+                supabase.table("mg_director_transactions")
+                .select("*")
+                .eq("branch_id", branch_id)
+                .eq("txn_date", date_str)
+                .eq("status", "APPROVED")
+                .in_("txn_type", ["OWNER_CASH_IN", "OWNER_CASH_OUT"])
+                .execute()
+            )
+            for d_row in (dir_res.data or []):
+                amt = float(d_row.get("amount") or 0.0)
+                d_type = str(d_row.get("txn_type") or "").upper()
+                d_time = d_row.get("created_at")
+                t_str = _to_ist_hhmm(d_time)
+                d_name = d_row.get("director_name") or "Director"
+                d_note = d_row.get("remarks") or d_row.get("txn_no") or ""
+
+                if d_type == "OWNER_CASH_IN":
+                    tot_cash_in += amt
+                    unified_entries.append({
+                        "time": t_str,
+                        "visit_no": d_row.get("txn_no") or "-",
+                        "entry_type": "உரிமையாளர் வரவு",
+                        "party_name": d_name,
+                        "activity": f"உரிமையாளர் ரொக்க உள்ளீடு ({d_note})".strip(),
+                        "gross_in": amt,
+                        "gross_out": 0.0,
+                        "cash_change": amt,
+                        "bank_change": 0.0,
+                        "raw_time": d_time
+                    })
+                else:
+                    tot_cash_out += amt
+                    unified_entries.append({
+                        "time": t_str,
+                        "visit_no": d_row.get("txn_no") or "-",
+                        "entry_type": "உரிமையாளர் பற்று",
+                        "party_name": d_name,
+                        "activity": f"உரிமையாளர் ரொக்க எடுப்பு ({d_note})".strip(),
+                        "gross_in": 0.0,
+                        "gross_out": amt,
+                        "cash_change": -amt,
+                        "bank_change": 0.0,
+                        "raw_time": d_time
+                    })
+        except Exception as dir_err:
+            print("Director cash report err:", dir_err)
+
         unified_entries.sort(key=lambda x: str(x.get("raw_time") or ""))
         calc_closing = opening_bal + tot_cash_in - tot_cash_out
 
@@ -11058,3 +11108,217 @@ def execute_5th_date_agent_payout(data: dict):
     supabase.table("mg_agent_commission_ledger").update({"half_1_paid": True, "half_1_payout_id": pid}).eq("agent_id", agent_id).eq("biz_month", target_month).eq("half_1_paid", False).execute()
 
     return {"status": "success", "message": f"✅ ₹{tot_amt:,.2f} (முந்தைய 50%: ₹{prev_amt:,.2f} + நடப்பு 50%: ₹{curr_amt:,.2f}) பட்டுவாடா பதிவு செய்யப்பட்டது!"}
+
+# ==============================================================================
+# 👑 DIRECTOR / OWNER CAPITAL & DRAWINGS LEDGER APIs
+# ==============================================================================
+
+def _is_hq_admin_staff(staff_id: Optional[int]) -> bool:
+    if not staff_id:
+        return False
+    try:
+        res = supabase.table("mg_staff_users").select("role_key, can_manage_users").eq("id", int(staff_id)).limit(1).execute().data or []
+        if res:
+            r_up = str(res[0].get("role_key") or "").upper()
+            return r_up in ("HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO") or bool(res[0].get("can_manage_users"))
+    except Exception:
+        pass
+    return False
+
+
+@app.post("/api/director/transaction/create")
+def create_director_transaction(data: dict):
+    try:
+        director_name = str(data.get("director_name") or "").strip()
+        txn_type = str(data.get("txn_type") or "").strip().upper()
+        txn_date = str(data.get("txn_date") or datetime.now(IST).strftime("%Y-%m-%d")).strip()[:10]
+        amount = round(float(data.get("amount") or 0), 2)
+        branch_id = int(data.get("branch_id") or 0) or None
+        company_bank_id = int(data.get("company_bank_id") or 0) or None
+        ref_no = str(data.get("reference_no") or "").strip() or None
+        remarks = str(data.get("remarks") or "").strip() or None
+        staff_id = int(data.get("staff_id") or 1)
+
+        if not director_name or amount <= 0:
+            raise HTTPException(status_code=400, detail="உரிமையாளர் பெயர் மற்றும் சரியான தொகையை உள்ளிடவும்.")
+        if txn_type not in ("OWNER_CASH_IN", "OWNER_CASH_OUT", "OWNER_BANK_IN", "OWNER_BANK_OUT"):
+            raise HTTPException(status_code=400, detail="தவறான பரிவர்த்தனை வகை.")
+
+        is_cash_txn = txn_type in ("OWNER_CASH_IN", "OWNER_CASH_OUT")
+        if is_cash_txn:
+            if not branch_id:
+                raise HTTPException(status_code=400, detail="ரொக்கப் பரிவர்த்தனைக்குக் கிளையைத் தேர்வு செய்யவும்.")
+            day_chk = supabase.table("mg_branch_cash_days").select("status").eq("branch_id", branch_id).eq("business_date", txn_date).execute().data or []
+            if day_chk and day_chk[0].get("status") == "CLOSED":
+                raise HTTPException(status_code=400, detail=f"⚠️ {txn_date} நாளுக்கான கிளை மாலை கணக்கு ஏற்கனவே பூட்டப்பட்டுவிட்டது (CLOSED)!")
+        else:
+            if not company_bank_id:
+                raise HTTPException(status_code=400, detail="வங்கிப் பரிவர்த்தனைக்கு நிறுவன வங்கியைத் தேர்வு செய்யவும்.")
+
+        is_admin = _is_hq_admin_staff(staff_id)
+        init_status = "APPROVED" if is_admin else "PENDING"
+        now_iso = datetime.now(IST).isoformat()
+        txn_no = _next_seq_code("mg_director_transactions", "txn_no", f"DIR/{datetime.now(IST).strftime('%y%m')}/")
+
+        rec = {
+            "txn_no": txn_no,
+            "txn_date": txn_date,
+            "director_name": director_name,
+            "txn_type": txn_type,
+            "branch_id": branch_id if is_cash_txn else None,
+            "company_bank_id": company_bank_id if not is_cash_txn else None,
+            "amount": amount,
+            "reference_no": ref_no,
+            "remarks": remarks,
+            "status": init_status,
+            "created_by": staff_id,
+            "approved_by": staff_id if is_admin else None,
+            "approved_at": now_iso if is_admin else None,
+            "created_at": now_iso
+        }
+        ins = supabase.table("mg_director_transactions").insert(rec).execute()
+
+        # HQ Admin நேரடியாக வங்கிப் பரிவர்த்தனை செய்தால் உடனடியாக வங்கிப் பேரேட்டில் பதிதல்
+        if init_status == "APPROVED" and not is_cash_txn and company_bank_id:
+            is_in = (txn_type == "OWNER_BANK_IN")
+            record_company_bank_ledger(
+                company_bank_id=company_bank_id,
+                category="DIRECTOR_CAPITAL_IN" if is_in else "DIRECTOR_DRAWINGS_OUT",
+                credit_amount=amount if is_in else 0.0,
+                debit_amount=0.0 if is_in else amount,
+                reference_no=ref_no or txn_no,
+                party_name=director_name,
+                description=f"உரிமையாளர் வங்கி {'வரவு' if is_in else 'பற்று'} ({remarks or txn_no})",
+                branch_id=1,
+                txn_date=txn_date,
+                created_by=staff_id,
+                update_bank_balance=True
+            )
+
+        msg = (
+            f"✅ பதிவு ({txn_no}) உடனடியாக அங்கீகரிக்கப்பட்டு கணக்கில் இணைக்கப்பட்டது!"
+            if init_status == "APPROVED"
+            else f"⏳ பதிவு ({txn_no}) தலைமையக / உரிமையாளர் ஒப்புதலுக்கு அனுப்பப்பட்டது!"
+        )
+        return {"status": "success", "message": msg, "data": ins.data[0] if ins.data else {}}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"உரிமையாளர் கணக்குப் பதிவுப் பிழை: {str(e)}")
+
+
+@app.get("/api/director/transactions")
+def list_director_transactions(
+    director_name: str = "",
+    branch_id: int = 0,
+    from_date: str = "",
+    to_date: str = "",
+    status: str = ""
+):
+    try:
+        q = supabase.table("mg_director_transactions").select("*").order("txn_date", desc=True).order("id", desc=True)
+        if director_name:
+            q = q.ilike("director_name", f"%{director_name.strip()}%")
+        if branch_id and int(branch_id) > 0:
+            q = q.eq("branch_id", int(branch_id))
+        if from_date:
+            q = q.gte("txn_date", from_date[:10])
+        if to_date:
+            q = q.lte("txn_date", to_date[:10])
+        if status and status != "ALL":
+            q = q.eq("status", status.upper())
+
+        rows = q.limit(1000).execute().data or []
+        branches = supabase.table("mg_branches").select("id, branch_name").execute().data or []
+        b_map = {b["id"]: b["branch_name"] for b in branches}
+        banks = supabase.table("mg_company_banks").select("id, bank_name, account_no").execute().data or []
+        bk_map = {bk["id"]: f"{bk['bank_name']} ({bk['account_no']})" for bk in banks}
+
+        total_in = 0.0
+        total_out = 0.0
+        pending_cnt = 0
+        for r in rows:
+            r["branch_name"] = b_map.get(r.get("branch_id"), "-")
+            r["bank_label"] = bk_map.get(r.get("company_bank_id"), "-")
+            st = str(r.get("status") or "").upper()
+            amt = float(r.get("amount") or 0)
+            if st == "PENDING":
+                pending_cnt += 1
+            elif st == "APPROVED":
+                if r.get("txn_type") in ("OWNER_CASH_IN", "OWNER_BANK_IN"):
+                    total_in += amt
+                else:
+                    total_out += amt
+
+        return {
+            "status": "success",
+            "summary": {
+                "total_invested": round(total_in, 2),
+                "total_withdrawn": round(total_out, 2),
+                "net_balance": round(total_in - total_out, 2),
+                "pending_count": pending_cnt
+            },
+            "data": rows
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"உரிமையாளர் பேரேடு பிழை: {str(e)}")
+
+
+@app.post("/api/director/transaction/{txn_id}/decide")
+def decide_director_transaction(txn_id: int, data: dict):
+    try:
+        action = str(data.get("action") or "").upper()
+        admin_id = int(data.get("admin_id") or 1)
+        if action not in ("APPROVE", "REJECT"):
+            raise HTTPException(status_code=400, detail="தவறான நடவடிக்கை.")
+
+        res = supabase.table("mg_director_transactions").select("*").eq("id", txn_id).limit(1).execute().data or []
+        if not res:
+            raise HTTPException(status_code=404, detail="பதிவு கிடைக்கவில்லை.")
+        row = res[0]
+        if row.get("status") != "PENDING":
+            raise HTTPException(status_code=400, detail="இந்தப் பதிவு ஏற்கனவே பரிசீலிக்கப்பட்டுவிட்டது.")
+
+        now_iso = datetime.now(IST).isoformat()
+        if action == "REJECT":
+            supabase.table("mg_director_transactions").update({
+                "status": "REJECTED",
+                "approved_by": admin_id,
+                "approved_at": now_iso
+            }).eq("id", txn_id).execute()
+            return {"status": "success", "message": "❌ பதிவு நிராகரிக்கப்பட்டது."}
+
+        t_type = str(row.get("txn_type") or "").upper()
+        amt = float(row.get("amount") or 0)
+        if t_type in ("OWNER_CASH_IN", "OWNER_CASH_OUT") and row.get("branch_id"):
+            day_chk = supabase.table("mg_branch_cash_days").select("status").eq("branch_id", row["branch_id"]).eq("business_date", row["txn_date"]).execute().data or []
+            if day_chk and day_chk[0].get("status") == "CLOSED":
+                raise HTTPException(status_code=400, detail=f"⚠️ {row['txn_date']} நாளுக்கான கிளை மாலை கணக்கு பூட்டப்பட்டுவிட்டது! முதலில் நாள்திறந்த பின் Approve செய்யவும்.")
+
+        supabase.table("mg_director_transactions").update({
+            "status": "APPROVED",
+            "approved_by": admin_id,
+            "approved_at": now_iso
+        }).eq("id", txn_id).execute()
+
+        if t_type in ("OWNER_BANK_IN", "OWNER_BANK_OUT") and row.get("company_bank_id"):
+            is_in = (t_type == "OWNER_BANK_IN")
+            record_company_bank_ledger(
+                company_bank_id=int(row["company_bank_id"]),
+                category="DIRECTOR_CAPITAL_IN" if is_in else "DIRECTOR_DRAWINGS_OUT",
+                credit_amount=amt if is_in else 0.0,
+                debit_amount=0.0 if is_in else amt,
+                reference_no=row.get("reference_no") or row.get("txn_no") or "-",
+                party_name=row.get("director_name") or "Director",
+                description=f"உரிமையாளர் வங்கி {'வரவு' if is_in else 'பற்று'} ({row.get('remarks') or row.get('txn_no')})",
+                branch_id=1,
+                txn_date=str(row.get("txn_date"))[:10],
+                created_by=admin_id,
+                update_bank_balance=True
+            )
+
+        return {"status": "success", "message": f"✅ {row.get('txn_no')} அங்கீகரிக்கப்பட்டு கணக்கில் சேர்க்கப்பட்டது!"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

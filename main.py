@@ -411,6 +411,8 @@ class StaffPayload(BaseModel):
     can_rms_release_request: bool = False
     can_rms_release_approve: bool = False
     can_rms_print_notice: bool = False
+    can_access_director_branch: bool = False
+    can_access_director_hq: bool = False
 
 class CompanyBankPayload(BaseModel):
     bank_name: str
@@ -924,6 +926,8 @@ def staff_unified_login(data: dict):
                 "can_rms_release_approve": True if is_admin_role else bool(user.get("can_rms_release_approve", False)),
                 "can_rms_print_notice": True if is_admin_role else bool(user.get("can_rms_print_notice", False)),
                 "can_rms_bulk_auction": True if is_admin_role else bool(user.get("can_rms_bulk_auction", False)),
+                "can_access_director_branch": bool(user.get("can_access_director_branch", False)),
+                "can_access_director_hq": True if is_admin_role else bool(user.get("can_access_director_hq", False)),
             }
         }
         return {"status": "success", "message": "உள்நுழைவு முடிந்தது!", "user": user_profile}
@@ -4400,6 +4404,8 @@ def update_staff(staff_id: int, data: dict):
             "can_rms_release_request": bool(data.get("can_rms_release_request", False)),
             "can_rms_release_approve": bool(data.get("can_rms_release_approve", False)),
             "can_rms_print_notice": bool(data.get("can_rms_print_notice", False)),
+            "can_access_director_branch": bool(data.get("can_access_director_branch", False)),
+            "can_access_director_hq": bool(data.get("can_access_director_hq", False)),
         }
         if data.get("password"):
             update_dict["password"] = data.get("password")
@@ -11110,20 +11116,31 @@ def execute_5th_date_agent_payout(data: dict):
     return {"status": "success", "message": f"✅ ₹{tot_amt:,.2f} (முந்தைய 50%: ₹{prev_amt:,.2f} + நடப்பு 50%: ₹{curr_amt:,.2f}) பட்டுவாடா பதிவு செய்யப்பட்டது!"}
 
 # ==============================================================================
-# 👑 DIRECTOR / OWNER CAPITAL & DRAWINGS LEDGER APIs
+# 👑 DIRECTOR / OWNER CAPITAL & DRAWINGS LEDGER APIs (ROLE-BASED PERMISSIONS)
 # ==============================================================================
 
-def _is_hq_admin_staff(staff_id: Optional[int]) -> bool:
+def _get_director_staff_perms(staff_id: Optional[int]) -> dict:
     if not staff_id:
-        return False
+        return {"branch": False, "hq": False}
     try:
-        res = supabase.table("mg_staff_users").select("role_key, can_manage_users").eq("id", int(staff_id)).limit(1).execute().data or []
+        res = (
+            supabase.table("mg_staff_users")
+            .select("role_key, can_manage_users, can_access_director_branch, can_access_director_hq")
+            .eq("id", int(staff_id))
+            .limit(1)
+            .execute()
+            .data or []
+        )
         if res:
-            r_up = str(res[0].get("role_key") or "").upper()
-            return r_up in ("HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO") or bool(res[0].get("can_manage_users"))
+            u = res[0]
+            r_up = str(u.get("role_key") or "").upper()
+            is_super = r_up in ("HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO") or bool(u.get("can_manage_users"))
+            has_hq = is_super or bool(u.get("can_access_director_hq"))
+            has_branch = has_hq or bool(u.get("can_access_director_branch"))
+            return {"branch": has_branch, "hq": has_hq}
     except Exception:
         pass
-    return False
+    return {"branch": False, "hq": False}
 
 
 @app.post("/api/director/transaction/create")
@@ -11137,7 +11154,11 @@ def create_director_transaction(data: dict):
         company_bank_id = int(data.get("company_bank_id") or 0) or None
         ref_no = str(data.get("reference_no") or "").strip() or None
         remarks = str(data.get("remarks") or "").strip() or None
-        staff_id = int(data.get("staff_id") or 1)
+        staff_id = int(data.get("staff_id") or 0)
+
+        perms = _get_director_staff_perms(staff_id)
+        if not perms["branch"] and not perms["hq"]:
+            raise HTTPException(status_code=403, detail="❌ உங்களுக்கு Director A/C பயன்படுத்தும் அனுமதி வழங்கப்படவில்லை!")
 
         if not director_name or amount <= 0:
             raise HTTPException(status_code=400, detail="உரிமையாளர் பெயர் மற்றும் சரியான தொகையை உள்ளிடவும்.")
@@ -11145,6 +11166,9 @@ def create_director_transaction(data: dict):
             raise HTTPException(status_code=400, detail="தவறான பரிவர்த்தனை வகை.")
 
         is_cash_txn = txn_type in ("OWNER_CASH_IN", "OWNER_CASH_OUT")
+        if not is_cash_txn and not perms["hq"]:
+            raise HTTPException(status_code=403, detail="❌ வங்கிப் பரிவர்த்தனை செய்ய 'Director A/C - HQ' அனுமதி அவசியம்!")
+
         if is_cash_txn:
             if not branch_id:
                 raise HTTPException(status_code=400, detail="ரொக்கப் பரிவர்த்தனைக்குக் கிளையைத் தேர்வு செய்யவும்.")
@@ -11155,8 +11179,8 @@ def create_director_transaction(data: dict):
             if not company_bank_id:
                 raise HTTPException(status_code=400, detail="வங்கிப் பரிவர்த்தனைக்கு நிறுவன வங்கியைத் தேர்வு செய்யவும்.")
 
-        is_admin = _is_hq_admin_staff(staff_id)
-        init_status = "APPROVED" if is_admin else "PENDING"
+        is_hq_user = perms["hq"]
+        init_status = "APPROVED" if is_hq_user else "PENDING"
         now_iso = datetime.now(IST).isoformat()
         txn_no = _next_seq_code("mg_director_transactions", "txn_no", f"DIR/{datetime.now(IST).strftime('%y%m')}/")
 
@@ -11172,13 +11196,12 @@ def create_director_transaction(data: dict):
             "remarks": remarks,
             "status": init_status,
             "created_by": staff_id,
-            "approved_by": staff_id if is_admin else None,
-            "approved_at": now_iso if is_admin else None,
+            "approved_by": staff_id if is_hq_user else None,
+            "approved_at": now_iso if is_hq_user else None,
             "created_at": now_iso
         }
         ins = supabase.table("mg_director_transactions").insert(rec).execute()
 
-        # HQ Admin நேரடியாக வங்கிப் பரிவர்த்தனை செய்தால் உடனடியாக வங்கிப் பேரேட்டில் பதிதல்
         if init_status == "APPROVED" and not is_cash_txn and company_bank_id:
             is_in = (txn_type == "OWNER_BANK_IN")
             record_company_bank_ledger(
@@ -11198,7 +11221,7 @@ def create_director_transaction(data: dict):
         msg = (
             f"✅ பதிவு ({txn_no}) உடனடியாக அங்கீகரிக்கப்பட்டு கணக்கில் இணைக்கப்பட்டது!"
             if init_status == "APPROVED"
-            else f"⏳ பதிவு ({txn_no}) தலைமையக / உரிமையாளர் ஒப்புதலுக்கு அனுப்பப்பட்டது!"
+            else f"⏳ பதிவு ({txn_no}) தலைமையக ஒப்புதலுக்கு (Director A/C - HQ) அனுப்பப்பட்டது!"
         )
         return {"status": "success", "message": msg, "data": ins.data[0] if ins.data else {}}
     except HTTPException:
@@ -11213,9 +11236,15 @@ def list_director_transactions(
     branch_id: int = 0,
     from_date: str = "",
     to_date: str = "",
-    status: str = ""
+    status: str = "",
+    staff_id: int = 0
 ):
     try:
+        if staff_id:
+            perms = _get_director_staff_perms(staff_id)
+            if not perms["hq"]:
+                raise HTTPException(status_code=403, detail="❌ Director A/C - HQ அனுமதி உள்ளவர்கள் மட்டுமே முழுப் பேரேட்டைப் பார்க்க முடியும்.")
+
         q = supabase.table("mg_director_transactions").select("*").order("txn_date", desc=True).order("id", desc=True)
         if director_name:
             q = q.ilike("director_name", f"%{director_name.strip()}%")
@@ -11260,6 +11289,8 @@ def list_director_transactions(
             },
             "data": rows
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"உரிமையாளர் பேரேடு பிழை: {str(e)}")
 
@@ -11268,7 +11299,12 @@ def list_director_transactions(
 def decide_director_transaction(txn_id: int, data: dict):
     try:
         action = str(data.get("action") or "").upper()
-        admin_id = int(data.get("admin_id") or 1)
+        admin_id = int(data.get("admin_id") or 0)
+
+        perms = _get_director_staff_perms(admin_id)
+        if not perms["hq"]:
+            raise HTTPException(status_code=403, detail="❌ ஒப்புதல் அளிக்க 'Director A/C - HQ' அனுமதி அவசியம்!")
+
         if action not in ("APPROVE", "REJECT"):
             raise HTTPException(status_code=400, detail="தவறான நடவடிக்கை.")
 
@@ -11293,7 +11329,7 @@ def decide_director_transaction(txn_id: int, data: dict):
         if t_type in ("OWNER_CASH_IN", "OWNER_CASH_OUT") and row.get("branch_id"):
             day_chk = supabase.table("mg_branch_cash_days").select("status").eq("branch_id", row["branch_id"]).eq("business_date", row["txn_date"]).execute().data or []
             if day_chk and day_chk[0].get("status") == "CLOSED":
-                raise HTTPException(status_code=400, detail=f"⚠️ {row['txn_date']} நாளுக்கான கிளை மாலை கணக்கு பூட்டப்பட்டுவிட்டது! முதலில் நாள்திறந்த பின் Approve செய்யவும்.")
+                raise HTTPException(status_code=400, detail=f"⚠️ {row['txn_date']} நாளுக்கான கிளை மாலை கணக்கு பூட்டப்பட்டுவிட்டது! முதலில் நாள் திறந்த பின் Approve செய்யவும்.")
 
         supabase.table("mg_director_transactions").update({
             "status": "APPROVED",

@@ -10198,15 +10198,20 @@ function _isDirectorHqAdmin(user) {
 (function initDirectorLedgerLauncher() {
   function injectDirectorBtn() {
     const user = _getDirectorActiveUser();
-    const floatBtn = document.getElementById('btnOpenDirectorLedger');
-    const barBtnExisting = document.getElementById('btnBarDirectorLedger');
+    const oldFloatBtn = document.getElementById('btnOpenDirectorLedger');
+    if (oldFloatBtn) oldFloatBtn.remove();
 
-    // லாகின் செய்யும் முன்போ அல்லது Logout செய்த பிறகோ பொத்தானை மறைத்தல்
+    const barBtnExisting = document.getElementById('btnBarDirectorLedger');
+    const hqHeaderBtnExisting = document.getElementById('btnHqHeaderDirectorLedger');
+
+    // லாகின் செய்யும் முன்போ அல்லது Logout செய்த பிறகோ பொத்தான்களை மறைத்தல்
     if (!user || !user.id) {
-      if (floatBtn) floatBtn.remove();
       if (barBtnExisting) barBtnExisting.remove();
+      if (hqHeaderBtnExisting) hqHeaderBtnExisting.remove();
       return;
     }
+
+    const isAdmin = _isDirectorHqAdmin(user);
 
     // 1. கவுண்ட்டர் டூல்பாரில் 'Day Close' பொத்தானுக்கு அருகில் இணைத்தல்
     if (!barBtnExisting) {
@@ -10218,20 +10223,24 @@ function _isDirectorHqAdmin(user) {
         barBtn.type = 'button';
         barBtn.onclick = openDirectorLedgerModal;
         barBtn.className = 'px-3 py-1.5 rounded-xl text-xs font-black bg-purple-900 hover:bg-purple-800 text-amber-300 border border-amber-400 shadow-sm cursor-pointer transition';
-        barBtn.innerHTML = '👑 உரிமையாளர் கணக்கு';
+        barBtn.innerHTML = '👑 Director A/C';
         dayCloseBtn.parentElement.appendChild(barBtn);
       }
     }
 
-    // 2. லாகின் செய்த பிறகு தெரியும் மிதக்கும் பொத்தான் (நினைவூட்டல் பொத்தானுக்கு மேலே)
-    if (!floatBtn) {
-      const btn = document.createElement('button');
-      btn.id = 'btnOpenDirectorLedger';
-      btn.type = 'button';
-      btn.onclick = openDirectorLedgerModal;
-      btn.innerHTML = '👑 உரிமையாளர் கணக்கு';
-      btn.style.cssText = 'position:fixed;bottom:64px;left:18px;z-index:9990;background:linear-gradient(135deg,#4a1566,#723a91);color:#fde047;border:2px solid #d4af37;padding:8px 14px;border-radius:999px;font-weight:800;font-size:12px;box-shadow:0 8px 24px rgba(74,21,102,0.38);cursor:pointer;';
-      document.body.appendChild(btn);
+    // 2. HQ Admin-க்கு மேல் பட்டையில் 'Logout' பொத்தானுக்கு அருகில் இணைத்தல்
+    if (isAdmin && !hqHeaderBtnExisting) {
+      const allBtns = Array.from(document.querySelectorAll('button'));
+      const logoutBtn = allBtns.find(b => /^\s*Logout\b/i.test(b.innerText || '') && b.offsetParent !== null);
+      if (logoutBtn && logoutBtn.parentElement) {
+        const hqBtn = document.createElement('button');
+        hqBtn.id = 'btnHqHeaderDirectorLedger';
+        hqBtn.type = 'button';
+        hqBtn.onclick = openDirectorLedgerModal;
+        hqBtn.className = 'px-3 py-1.5 rounded-full text-xs font-black bg-amber-400 hover:bg-amber-300 text-purple-950 shadow cursor-pointer transition';
+        hqBtn.innerHTML = '👑 Director A/C';
+        logoutBtn.parentElement.insertBefore(hqBtn, logoutBtn);
+      }
     }
   }
   setInterval(injectDirectorBtn, 1000);
@@ -10252,7 +10261,7 @@ function openDirectorLedgerModal() {
       <div id="directorModalCard" class="bg-white w-full max-w-5xl rounded-2xl shadow-2xl border-2 border-amber-400 overflow-hidden my-4">
         <div class="bg-gradient-to-r from-purple-900 to-purple-800 text-white px-5 py-3.5 flex justify-between items-center">
           <div>
-            <h3 id="dirModalTitle" class="font-black text-base text-amber-300">👑 உரிமையாளர் / இயக்குநர் வரவு-பற்று பேரேடு (Director Ledger)</h3>
+            <h3 id="dirModalTitle" class="font-black text-base text-amber-300">👑 Director A/C — உரிமையாளர் / இயக்குநர் வரவு-பற்று பேரேடு</h3>
             <p id="dirModalSubtitle" class="text-[11px] text-purple-200">கிளை ரொக்க உள்ளீடு/எடுப்பு & நிறுவன வங்கிப் பரிவர்த்தனைகள்</p>
           </div>
           <button type="button" onclick="document.getElementById('directorLedgerModal').classList.add('hidden')" class="bg-white/20 hover:bg-white/30 text-white px-3 py-1 rounded-lg font-bold cursor-pointer">✕</button>
@@ -10277,7 +10286,7 @@ function openDirectorLedgerModal() {
 
           <!-- Entry Form (Visible to both Branch & HQ) -->
           <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
-            <div class="font-black text-xs text-purple-900 mb-2.5">➕ புதிய உரிமையாளர் வரவு / பற்றுப் பதிவு</div>
+            <div class="font-black text-xs text-purple-900 mb-2.5">➕ புதிய Director A/C வரவு / பற்றுப் பதிவு</div>
             <div id="dirFormGrid" class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
               <div>
                 <label class="font-bold text-slate-600 block mb-1">இயக்குநர் பெயர் *</label>
@@ -10317,7 +10326,7 @@ function openDirectorLedgerModal() {
             </div>
             <div class="mt-3 flex justify-end">
               <button type="button" id="btnSaveDirectorTxn" onclick="submitDirectorTransaction()" class="bg-purple-900 hover:bg-purple-800 text-amber-300 font-black text-xs px-5 py-2.5 rounded-xl shadow cursor-pointer">
-                💾 உரிமையாளர் கணக்கில் பதிவிடு
+                💾 Director A/C-ல் பதிவிடு
               </button>
             </div>
           </div>
@@ -10363,7 +10372,6 @@ function openDirectorLedgerModal() {
     document.body.appendChild(modal);
   }
 
-  // பயனர் நிலைக்கு ஏற்ப சாளரத்தை அமைத்தல் (Branch User vs HQ Admin)
   const card = document.getElementById('directorModalCard');
   const titleEl = document.getElementById('dirModalTitle');
   const subEl = document.getElementById('dirModalSubtitle');
@@ -10375,7 +10383,7 @@ function openDirectorLedgerModal() {
   if (isAdmin) {
     if (card) { card.classList.remove('max-w-2xl'); card.classList.add('max-w-5xl'); }
     if (formGrid) { formGrid.classList.remove('sm:grid-cols-2'); formGrid.classList.add('sm:grid-cols-4'); }
-    if (titleEl) titleEl.innerText = '👑 உரிமையாளர் / இயக்குநர் வரவு-பற்று பேரேடு (Director Ledger)';
+    if (titleEl) titleEl.innerText = '👑 Director A/C — உரிமையாளர் / இயக்குநர் வரவு-பற்று பேரேடு';
     if (subEl) subEl.innerText = 'கிளை ரொக்க உள்ளீடு/எடுப்பு & நிறுவன வங்கிப் பரிவர்த்தனைகள் (நாள் ஏடு & வங்கிப் பேரேடு தானியங்கி இணைப்பு)';
     kpiSec?.classList.remove('hidden');
     filterBar?.classList.remove('hidden');
@@ -10383,7 +10391,7 @@ function openDirectorLedgerModal() {
   } else {
     if (card) { card.classList.remove('max-w-5xl'); card.classList.add('max-w-2xl'); }
     if (formGrid) { formGrid.classList.remove('sm:grid-cols-4'); formGrid.classList.add('sm:grid-cols-2'); }
-    if (titleEl) titleEl.innerText = '👑 உரிமையாளர் கணக்கு — கிளை வரவு / பற்றுப் பதிவு';
+    if (titleEl) titleEl.innerText = '👑 Director A/C — கிளை வரவு / பற்றுப் பதிவு';
     if (subEl) subEl.innerText = 'பதிவிட்ட பின் தலைமையக ஒப்புதல் (HQ Approval) கிடைத்தவுடன் கிளை நாள் ஏட்டில் இணையும்';
     kpiSec?.classList.add('hidden');
     filterBar?.classList.add('hidden');
@@ -10506,7 +10514,7 @@ async function submitDirectorTransaction() {
   } catch (e) {
     alert('❌ இணைப்புப் பிழை: ' + e.message);
   } finally {
-    if (btn) { btn.disabled = false; btn.innerText = '💾 உரிமையாளர் கணக்கில் பதிவிடு'; }
+    if (btn) { btn.disabled = false; btn.innerText = '💾 Director A/C-ல் பதிவிடு'; }
   }
 }
 
@@ -10572,7 +10580,7 @@ async function loadDirectorTransactions() {
 }
 
 async function decideDirectorTxn(id, action) {
-  if (!confirm(`இந்த உரிமையாளர் கணக்குப் பதிவை ${action === 'APPROVE' ? 'அங்கீகரிக்கவா?' : 'நிராகரிக்கவா?'}`)) return;
+  if (!confirm(`இந்த Director A/C பதிவை ${action === 'APPROVE' ? 'அங்கீகரிக்கவா?' : 'நிராகரிக்கவா?'}`)) return;
   const user = _getDirectorActiveUser() || {};
   const res = await fetch(`/api/director/transaction/${id}/decide`, {
     method: 'POST',
@@ -10603,7 +10611,7 @@ function exportDirectorLedgerCsv() {
   const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `Director_Ledger_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `Director_AC_Ledger_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
 }
 
@@ -10617,10 +10625,10 @@ async function _refreshDirectorPendingBadge() {
     const badgeHtml = pCnt > 0
       ? ` <span style="background:#dc2626;color:#fff;padding:1px 7px;border-radius:999px;font-size:11px;margin-left:4px;font-weight:900;">${pCnt}</span>`
       : '';
-    const floatBtn = document.getElementById('btnOpenDirectorLedger');
-    if (floatBtn) floatBtn.innerHTML = '👑 உரிமையாளர் கணக்கு' + badgeHtml;
     const barBtn = document.getElementById('btnBarDirectorLedger');
-    if (barBtn) barBtn.innerHTML = '👑 உரிமையாளர் கணக்கு' + badgeHtml;
+    if (barBtn) barBtn.innerHTML = '👑 Director A/C' + badgeHtml;
+    const hqBtn = document.getElementById('btnHqHeaderDirectorLedger');
+    if (hqBtn) hqBtn.innerHTML = '👑 Director A/C' + badgeHtml;
   } catch (e) {}
 }
 setTimeout(_refreshDirectorPendingBadge, 2500);

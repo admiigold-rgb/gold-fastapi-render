@@ -10189,13 +10189,19 @@ function _getDirectorActiveUser() {
   return null;
 }
 
+function _isDirectorHqAdmin(user) {
+  if (!user) return false;
+  const rUp = String(user.role_key || '').toUpperCase();
+  return ['HQ_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'MD', 'CEO'].includes(rUp) || Boolean(user.permissions?.can_manage_users);
+}
+
 (function initDirectorLedgerLauncher() {
   function injectDirectorBtn() {
     const user = _getDirectorActiveUser();
     const floatBtn = document.getElementById('btnOpenDirectorLedger');
     const barBtnExisting = document.getElementById('btnBarDirectorLedger');
 
-    // 🔒 லாகின் செய்யும் முன்போ அல்லது Logout செய்த பிறகோ பொத்தானை மறைத்தல்
+    // லாகின் செய்யும் முன்போ அல்லது Logout செய்த பிறகோ பொத்தானை மறைத்தல்
     if (!user || !user.id) {
       if (floatBtn) floatBtn.remove();
       if (barBtnExisting) barBtnExisting.remove();
@@ -10234,23 +10240,27 @@ function _getDirectorActiveUser() {
 window._directorRowsCache = [];
 
 function openDirectorLedgerModal() {
+  const user = _getDirectorActiveUser() || {};
+  const isAdmin = _isDirectorHqAdmin(user);
+
   let modal = document.getElementById('directorLedgerModal');
   if (!modal) {
     modal = document.createElement('div');
     modal.id = 'directorLedgerModal';
     modal.className = 'fixed inset-0 bg-slate-900/75 backdrop-blur-sm hidden items-center justify-center z-[9998] p-3 overflow-y-auto';
     modal.innerHTML = `
-      <div class="bg-white w-full max-w-5xl rounded-2xl shadow-2xl border-2 border-amber-400 overflow-hidden my-4">
+      <div id="directorModalCard" class="bg-white w-full max-w-5xl rounded-2xl shadow-2xl border-2 border-amber-400 overflow-hidden my-4">
         <div class="bg-gradient-to-r from-purple-900 to-purple-800 text-white px-5 py-3.5 flex justify-between items-center">
           <div>
-            <h3 class="font-black text-base text-amber-300">👑 உரிமையாளர் / இயக்குநர் வரவு-பற்று பேரேடு (Director Ledger)</h3>
-            <p class="text-[11px] text-purple-200">கிளை ரொக்க உள்ளீடு/எடுப்பு & நிறுவன வங்கிப் பரிவர்த்தனைகள் (நாள் ஏடு & வங்கிப் பேரேடு தானியங்கி இணைப்பு)</p>
+            <h3 id="dirModalTitle" class="font-black text-base text-amber-300">👑 உரிமையாளர் / இயக்குநர் வரவு-பற்று பேரேடு (Director Ledger)</h3>
+            <p id="dirModalSubtitle" class="text-[11px] text-purple-200">கிளை ரொக்க உள்ளீடு/எடுப்பு & நிறுவன வங்கிப் பரிவர்த்தனைகள்</p>
           </div>
-          <button type="button" onclick="document.getElementById('directorLedgerModal').classList.add('hidden')" class="bg-white/20 hover:bg-white/30 text-white px-3 py-1 rounded-lg font-bold">✕</button>
+          <button type="button" onclick="document.getElementById('directorLedgerModal').classList.add('hidden')" class="bg-white/20 hover:bg-white/30 text-white px-3 py-1 rounded-lg font-bold cursor-pointer">✕</button>
         </div>
 
         <div class="p-4 space-y-4 max-h-[84vh] overflow-y-auto">
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <!-- HQ Admin Only: KPI Cards -->
+          <div id="dirKpiSection" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
               <div class="text-[11px] font-bold text-emerald-700">மொத்த உள்ளீடு (Director Credit / IN)</div>
               <div id="dirKpiIn" class="text-lg font-black text-emerald-900 mt-0.5">₹ 0.00</div>
@@ -10265,9 +10275,10 @@ function openDirectorLedgerModal() {
             </div>
           </div>
 
+          <!-- Entry Form (Visible to both Branch & HQ) -->
           <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
             <div class="font-black text-xs text-purple-900 mb-2.5">➕ புதிய உரிமையாளர் வரவு / பற்றுப் பதிவு</div>
-            <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
+            <div id="dirFormGrid" class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
               <div>
                 <label class="font-bold text-slate-600 block mb-1">இயக்குநர் பெயர் *</label>
                 <select id="dir_name" class="w-full border p-2 rounded-lg bg-white font-bold">
@@ -10276,13 +10287,8 @@ function openDirectorLedgerModal() {
                 </select>
               </div>
               <div>
-                <label class="font-bold text-slate-600 block mb-1">பரிவர்த்தனை வகை *</label>
-                <select id="dir_txn_type" onchange="onDirectorTxnTypeChange()" class="w-full border p-2 rounded-lg bg-white font-bold text-purple-900">
-                  <option value="OWNER_CASH_IN">💵 கிளைக்கு ரொக்கம் உள்ளீடு (+ Cash IN)</option>
-                  <option value="OWNER_CASH_OUT">💸 கிளையிலிருந்து ரொக்கம் எடுத்தல் (- Cash OUT)</option>
-                  <option value="OWNER_BANK_IN">🏦 நிறுவன வங்கியில் வரவு (+ Bank IN)</option>
-                  <option value="OWNER_BANK_OUT">🏧 நிறுவன வங்கியிலிருந்து எடுத்தல் (- Bank OUT)</option>
-                </select>
+                <label class="font-bold text-slate-600 block mb-1">பரிவர்த்தனை Type *</label>
+                <select id="dir_txn_type" onchange="onDirectorTxnTypeChange()" class="w-full border p-2 rounded-lg bg-white font-bold text-purple-900"></select>
               </div>
               <div id="dir_branch_wrap">
                 <label class="font-bold text-slate-600 block mb-1">கிளை *</label>
@@ -10298,7 +10304,7 @@ function openDirectorLedgerModal() {
               </div>
               <div>
                 <label class="font-bold text-slate-600 block mb-1">தொகை (₹) *</label>
-                <input type="number" id="dir_amount" placeholder="0.00" class="w-full border p-2 rounded-lg bg-white font-black text-emerald-800">
+                <input type="number" id="dir_amount" placeholder="0.00" step="0.01" class="w-full border p-2 rounded-lg bg-white font-black text-emerald-800">
               </div>
               <div>
                 <label class="font-bold text-slate-600 block mb-1">Ref / UTR எண் (விருப்பம்)</label>
@@ -10316,7 +10322,8 @@ function openDirectorLedgerModal() {
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl p-2.5 text-xs">
+          <!-- HQ Admin Only: Filter & Export Bar -->
+          <div id="dirFilterBar" class="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl p-2.5 text-xs">
             <div class="flex flex-wrap items-center gap-2">
               <select id="dir_filter_status" onchange="loadDirectorTransactions()" class="border p-1.5 rounded-lg font-bold">
                 <option value="ALL">அனைத்து நிலைகளும்</option>
@@ -10332,7 +10339,8 @@ function openDirectorLedgerModal() {
             </button>
           </div>
 
-          <div class="overflow-x-auto border border-slate-200 rounded-xl">
+          <!-- HQ Admin Only: Ledger Table -->
+          <div id="dirLedgerTableWrap" class="overflow-x-auto border border-slate-200 rounded-xl">
             <table class="w-full text-xs text-left">
               <thead class="bg-purple-950 text-amber-300">
                 <tr>
@@ -10355,10 +10363,39 @@ function openDirectorLedgerModal() {
     document.body.appendChild(modal);
   }
 
+  // பயனர் நிலைக்கு ஏற்ப சாளரத்தை அமைத்தல் (Branch User vs HQ Admin)
+  const card = document.getElementById('directorModalCard');
+  const titleEl = document.getElementById('dirModalTitle');
+  const subEl = document.getElementById('dirModalSubtitle');
+  const kpiSec = document.getElementById('dirKpiSection');
+  const filterBar = document.getElementById('dirFilterBar');
+  const tableWrap = document.getElementById('dirLedgerTableWrap');
+  const formGrid = document.getElementById('dirFormGrid');
+
+  if (isAdmin) {
+    if (card) { card.classList.remove('max-w-2xl'); card.classList.add('max-w-5xl'); }
+    if (formGrid) { formGrid.classList.remove('sm:grid-cols-2'); formGrid.classList.add('sm:grid-cols-4'); }
+    if (titleEl) titleEl.innerText = '👑 உரிமையாளர் / இயக்குநர் வரவு-பற்று பேரேடு (Director Ledger)';
+    if (subEl) subEl.innerText = 'கிளை ரொக்க உள்ளீடு/எடுப்பு & நிறுவன வங்கிப் பரிவர்த்தனைகள் (நாள் ஏடு & வங்கிப் பேரேடு தானியங்கி இணைப்பு)';
+    kpiSec?.classList.remove('hidden');
+    filterBar?.classList.remove('hidden');
+    tableWrap?.classList.remove('hidden');
+  } else {
+    if (card) { card.classList.remove('max-w-5xl'); card.classList.add('max-w-2xl'); }
+    if (formGrid) { formGrid.classList.remove('sm:grid-cols-4'); formGrid.classList.add('sm:grid-cols-2'); }
+    if (titleEl) titleEl.innerText = '👑 உரிமையாளர் கணக்கு — கிளை வரவு / பற்றுப் பதிவு';
+    if (subEl) subEl.innerText = 'பதிவிட்ட பின் தலைமையக ஒப்புதல் (HQ Approval) கிடைத்தவுடன் கிளை நாள் ஏட்டில் இணையும்';
+    kpiSec?.classList.add('hidden');
+    filterBar?.classList.add('hidden');
+    tableWrap?.classList.add('hidden');
+  }
+
   modal.classList.remove('hidden');
   modal.classList.add('flex');
   populateDirectorDropdowns();
-  loadDirectorTransactions();
+  if (isAdmin) {
+    loadDirectorTransactions();
+  }
 }
 
 function onDirectorTxnTypeChange() {
@@ -10370,27 +10407,35 @@ function onDirectorTxnTypeChange() {
 
 async function populateDirectorDropdowns() {
   const user = _getDirectorActiveUser() || {};
-  const isAdmin = ['HQ_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'MD', 'CEO'].includes(String(user.role_key || '').toUpperCase()) || user.permissions?.can_manage_users;
+  const isAdmin = _isDirectorHqAdmin(user);
   const activeBrId = user.branch_id || parseInt(document.getElementById('active_branch_id')?.value) || 1;
   const dateEl = document.getElementById('dir_txn_date');
-  if (dateEl && !dateEl.value) {
+  if (dateEl) {
     dateEl.value = document.getElementById('txn_date')?.value || new Date().toISOString().slice(0, 10);
   }
 
   const typeSel = document.getElementById('dir_txn_type');
   if (typeSel) {
-    Array.from(typeSel.options).forEach(opt => {
-      opt.disabled = (!isAdmin && opt.value.includes('BANK'));
-    });
+    typeSel.innerHTML = isAdmin
+      ? `
+        <option value="OWNER_CASH_IN">💵 கிளைக்கு ரொக்கம் உள்ளீடு (+ Cash IN)</option>
+        <option value="OWNER_CASH_OUT">💸 கிளையிலிருந்து ரொக்கம் எடுத்தல் (- Cash OUT)</option>
+        <option value="OWNER_BANK_IN">🏦 நிறுவன வங்கியில் வரவு (+ Bank IN)</option>
+        <option value="OWNER_BANK_OUT">🏧 நிறுவன வங்கியிலிருந்து எடுத்தல் (- Bank OUT)</option>
+      `
+      : `
+        <option value="OWNER_CASH_IN">💵 கிளைக்கு ரொக்கம் உள்ளீடு (+ Cash IN)</option>
+        <option value="OWNER_CASH_OUT">💸 கிளையிலிருந்து ரொக்கம் எடுத்தல் (- Cash OUT)</option>
+      `;
   }
+  onDirectorTxnTypeChange();
 
   try {
-    const [bRes, bkRes] = await Promise.all([
-      fetch('/api/admin/branches'),
-      fetch('/api/admin/company-banks')
-    ]);
-    const bData = await bRes.json();
-    const bkData = await bkRes.json();
+    const reqs = [fetch('/api/admin/branches')];
+    if (isAdmin) reqs.push(fetch('/api/admin/company-banks'));
+    const responses = await Promise.all(reqs);
+    const bData = await responses[0].json();
+    const bkData = isAdmin && responses[1] ? await responses[1].json() : { data: [] };
 
     const brSel = document.getElementById('dir_branch_id');
     if (brSel) {
@@ -10404,28 +10449,31 @@ async function populateDirectorDropdowns() {
       });
     }
 
-    const bkSel = document.getElementById('dir_bank_id');
-    if (bkSel) {
-      bkSel.innerHTML = '';
-      (bkData.data || []).forEach(bk => {
-        const opt = document.createElement('option');
-        opt.value = bk.id;
-        opt.innerText = `${bk.bank_name} - ${bk.account_no}`;
-        bkSel.appendChild(opt);
-      });
+    if (isAdmin) {
+      const bkSel = document.getElementById('dir_bank_id');
+      if (bkSel) {
+        bkSel.innerHTML = '';
+        (bkData.data || []).forEach(bk => {
+          const opt = document.createElement('option');
+          opt.value = bk.id;
+          opt.innerText = `${bk.bank_name} - ${bk.account_no}`;
+          bkSel.appendChild(opt);
+        });
+      }
     }
   } catch (e) { console.error(e); }
 }
 
 async function submitDirectorTransaction() {
   const user = _getDirectorActiveUser() || {};
+  const isAdmin = _isDirectorHqAdmin(user);
   const btn = document.getElementById('btnSaveDirectorTxn');
   const activeBrId = parseInt(document.getElementById('dir_branch_id')?.value) || user.branch_id || parseInt(document.getElementById('active_branch_id')?.value) || 1;
   const payload = {
     director_name: document.getElementById('dir_name').value,
     txn_type: document.getElementById('dir_txn_type').value,
     branch_id: activeBrId,
-    company_bank_id: parseInt(document.getElementById('dir_bank_id')?.value) || null,
+    company_bank_id: isAdmin ? (parseInt(document.getElementById('dir_bank_id')?.value) || null) : null,
     txn_date: document.getElementById('dir_txn_date').value,
     amount: parseFloat(document.getElementById('dir_amount').value) || 0,
     reference_no: document.getElementById('dir_ref_no').value.trim(),
@@ -10448,7 +10496,13 @@ async function submitDirectorTransaction() {
     document.getElementById('dir_amount').value = '';
     document.getElementById('dir_ref_no').value = '';
     document.getElementById('dir_remarks').value = '';
-    loadDirectorTransactions();
+
+    if (isAdmin) {
+      loadDirectorTransactions();
+      _refreshDirectorPendingBadge();
+    } else {
+      document.getElementById('directorLedgerModal')?.classList.add('hidden');
+    }
   } catch (e) {
     alert('❌ இணைப்புப் பிழை: ' + e.message);
   } finally {
@@ -10458,14 +10512,14 @@ async function submitDirectorTransaction() {
 
 async function loadDirectorTransactions() {
   const user = _getDirectorActiveUser() || {};
-  const isAdmin = ['HQ_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'MD', 'CEO'].includes(String(user.role_key || '').toUpperCase()) || user.permissions?.can_manage_users;
+  const isAdmin = _isDirectorHqAdmin(user);
+  if (!isAdmin) return;
+
   const st = document.getElementById('dir_filter_status')?.value || 'ALL';
   const fDt = document.getElementById('dir_filter_from')?.value || '';
   const tDt = document.getElementById('dir_filter_to')?.value || '';
-  const activeBrId = user.branch_id || parseInt(document.getElementById('active_branch_id')?.value) || 0;
-  const bParam = isAdmin ? 0 : activeBrId;
 
-  const res = await fetch(`/api/director/transactions?branch_id=${bParam}&status=${st}&from_date=${fDt}&to_date=${tDt}&t=${Date.now()}`);
+  const res = await fetch(`/api/director/transactions?branch_id=0&status=${st}&from_date=${fDt}&to_date=${tDt}&t=${Date.now()}`);
   const out = await res.json();
   const rows = out.data || [];
   window._directorRowsCache = rows;
@@ -10496,14 +10550,10 @@ async function loadDirectorTransactions() {
     let actionHtml = `<span class="px-2 py-0.5 rounded font-bold text-[10px] ${r.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">${r.status}</span>`;
 
     if (r.status === 'PENDING') {
-      if (isAdmin) {
-        actionHtml = `
-          <button type="button" onclick="decideDirectorTxn(${r.id}, 'APPROVE')" class="px-2 py-0.5 bg-emerald-600 text-white rounded font-bold text-[10px] mr-1">✔ Approve</button>
-          <button type="button" onclick="decideDirectorTxn(${r.id}, 'REJECT')" class="px-2 py-0.5 bg-rose-600 text-white rounded font-bold text-[10px]">✕ Reject</button>
-        `;
-      } else {
-        actionHtml = '<span class="px-2 py-0.5 bg-amber-100 text-amber-800 rounded font-bold text-[10px]">⏳ HQ Pending</span>';
-      }
+      actionHtml = `
+        <button type="button" onclick="decideDirectorTxn(${r.id}, 'APPROVE')" class="px-2 py-0.5 bg-emerald-600 text-white rounded font-bold text-[10px] mr-1 cursor-pointer">✔ Approve</button>
+        <button type="button" onclick="decideDirectorTxn(${r.id}, 'REJECT')" class="px-2 py-0.5 bg-rose-600 text-white rounded font-bold text-[10px] cursor-pointer">✕ Reject</button>
+      `;
     }
 
     const tr = document.createElement('tr');
@@ -10533,6 +10583,7 @@ async function decideDirectorTxn(id, action) {
   if (!res.ok) return alert('❌ பிழை: ' + (out.detail || 'தோல்வி'));
   alert(out.message);
   loadDirectorTransactions();
+  _refreshDirectorPendingBadge();
 }
 
 function exportDirectorLedgerCsv() {
@@ -10555,3 +10606,22 @@ function exportDirectorLedgerCsv() {
   a.download = `Director_Ledger_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
 }
+
+async function _refreshDirectorPendingBadge() {
+  const user = _getDirectorActiveUser();
+  if (!user || !_isDirectorHqAdmin(user)) return;
+  try {
+    const res = await fetch('/api/director/transactions?status=PENDING&t=' + Date.now());
+    const out = await res.json();
+    const pCnt = Number(out?.summary?.pending_count || (out?.data || []).length || 0);
+    const badgeHtml = pCnt > 0
+      ? ` <span style="background:#dc2626;color:#fff;padding:1px 7px;border-radius:999px;font-size:11px;margin-left:4px;font-weight:900;">${pCnt}</span>`
+      : '';
+    const floatBtn = document.getElementById('btnOpenDirectorLedger');
+    if (floatBtn) floatBtn.innerHTML = '👑 உரிமையாளர் கணக்கு' + badgeHtml;
+    const barBtn = document.getElementById('btnBarDirectorLedger');
+    if (barBtn) barBtn.innerHTML = '👑 உரிமையாளர் கணக்கு' + badgeHtml;
+  } catch (e) {}
+}
+setTimeout(_refreshDirectorPendingBadge, 2500);
+setInterval(_refreshDirectorPendingBadge, 20000);

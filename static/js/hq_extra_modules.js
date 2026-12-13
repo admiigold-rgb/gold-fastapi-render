@@ -10173,33 +10173,39 @@
   })();
 
 // ===== 👑 DIRECTOR / OWNER CAPITAL & DRAWINGS LEDGER UI MODULE =====
+function _isLoginScreenVisible() {
+  const signInBtn = Array.from(document.querySelectorAll('button')).find(
+    b => /^\s*Sign\s*In\b/i.test(b.innerText || '')
+  );
+  return Boolean(signInBtn && signInBtn.offsetParent !== null);
+}
+
 function _getDirectorActiveUser() {
+  if (_isLoginScreenVisible()) return null;
   try {
     if (typeof currentUser !== 'undefined' && currentUser && currentUser.id) return currentUser;
   } catch (e) {}
   if (window.currentUser && window.currentUser.id) return window.currentUser;
-  for (const k of ['mg_staff_user', 'muthusise_user', 'staff_user', 'currentUser', 'user']) {
-    try {
-      const raw = localStorage.getItem(k) || sessionStorage.getItem(k);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.id) return parsed;
-      }
-    } catch (e) {}
-  }
   return null;
 }
 
 (function initDirectorLedgerLauncher() {
   function injectDirectorBtn() {
     const user = _getDirectorActiveUser();
-    const isLoggedIn = Boolean(user && user.id) || Boolean(document.getElementById('active_branch_id')?.value);
-    if (!isLoggedIn) return;
+    const floatBtn = document.getElementById('btnOpenDirectorLedger');
+    const barBtnExisting = document.getElementById('btnBarDirectorLedger');
+
+    // 🔒 லாகின் செய்யும் முன்போ அல்லது Logout செய்த பிறகோ பொத்தானை மறைத்தல்
+    if (!user || !user.id) {
+      if (floatBtn) floatBtn.remove();
+      if (barBtnExisting) barBtnExisting.remove();
+      return;
+    }
 
     // 1. கவுண்ட்டர் டூல்பாரில் 'Day Close' பொத்தானுக்கு அருகில் இணைத்தல்
-    if (!document.getElementById('btnBarDirectorLedger')) {
+    if (!barBtnExisting) {
       const allBtns = Array.from(document.querySelectorAll('button'));
-      const dayCloseBtn = allBtns.find(b => (b.innerText || '').includes('Day Close'));
+      const dayCloseBtn = allBtns.find(b => (b.innerText || '').includes('Day Close') && b.offsetParent !== null);
       if (dayCloseBtn && dayCloseBtn.parentElement) {
         const barBtn = document.createElement('button');
         barBtn.id = 'btnBarDirectorLedger';
@@ -10211,8 +10217,8 @@ function _getDirectorActiveUser() {
       }
     }
 
-    // 2. HQ / அனைத்துப் பக்கங்களிலும் தெரியும் மிதக்கும் பொத்தான் (நினைவூட்டல் பொத்தானுக்கு மேலே)
-    if (!document.getElementById('btnOpenDirectorLedger')) {
+    // 2. லாகின் செய்த பிறகு தெரியும் மிதக்கும் பொத்தான் (நினைவூட்டல் பொத்தானுக்கு மேலே)
+    if (!floatBtn) {
       const btn = document.createElement('button');
       btn.id = 'btnOpenDirectorLedger';
       btn.type = 'button';
@@ -10222,7 +10228,7 @@ function _getDirectorActiveUser() {
       document.body.appendChild(btn);
     }
   }
-  setInterval(injectDirectorBtn, 1200);
+  setInterval(injectDirectorBtn, 1000);
 })();
 
 window._directorRowsCache = [];

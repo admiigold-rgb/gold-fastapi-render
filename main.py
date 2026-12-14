@@ -1443,7 +1443,7 @@ def get_cash_day_report(branch_id: int, date_str: str):
             cust_info = cust_map.get(cid, {})
             c_name = cust_info.get("name") or "வாடிக்கையாளர்"
             v_id_val = v.get("id")
-            v_code = f"VST/{branch_code}/{idx_v:03d}"
+            v_code = f"VST/{branch_code}/{v_id_val}"
 
             net_amt = float(v.get("net_amount") or 0.0)
             cash_val = float(v.get("cash_amount") or 0.0)

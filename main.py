@@ -4690,12 +4690,37 @@ def process_update_approval(data: ApprovalActionPayload):
 def create_full_kyc(data: FullCustomerKYCPayload):
     try:
         clean_mobile = data.mobile.strip()
-        existing = supabase.table("mg_customers").select("id, name").eq("mobile", clean_mobile).execute()
-        if existing.data:
-            raise HTTPException(status_code=400, detail=f"இந்த மொபைல் எண் ஏற்கனவே உள்ளது ({existing.data[0]['name']}).")
+        existing = supabase.table("mg_customers").select("id, name, kyc_status").eq("mobile", clean_mobile).execute()
+        existing_rows = existing.data or []
+
+        non_rejected = [
+            r for r in existing_rows
+            if str(r.get("kyc_status") or "").strip().upper() != "REJECTED"
+        ]
+        if non_rejected:
+            st_up = str(non_rejected[0].get("kyc_status") or "").strip().upper()
+            st_lbl = "அங்கீகரிக்கப்பட்டது (VERIFIED)" if st_up == "VERIFIED" else "தலைமை ஒப்புதலில் உள்ளது (PENDING)"
+            raise HTTPException(
+                status_code=400,
+                detail=f"இந்த மொபைல் எண் ஏற்கனவே உள்ளது ({non_rejected[0]['name']} - {st_lbl})."
+            )
+
         record = data.model_dump()
+        record["mobile"] = clean_mobile
         record["kyc_status"] = "PENDING"
         record["is_active"] = True
+
+        # முன்பு REJECTED செய்யப்பட்ட வாடிக்கையாளர் அதே மொபைல் எண்ணில் மீண்டும் வந்தால், அதே பதிவைப் புதுப்பித்தல்
+        if existing_rows:
+            rejected_id = existing_rows[0]["id"]
+            res = supabase.table("mg_customers").update(record).eq("id", rejected_id).execute()
+            clear_cached_customer_map()
+            return {
+                "status": "success",
+                "message": "முன்பு நிராகரிக்கப்பட்ட (REJECTED) வாடிக்கையாளர் விவரங்கள் புதிய முகவரி/ஆவணங்களுடன் புதுப்பிக்கப்பட்டு மீண்டும் தலைமை ஒப்புதலுக்கு அனுப்பப்பட்டது!",
+                "data": res.data or []
+            }
+
         res = supabase.table("mg_customers").insert(record).execute()
         clear_cached_customer_map()
         return {"status": "success", "message": "முழு KYC சமர்ப்பிக்கப்பட்டது! தலைமை ஒப்புதலுக்குக் காத்திருக்கிறது.", "data": res.data or []}
@@ -7105,6 +7130,10 @@ def get_branch_daily_reminders(branch_id: int, date_str: Optional[str] = None):
                 "customer_name": cust.get("name") or "வாடிக்கையாளர்",
                 "customer_mobile": cust.get("mobile") or "-",
                 "customer_address": cust.get("address") or "-",
+                "guardian_name": g_name,
+                "relation_type": rel_raw,
+                "guardian_display": guardian_line,
+                "customer_address": formatted_addr,
                 "scheme_name": loan.get("scheme_name"),
                 "principal": principal,
                 "orig_date": orig_date_str,
@@ -9148,7 +9177,7 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0, 
             out_c = []
             for i in range(0, len(active_cust_ids), 500):
                 chunk_ids = active_cust_ids[i:i + 500]
-                res = supabase.table("mg_customers").select("id, name, mobile, address").in_("id", chunk_ids).execute().data or []
+                res = supabase.table("mg_customers").select("id, name, mobile, address, guardian_name, relation_type, nominee_name, nominee_relation").in_("id", chunk_ids).execute().data or []
                 out_c.extend(res)
             return out_c
 
@@ -9398,6 +9427,28 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0, 
                 if stage == "RISK_PACKET":
                     bs["risk_packet_count"] += 1
 
+            g_name = str(cust.get("guardian_name") or cust.get("nominee_name") or "").strip()
+            rel_raw = str(cust.get("relation_type") or cust.get("nominee_relation") or "").strip().upper()
+            raw_addr = str(cust.get("address") or "-").strip()
+
+            if rel_raw in ("W/O", "HUSBAND", "SPOUSE", "கணவர்"):
+                rel_prefix = "W/O"
+            elif rel_raw in ("D/O", "DAUGHTER", "மகள்"):
+                rel_prefix = "D/O"
+            elif rel_raw in ("S/O", "FATHER", "SON", "தந்தை", "மகன்"):
+                rel_prefix = "S/O"
+            elif rel_raw in ("C/O", "MOTHER", "தாய்", "GUARDIAN"):
+                rel_prefix = "C/O"
+            else:
+                rel_prefix = "S/O" if g_name else ""
+
+            guardian_line = f"{rel_prefix} {g_name}".strip() if g_name else ""
+            already_has_prefix = bool(re.match(r"^(S/O|D/O|W/O|C/O)\b", raw_addr, flags=re.IGNORECASE))
+            if guardian_line and not already_has_prefix:
+                formatted_addr = f"{guardian_line}, {raw_addr}" if raw_addr and raw_addr != "-" else guardian_line
+            else:
+                formatted_addr = raw_addr
+
             loan_rows.append({
                 "loan_id": lid,
                 "loan_no": ln.get("loan_no"),
@@ -9405,8 +9456,10 @@ def get_rms_live_portfolio(branch_id: int = 0, rate_drop_per_gram: float = 0.0, 
                 "branch_name": bname,
                 "customer_name": cust.get("name") or "-",
                 "customer_mobile": cust.get("mobile") or "-",
-                "customer_address": cust.get("address") or "-",
-                "applied_interest_rate": applied_rate,
+                "guardian_name": g_name,
+                "relation_type": rel_raw,
+                "guardian_display": guardian_line,
+                "customer_address": formatted_addr,                "applied_interest_rate": applied_rate,
                 "scheme_name": ln.get("scheme_name"),
                 "due_days": due_days,
                 "principal": principal,

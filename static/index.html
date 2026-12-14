@@ -7316,8 +7316,7 @@
       if (schemeObj) {
         const tMonths = parseInt(schemeObj.tenure_months || 12);
         const tenureDays = (tMonths === 12) ? 365 : (tMonths * 30);
-        const loanElapsedDays = Math.max(totalLoanDays, calcDays);
-        if (loanElapsedDays > tenureDays) {
+        if (totalLoanDays > tenureDays && calcDays > tenureDays) {
           auctionChg = parseFloat(schemeObj.auction_charge_amount || 0);
         }
       }
@@ -12856,5 +12855,5 @@
 </div>
 
 </body>
-  <script src="/static/js/hq_extra_modules.js?v=8"></script>
+  <script src="/static/js/hq_extra_modules.js?v=9"></script>
 </html>

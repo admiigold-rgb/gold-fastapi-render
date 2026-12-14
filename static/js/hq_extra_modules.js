@@ -10733,3 +10733,32 @@ async function _refreshDirectorPendingBadge() {
 }
 setTimeout(_refreshDirectorPendingBadge, 2500);
 setInterval(_refreshDirectorPendingBadge, 20000);
+
+// ===== 🪪 KYC RELATION DROPDOWN (S/O, D/O, W/O, C/O) ENHANCEMENT =====
+(function enhanceKycRelationSelect() {
+  function upgradeSelect() {
+    const selects = Array.from(document.querySelectorAll('select'));
+    for (const sel of selects) {
+      if (sel.dataset.mgRelationUpgraded === '1') continue;
+      if (/nominee/i.test((sel.id || '') + ' ' + (sel.name || ''))) continue;
+
+      const optTexts = Array.from(sel.options).map(o => (o.value + ' ' + o.text).toLowerCase()).join(' ');
+      if (optTexts.includes('father') || optTexts.includes('husband') || optTexts.includes('தந்தை')) {
+        const prevVal = String(sel.value || '').trim().toUpperCase();
+        sel.innerHTML = `
+          <option value="S/O">S/O (மகன் / தந்தை பெயர்)</option>
+          <option value="D/O">D/O (மகள் / தந்தை பெயர்)</option>
+          <option value="W/O">W/O (மனைவி / கணவர் பெயர்)</option>
+          <option value="C/O">C/O (பாதுகாவலர் / தாய் பெயர்)</option>
+        `;
+        if (prevVal === 'HUSBAND' || prevVal === 'W/O') sel.value = 'W/O';
+        else if (prevVal === 'DAUGHTER' || prevVal === 'D/O') sel.value = 'D/O';
+        else if (prevVal === 'MOTHER' || prevVal === 'C/O') sel.value = 'C/O';
+        else sel.value = 'S/O';
+
+        sel.dataset.mgRelationUpgraded = '1';
+      }
+    }
+  }
+  setInterval(upgradeSelect, 1000);
+})();

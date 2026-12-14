@@ -5410,8 +5410,27 @@ def process_visit_approval(data: ApprovalActionPayload):
                             l_row = l_res[0]
                             curr_prin = float(l_row.get("outstanding_principal") or l_row.get("loan_amount") or 0.0)
                             restored_prin = round(curr_prin + prin_paid, 2)
+
+                            # முந்தைய வட்டி வரவுத் தேதியை (அல்லது கடன் தொடங்கிய தேதியை) மீட்டெடுத்தல்
+                            prev_reps = (
+                                supabase.table("mg_loan_repayments")
+                                .select("transaction_date")
+                                .eq("loan_id", lid)
+                                .neq("visit_id", data.request_id)
+                                .order("id", desc=True)
+                                .limit(1)
+                                .execute()
+                                .data or []
+                            )
+                            restored_int_date = (
+                                prev_reps[0].get("transaction_date")
+                                if prev_reps
+                                else l_row.get("transaction_date")
+                            )
+
                             supabase.table("mg_gold_loans").update({
                                 "outstanding_principal": restored_prin,
+                                "last_interest_paid_date": restored_int_date,
                                 "status": "ACTIVE",
                                 "closed_date": None
                             }).eq("id", lid).execute()
@@ -5420,6 +5439,10 @@ def process_visit_approval(data: ApprovalActionPayload):
                                     "is_loan_closed": False,
                                     "updated_at": datetime.now(IST).isoformat()
                                 }).eq("loan_no", l_row["loan_no"]).execute()
+                                try:
+                                    supabase.table("mg_staff_incentive_ledger").delete().eq("ref_no", l_row["loan_no"]).eq("txn_date", rp.get("transaction_date")).in_("txn_type", ["GL_CLOSE", "GL_PART_PRINCIPAL"]).execute()
+                                except Exception:
+                                    pass
                 if reps:
                     supabase.table("mg_loan_repayments").delete().eq("visit_id", data.request_id).execute()
             except Exception as rep_err:

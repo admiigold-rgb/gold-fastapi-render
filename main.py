@@ -11617,12 +11617,12 @@ def _clear_accounts_cache():
 
 
 def _verify_accounts_access(staff_id: Optional[int]) -> bool:
-    if not staff_id:
-        return True
+    if not staff_id or int(staff_id) <= 0:
+        return False
     try:
         res = (
             supabase.table("mg_staff_users")
-            .select("role_key, can_manage_users, can_access_director_hq, can_access_mis, can_view_financial_reports")
+            .select("role_key, is_active, can_manage_users")
             .eq("id", int(staff_id))
             .limit(1)
             .execute()
@@ -11631,13 +11631,12 @@ def _verify_accounts_access(staff_id: Optional[int]) -> bool:
         if not res:
             return False
         u = res[0]
+        if u.get("is_active") is False:
+            return False
         r_up = str(u.get("role_key") or "").strip().upper()
         return bool(
             r_up in ("HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO")
-            or u.get("can_manage_users")
-            or u.get("can_access_director_hq")
-            or u.get("can_access_mis")
-            or u.get("can_view_financial_reports")
+            or u.get("can_manage_users") is True
         )
     except Exception:
         return False

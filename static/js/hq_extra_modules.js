@@ -10917,3 +10917,23 @@ window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanN
     bodyEl.innerHTML = `<div class="py-8 text-rose-600 font-bold">❌ பிழை: ${err.message}</div>`;
   }
 };
+
+// ===== ⏱️ GLOBAL AUTO-REFRESH THROTTLE (ALL 4s-29s POLLERS -> 30s) =====
+(function enforce30SecAutoRefresh() {
+  if (window._mgIntervalThrottled) return;
+  window._mgIntervalThrottled = true;
+  const _origSetInterval = window.setInterval;
+  window.setInterval = function(fn, delay, ...args) {
+    const ms = Number(delay);
+    if (!isNaN(ms) && ms >= 4000 && ms < 30000) {
+      const wrappedFn = typeof fn === 'function'
+        ? function() {
+            if (document.hidden) return;
+            return fn.apply(this, arguments);
+          }
+        : fn;
+      return _origSetInterval.call(window, wrappedFn, 30000, ...args);
+    }
+    return _origSetInterval.call(window, fn, delay, ...args);
+  };
+})();

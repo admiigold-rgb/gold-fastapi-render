@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Muthusise Gold — Sales Hub &amp; Target Performance</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;600;700;800;900&display=swap');
+    body { font-family: 'Noto Sans Tamil', sans-serif; background: #f8fafc; color: #0f172a; }
+    .brand-header { background: linear-gradient(135deg, #3b0764 0%, #581c87 60%, #723a91 100%); }
+    .gold-badge { background: linear-gradient(135deg, #facc15 0%, #d4af37 100%); color: #3b0764; }
+    .tab-active { background: #581c87; color: #fde047; border-color: #581c87; }
+    .tab-inactive { background: #ffffff; color: #475569; border-color: #e2e8f0; }
+    @media print { .no-print { display: none !important; } }
+  </style>
+</head>
+<body class="min-h-screen">
+
+  <!-- மேல் தலைப்புப் பட்டை -->
+  <header class="brand-header text-white px-4 py-3.5 shadow-lg no-print">
+    <div class="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl gold-badge flex items-center justify-center font-black text-xl shadow">🎯</div>
+        <div>
+          <h1 class="text-base sm:text-lg font-black tracking-wide text-amber-300">MUTHUSISE GOLD — SALES &amp; TARGET HUB</h1>
+          <p class="text-[11px] text-purple-200 font-semibold">9 விற்பனை இலக்குகள் (Target vs. Achieved), கிளை தரவரிசை &amp; யூசர் அனுமதி கட்டுப்பாடு</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="salesStaffBadge" class="px-3 py-1.5 rounded-xl bg-white/10 text-xs font-bold text-amber-200 border border-white/20">Sales User</span>
+        <a href="/" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold text-white border border-white/20">⬅ முகப்பு</a>
+        <button type="button" onclick="logoutFromSales()" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs font-black text-white border border-rose-400 cursor-pointer">🚪 Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- வடிகட்டி பட்டை -->
+  <section class="max-w-7xl mx-auto px-4 pt-4 no-print">
+    <div class="bg-white rounded-2xl shadow-sm border border-purple-200 p-4 flex flex-wrap items-end justify-between gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1 min-w-[260px]">
+        <div>
+          <label class="block text-[11px] font-extrabold text-purple-900 mb-1">📅 இலக்கு மாதம் (Target Month)</label>
+          <input type="month" id="filterTargetMonth" onchange="loadSalesDashboard(false)" class="w-full border-2 border-purple-200 rounded-xl p-2 text-xs font-black font-mono bg-purple-50/40" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-extrabold text-purple-900 mb-1">🏪 கிளை தேர்வு (Allowed Branches)</label>
+          <select id="filterSalesBranch" onchange="loadSalesDashboard(false)" class="w-full border-2 border-purple-200 rounded-xl p-2 text-xs font-extrabold text-purple-950 bg-purple-50/40">
+            <option value="0">🌐 அனுமதிக்கப்பட்ட அனைத்து கிளைகள்</option>
+          </select>
+        </div>
+        <div class="flex items-end gap-2">
+          <button type="button" onclick="loadSalesDashboard(true)" class="flex-1 py-2.5 px-3 rounded-xl bg-purple-900 hover:bg-purple-800 text-amber-300 font-black text-xs shadow cursor-pointer">🔄 புதுப்பி (Refresh)</button>
+          <button type="button" onclick="exportSalesCSV()" class="py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs cursor-pointer" title="Excel CSV">📥 Excel</button>
+          <button type="button" onclick="window.print()" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs cursor-pointer" title="Print">🖨️</button>
+        </div>
+      </div>
+      <div id="salesPeriodMeta" class="text-[11px] font-bold text-slate-600 bg-slate-100 px-3 py-2 rounded-xl"></div>
+    </div>
+  </section>
+
+  <main class="max-w-7xl mx-auto px-4 py-4 space-y-4">
+    <!-- 4 தாவல்கள் -->
+    <div class="flex flex-wrap gap-2 no-print">
+      <button type="button" id="sTabBtn_OVERVIEW" onclick="switchSalesTab('OVERVIEW')" class="px-4 py-2 rounded-xl border-2 text-xs font-black tab-active cursor-pointer">📊 1. 9 இலக்குகள் &amp; சாதனை (Target vs. Achieved)</button>
+      <button type="button" id="sTabBtn_RANKING" onclick="switchSalesTab('RANKING')" class="px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">🏆 2. கிளை வாரியான தரவரிசை (Leaderboard)</button>
+      <button type="button" id="sTabBtn_TARGETS" onclick="switchSalesTab('TARGETS')" class="hidden px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">🎯 3. கிளை இலக்கு நிர்ணயம் (Fix Targets)</button>
+      <button type="button" id="sTabBtn_ACCESS" onclick="switchSalesTab('ACCESS')" class="hidden px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">🔐 4. யூசர் &amp; கிளை அனுமதி (Access Control)</button>
+    </div>
+
+    <div id="salesLoadingBanner" class="hidden bg-amber-50 border border-amber-300 text-amber-900 p-4 rounded-2xl text-center font-bold text-xs">
+      ⏳ விற்பனை இலக்குகள் மற்றும் கிளை சாதனை விவரங்கள் கணக்கிடப்படுகின்றன...
+    </div>
+
+    <!-- தாவல் 1: 9 விற்பனை இலக்குகள் (Cards with Progress Bar & Daily Run Rate) -->
+    <section id="sTabPanel_OVERVIEW" class="space-y-4">
+      <div id="nineMetricsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- தாவல் 2: கிளை வாரியான முழு ஒப்பீட்டு அட்டவணை -->
+    <section id="sTabPanel_RANKING" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-4 py-3 bg-purple-50 border-b border-purple-100 flex justify-between items-center">
+        <h3 class="font-black text-purple-950 text-sm">🏆 கிளை வாரியான 9 பிரிவு சாதனை &amp; தரவரிசை</h3>
+        <span class="text-[11px] font-bold text-purple-700">இலக்கு எட்டிய சதவீதத்தின் அடிப்படையில் வரிசைப்படுத்தப்பட்டுள்ளது</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-[11px] text-left">
+          <thead class="bg-slate-800 text-white">
+            <tr>
+              <th class="p-2">Rank</th>
+              <th class="p-2">கிளை</th>
+              <th class="p-2 text-right">1. புதிய கடன்</th>
+              <th class="p-2 text-right">2. வட்டி வசூல்*</th>
+              <th class="p-2 text-right">3. கடன் இருப்பு உயர்வு</th>
+              <th class="p-2 text-right">4. நகை வாங்குதல்</th>
+              <th class="p-2 text-right">5. நகை விற்பனை</th>
+              <th class="p-2 text-right">6. GSS</th>
+              <th class="p-2 text-right">7. RD</th>
+              <th class="p-2 text-right">8. SI / FD</th>
+              <th class="p-2 text-right">9. புதிய வாடிக்கை</th>
+              <th class="p-2 text-right">சாதனை %</th>
+            </tr>
+          </thead>
+          <tbody id="salesRankingBody" class="divide-y divide-slate-200 font-mono"></tbody>
+        </table>
+      </div>
+      <div class="px-4 py-2 bg-slate-50 text-[10px] font-bold text-slate-500">
+        * குறிப்பு: «2. வட்டி வசூல்» பிரிவில் கணக்கு முடிக்கும்போது (Loan Closure) பெறப்பட்ட வட்டி சேர்க்கப்படவில்லை.
+      </div>
+    </section>
+
+    <!-- தாவல் 3: கிளை இலக்கு நிர்ணயம் (Fix Targets Form) -->
+    <section id="sTabPanel_TARGETS" class="hidden bg-white rounded-2xl border border-purple-200 shadow-sm overflow-hidden">
+      <div class="px-4 py-3 bg-purple-900 text-white flex flex-wrap justify-between items-center gap-2">
+        <div>
+          <h3 class="font-black text-amber-300 text-sm">🎯 கிளை வாரியான 9 விற்பனை இலக்குகள் நிர்ணயம் (<span id="targetMonthHeading">-</span>)</h3>
+          <p class="text-[11px] text-purple-200">அனைத்து கிளைகளுக்கும் இலக்குகளை உள்ளிட்டு ஒரே கிளிக்கில் சேமிக்கவும்</p>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" onclick="copyPreviousMonthTargets()" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs border border-white/25 cursor-pointer">📋 கடந்த மாத இலக்கை நகலெடு</button>
+          <button type="button" onclick="saveAllBranchTargets()" class="px-4 py-1.5 rounded-xl gold-badge font-black text-xs shadow cursor-pointer">💾 இலக்குகளைச் சேமி (Save Targets)</button>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-[11px] text-left">
+          <thead class="bg-slate-100 text-slate-800 font-extrabold border-b">
+            <tr>
+              <th class="p-2 min-w-[140px]">கிளை (Branch)</th>
+              <th class="p-2 min-w-[105px]">1. புதிய நகைக்கடன் (₹)</th>
+              <th class="p-2 min-w-[105px]">2. வட்டி வசூல்* (₹)</th>
+              <th class="p-2 min-w-[105px]">3. கடன் இருப்பு உயர்வு (₹)</th>
+              <th class="p-2 min-w-[105px]">4. நகை வாங்குதல் (₹)</th>
+              <th class="p-2 min-w-[105px]">5. நகை விற்பனை (₹)</th>
+              <th class="p-2 min-w-[100px]">6. GSS சேமிப்பு (₹)</th>
+              <th class="p-2 min-w-[100px]">7. RD சேமிப்பு (₹)</th>
+              <th class="p-2 min-w-[100px]">8. SI / FD (₹)</th>
+              <th class="p-2 min-w-[85px]">9. புதிய வாடிக்கை (Nos)</th>
+            </tr>
+          </thead>
+          <tbody id="targetEditorBody" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- தாவல் 4: Admin-க்கான யூசர் & கிளை அனுமதி கட்டுப்பாடு -->
+    <section id="sTabPanel_ACCESS" class="hidden bg-white rounded-2xl border border-indigo-200 shadow-sm overflow-hidden">
+      <div class="px-4 py-3 bg-indigo-950 text-white">
+        <h3 class="font-black text-amber-300 text-sm">🔐 Sales பக்கத்திற்கான யூசர் &amp; கிளை வாரியான அனுமதி கட்டுப்பாடு (Admin Only)</h3>
+        <p class="text-[11px] text-indigo-200">எந்தப் பணியாளர் Sales பக்கத்தைத் திறக்கலாம், யார் டார்கெட் நிர்ணயிக்கலாம், மற்றும் எந்தெந்தக் கிளைகளின் விவரங்களை மட்டும் பார்க்கலாம் என்பதை இங்கே அமைக்கவும்.</p>
+      </div>
+      <div id="staffAccessListContainer" class="divide-y divide-slate-200 p-4 space-y-3"></div>
+    </section>
+  </main>
+
+  <script>
+    let latestSalesData = null;
+    let activeSalesUser = null;
+
+    const METRIC_META = [
+      { key: 'new_gold_loan', title: '1. புதிய நகைக்கடன்', sub: 'புதிய கடன் பட்டுவாடா', isCount: false, color: 'purple' },
+      { key: 'regular_interest', title: '2. வட்டி வசூல்', sub: 'கணக்கு முடிப்பு வட்டி தவிர்த்து', isCount: false, color: 'emerald' },
+      { key: 'loan_portfolio_growth', title: '3. மொத்த கடன் இருப்பு உயர்வு', sub: 'நிகர கடன் போர்ட்ஃபோலியோ உயர்வு', isCount: false, color: 'indigo' },
+      { key: 'gold_purchase', title: '4. நகை வாங்குதல்', sub: 'பழைய தங்கம் கொள்முதல் (GP)', isCount: false, color: 'amber' },
+      { key: 'gold_sales', title: '5. நகை விற்பனை', sub: 'புதிய நகை விற்பனை (GS)', isCount: false, color: 'yellow' },
+      { key: 'gss_scheme', title: '6. நகை சேமிப்பு திட்டம்', sub: 'GSS மாதாந்திர வசூல்', isCount: false, color: 'teal' },
+      { key: 'rd_scheme', title: '7. தொடர் சேமிப்பு திட்டம்', sub: 'RD தொடர் வைப்பு', isCount: false, color: 'cyan' },
+      { key: 'si_scheme', title: '8. நிரந்தர சேமிப்பு திட்டம்', sub: 'SI / FD நிரந்தர வைப்பு', isCount: false, color: 'blue' },
+      { key: 'new_customers', title: '9. புதிய வாடிக்கையாளர்கள்', sub: 'புதிதாக இணைந்த நபர்கள்', isCount: true, color: 'rose' }
+    ];
+
+    function clearAllSalesAuth() {
+      try {
+        sessionStorage.removeItem('mg_sales_user');
+        localStorage.removeItem('mg_sales_user');
+        localStorage.setItem('mg_force_logout_ts', String(Date.now()));
+      } catch (e) {}
+    }
+
+    function logoutFromSales() {
+      clearAllSalesAuth();
+      document.body.innerHTML = '';
+      window.location.replace('/');
+    }
+
+    function detectSalesUser() {
+      try {
+        const forceTs = Number(localStorage.getItem('mg_force_logout_ts') || 0);
+        const rawSales = sessionStorage.getItem('mg_sales_user') || localStorage.getItem('mg_sales_user');
+        if (rawSales) {
+          const obj = JSON.parse(rawSales);
+          const ts = Number(obj._sales_ts || 0);
+          if (forceTs > 0 && ts > 0 && forceTs > ts) {
+            clearAllSalesAuth();
+            return null;
+          }
+          if (obj && obj.id) return obj;
+        }
+      } catch (e) {}
+
+      const keys = ['currentUser', 'mg_user', 'gold_user', 'staff_user', 'user'];
+      for (const k of keys) {
+        try {
+          const raw = sessionStorage.getItem(k) || localStorage.getItem(k);
+          if (raw) {
+            const obj = JSON.parse(raw);
+            if (obj && obj.id) return obj;
+          }
+        } catch (e) {}
+      }
+      return null;
+    }
+
+    function enforceSalesGuard() {
+      const u = detectSalesUser();
+      if (!u || !u.id) {
+        clearAllSalesAuth();
+        window.location.replace('/');
+        return null;
+      }
+      return u;
+    }
+
+    window.addEventListener('pagehide', () => {
+      const mainEl = document.querySelector('main');
+      if (mainEl) mainEl.style.visibility = 'hidden';
+    });
+
+    window.addEventListener('pageshow', () => {
+      const u = enforceSalesGuard();
+      if (u) {
+        const mainEl = document.querySelector('main');
+        if (mainEl) mainEl.style.visibility = 'visible';
+      }
+    });
+
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'mg_sales_user' || e.key === 'mg_force_logout_ts') {
+        enforceSalesGuard();
+      }
+    });
+
+    function fmtVal(val, isCount = false) {
+      const n = Number(val || 0);
+      if (isCount) return n.toLocaleString('en-IN') + ' நபர்கள்';
+      return '₹ ' + n.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+    }
+
+    function switchSalesTab(tabKey) {
+      ['OVERVIEW', 'RANKING', 'TARGETS', 'ACCESS'].forEach(k => {
+        const btn = document.getElementById('sTabBtn_' + k);
+        const panel = document.getElementById('sTabPanel_' + k);
+        if (btn && !btn.classList.contains('hidden')) {
+          btn.className = (k === tabKey)
+            ? 'px-4 py-2 rounded-xl border-2 text-xs font-black tab-active cursor-pointer'
+            : 'px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer';
+        }
+        if (panel) panel.classList.toggle('hidden', k !== tabKey);
+      });
+      if (tabKey === 'ACCESS') loadStaffAccessManager();
+    }
+
+    async function loadSalesDashboard(forceRefresh = false) {
+      const u = enforceSalesGuard();
+      if (!u) return;
+
+      const banner = document.getElementById('salesLoadingBanner');
+      banner.classList.remove('hidden');
+
+      const tMonth = document.getElementById('filterTargetMonth').value;
+      const bId = document.getElementById('filterSalesBranch').value || '0';
+
+      try {
+        const qs = new URLSearchParams({
+          staff_id: String(u.id),
+          target_month: tMonth,
+          branch_id: String(bId),
+          force_refresh: forceRefresh ? '1' : '0',
+          t: String(Date.now())
+        });
+        const res = await fetch('/api/sales/dashboard?' + qs.toString());
+        const data = await res.json();
+        if (!res.ok) {
+          if (res.status === 403) {
+            alert(data.detail || '⛔ அனுமதி இல்லை');
+            clearAllSalesAuth();
+            window.location.replace('/');
+            return;
+          }
+          throw new Error(data.detail || 'தரவு ஏற்றுவதில் பிழை');
+        }
+
+        latestSalesData = data;
+        renderSalesDashboard(data);
+      } catch (err) {
+        alert('❌ பிழை: ' + err.message);
+      } finally {
+        banner.classList.add('hidden');
+      }
+    }
+
+    function renderSalesDashboard(d) {
+      const perm = d.permissions || {};
+      const meta = d.meta || {};
+      document.getElementById('salesStaffBadge').innerText = `${perm.full_name} (${perm.role_key})`;
+      document.getElementById('salesPeriodMeta').innerText = `காலம்: ${meta.month_start} முதல் ${meta.month_end} | மீதமுள்ள நாட்கள்: ${meta.remaining_days}`;
+      document.getElementById('targetMonthHeading').innerText = meta.target_month;
+
+      // அனுமதிக்கேற்ப தாவல்களைக் காட்டுதல்
+      document.getElementById('sTabBtn_TARGETS').classList.toggle('hidden', !perm.can_set_targets);
+      document.getElementById('sTabBtn_ACCESS').classList.toggle('hidden', !perm.is_admin);
+
+      // அனுமதிக்கப்பட்ட கிளைகள் Dropdown
+      const sel = document.getElementById('filterSalesBranch');
+      const prevSel = sel.value;
+      sel.innerHTML = `<option value="0">🌐 அனுமதிக்கப்பட்ட அனைத்து கிளைகள் (${(d.branches || []).length})</option>`;
+      (d.branches || []).forEach(b => {
+        const opt = document.createElement('option');
+        opt.value = String(b.id);
+        opt.innerText = `🏪 ${b.branch_name} (${b.branch_code})`;
+        sel.appendChild(opt);
+      });
+      if (Array.from(sel.options).some(o => o.value === prevSel)) sel.value = prevSel;
+
+      // 1. 9 இலக்கு அட்டைகள்
+      const grid = document.getElementById('nineMetricsGrid');
+      const sum = d.summary || {};
+      const remDays = Math.max(1, Number(meta.remaining_days || 1));
+
+      grid.innerHTML = METRIC_META.map(m => {
+        const s = sum[m.key] || { target: 0, achieved: 0, pct: 0, shortfall: 0 };
+        const pctClamped = Math.min(100, Math.max(0, Number(s.pct || 0)));
+        const barColor = s.pct >= 100 ? 'bg-emerald-600' : (s.pct >= 70 ? 'bg-amber-500' : 'bg-rose-600');
+        const badgeColor = s.pct >= 100 ? 'bg-emerald-100 text-emerald-800' : (s.pct >= 70 ? 'bg-amber-100 text-amber-900' : 'bg-rose-100 text-rose-800');
+        const dailyReq = s.shortfall > 0 && meta.remaining_days > 0 ? Math.ceil(s.shortfall / remDays) : 0;
+
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2.5">
+            <div class="flex justify-between items-start gap-2">
+              <div>
+                <h4 class="font-black text-purple-950 text-sm">${m.title}</h4>
+                <p class="text-[11px] font-semibold text-slate-500">${m.sub}</p>
+              </div>
+              <span class="px-2.5 py-1 rounded-lg font-mono font-black text-xs ${badgeColor}">${Number(s.pct || 0).toFixed(1)}%</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 pt-1 text-xs">
+              <div class="bg-slate-50 p-2 rounded-xl border border-slate-100">
+                <div class="text-[10px] font-bold text-slate-500">இலக்கு (Target)</div>
+                <div class="font-mono font-black text-slate-800 mt-0.5">${fmtVal(s.target, m.isCount)}</div>
+              </div>
+              <div class="bg-purple-50/70 p-2 rounded-xl border border-purple-100">
+                <div class="text-[10px] font-bold text-purple-700">சாதனை (Achieved)</div>
+                <div class="font-mono font-black text-purple-950 mt-0.5">${fmtVal(s.achieved, m.isCount)}</div>
+              </div>
+            </div>
+
+            <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+              <div class="h-full ${barColor} transition-all duration-500" style="width:${pctClamped}%"></div>
+            </div>
+
+            <div class="flex justify-between items-center text-[11px] font-bold text-slate-600 pt-0.5">
+              <span>மீதி இலக்கு: <b class="text-slate-900">${fmtVal(s.shortfall, m.isCount)}</b></span>
+              ${dailyReq > 0 ? `<span class="text-indigo-700">தினசரி தேவை: <b>${fmtVal(dailyReq, m.isCount)}</b></span>` : '<span class="text-emerald-700">✅ இலக்கு எட்டப்பட்டது</span>'}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // 2. கிளை வாரியான Ranking அட்டவணை
+      const rBody = document.getElementById('salesRankingBody');
+      rBody.innerHTML = (d.branch_rows || []).map((r, idx) => {
+        const mt = r.metrics;
+        const cell = (obj, isCnt = false) => {
+          const a = Number(obj.achieved || 0);
+          const t = Number(obj.target || 0);
+          const aTxt = isCnt ? a : a.toLocaleString('en-IN');
+          const tTxt = t > 0 ? (isCnt ? ` / ${t}` : ` / ${t.toLocaleString('en-IN')}`) : '';
+          return `<div class="font-bold text-slate-900">${aTxt}</div><div class="text-[9px] text-slate-400">${tTxt || obj.extra}</div>`;
+        };
+        return `
+          <tr class="hover:bg-purple-50/60">
+            <td class="p-2 font-black text-purple-900">#${idx + 1}</td>
+            <td class="p-2 font-sans font-extrabold text-purple-950">${r.branch_name} <span class="text-[9px] text-slate-400">(${r.branch_code})</span></td>
+            <td class="p-2 text-right">${cell(mt.new_gold_loan)}</td>
+            <td class="p-2 text-right">${cell(mt.regular_interest)}</td>
+            <td class="p-2 text-right">${cell(mt.loan_portfolio_growth)}</td>
+            <td class="p-2 text-right">${cell(mt.gold_purchase)}</td>
+            <td class="p-2 text-right">${cell(mt.gold_sales)}</td>
+            <td class="p-2 text-right">${cell(mt.gss_scheme)}</td>
+            <td class="p-2 text-right">${cell(mt.rd_scheme)}</td>
+            <td class="p-2 text-right">${cell(mt.si_scheme)}</td>
+            <td class="p-2 text-right">${cell(mt.new_customers, true)}</td>
+            <td class="p-2 text-right font-black ${r.overall_pct >= 100 ? 'text-emerald-700' : 'text-indigo-700'}">${r.overall_pct}%</td>
+          </tr>
+        `;
+      }).join('');
+
+      // 3. டார்கெட் நிர்ணயப் படிவம்
+      const tBody = document.getElementById('targetEditorBody');
+      const sortedById = [...(d.branch_rows || [])].sort((a, b) => a.branch_id - b.branch_id);
+      tBody.innerHTML = sortedById.map(r => {
+        const mt = r.metrics;
+        const inp = (field, val, step = '100') =>
+          `<input type="number" step="${step}" data-branch="${r.branch_id}" data-field="${field}" value="${Number(val || 0)}" class="target-inp w-full border border-slate-300 rounded-lg px-2 py-1.5 font-mono font-bold text-right focus:border-purple-700 outline-none" />`;
+        return `
+          <tr class="hover:bg-purple-50/40">
+            <td class="p-2 font-extrabold text-purple-950">${r.branch_name} (${r.branch_code})</td>
+            <td class="p-1.5">${inp('new_gold_loan_target', mt.new_gold_loan.target)}</td>
+            <td class="p-1.5">${inp('regular_interest_target', mt.regular_interest.target)}</td>
+            <td class="p-1.5">${inp('loan_portfolio_growth_target', mt.loan_portfolio_growth.target)}</td>
+            <td class="p-1.5">${inp('gold_purchase_target', mt.gold_purchase.target)}</td>
+            <td class="p-1.5">${inp('gold_sales_target', mt.gold_sales.target)}</td>
+            <td class="p-1.5">${inp('gss_scheme_target', mt.gss_scheme.target)}</td>
+            <td class="p-1.5">${inp('rd_scheme_target', mt.rd_scheme.target)}</td>
+            <td class="p-1.5">${inp('si_scheme_target', mt.si_scheme.target)}</td>
+            <td class="p-1.5">${inp('new_customers_target', mt.new_customers.target, '1')}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function saveAllBranchTargets() {
+      const u = enforceSalesGuard();
+      if (!u) return;
+      const tMonth = document.getElementById('filterTargetMonth').value;
+      const byBranch = {};
+
+      document.querySelectorAll('.target-inp').forEach(inp => {
+        const bid = Number(inp.dataset.branch);
+        const fld = inp.dataset.field;
+        if (!byBranch[bid]) byBranch[bid] = { branch_id: bid };
+        byBranch[bid][fld] = Number(inp.value || 0);
+      });
+
+      try {
+        const res = await fetch('/api/sales/targets/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            staff_id: u.id,
+            target_month: tMonth,
+            targets: Object.values(byBranch)
+          })
+        });
+        const out = await res.json();
+        if (!res.ok) throw new Error(out.detail || 'சேமிப்புப் பிழை');
+        alert(out.message);
+        loadSalesDashboard(true);
+      } catch (err) {
+        alert('❌ பிழை: ' + err.message);
+      }
+    }
+
+    async function copyPreviousMonthTargets() {
+      const u = enforceSalesGuard();
+      if (!u) return;
+      const tMonth = document.getElementById('filterTargetMonth').value;
+      if (!confirm(`கடந்த மாத இலக்குகளை ${tMonth} மாதத்திற்கு நகலெடுக்கலாமா?`)) return;
+
+      try {
+        const res = await fetch('/api/sales/targets/copy-previous', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ staff_id: u.id, target_month: tMonth })
+        });
+        const out = await res.json();
+        if (!res.ok) throw new Error(out.detail || 'நகலெடுக்கும் பிழை');
+        alert(out.message);
+        loadSalesDashboard(true);
+      } catch (err) {
+        alert('❌ பிழை: ' + err.message);
+      }
+    }
+
+    // Admin: யூசர் & கிளை வாரியான அனுமதி மேலாண்மை
+    async function loadStaffAccessManager() {
+      const u = enforceSalesGuard();
+      if (!u) return;
+      const container = document.getElementById('staffAccessListContainer');
+      container.innerHTML = '<div class="text-center py-6 font-bold text-purple-800 text-xs">⏳ பணியாளர் பட்டியல் ஏற்றப்படுகிறது...</div>';
+
+      try {
+        const res = await fetch(`/api/sales/staff-access-list?staff_id=${u.id}&t=${Date.now()}`);
+        const out = await res.json();
+        if (!res.ok) throw new Error(out.detail || 'பிழை');
+
+        const branches = out.branches || [];
+        container.innerHTML = (out.users || []).map(st => {
+          const allowedBrs = Array.isArray(st.sales_allowed_branches) ? st.sales_allowed_branches.map(Number) : [];
+          const brChecksHtml = branches.map(b => {
+            const chk = allowedBrs.includes(Number(b.id)) ? 'checked' : '';
+            return `
+              <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-bold cursor-pointer">
+                <input type="checkbox" class="st-br-chk-${st.id}" value="${b.id}" ${chk} />
+                <span>${b.branch_name}</span>
+              </label>
+            `;
+          }).join('');
+
+          return `
+            <div class="p-3.5 rounded-2xl border border-slate-200 bg-white space-y-2.5">
+              <div class="flex flex-wrap justify-between items-center gap-2">
+                <div>
+                  <span class="font-black text-purple-950 text-sm">${st.full_name || st.username}</span>
+                  <span class="ml-2 px-2 py-0.5 rounded bg-purple-100 text-purple-900 text-[10px] font-extrabold">${st.role_key}</span>
+                </div>
+                <button type="button" onclick="saveSingleStaffSalesAccess(${st.id})" class="px-4 py-1.5 rounded-xl bg-purple-900 hover:bg-purple-800 text-amber-300 font-black text-xs cursor-pointer">
+                  💾 அனுமதி சேமி
+                </button>
+              </div>
+
+              <div class="flex flex-wrap gap-4 text-xs font-extrabold text-slate-800 bg-purple-50/60 p-2.5 rounded-xl">
+                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" id="st_acc_${st.id}" ${st.can_access_sales_hub ? 'checked' : ''} />
+                  <span>🎯 Sales பக்கம் அனுமதி</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" id="st_tgt_${st.id}" ${st.can_set_sales_targets ? 'checked' : ''} />
+                  <span>✏️ டார்கெட் நிர்ணயிக்கும் அனுமதி (Fix Targets)</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 cursor-pointer text-indigo-900">
+                  <input type="checkbox" id="st_all_${st.id}" ${st.can_view_all_sales_branches ? 'checked' : ''} />
+                  <span>🌐 அனைத்து கிளைகளையும் பார்க்கலாம் (All Branches)</span>
+                </label>
+              </div>
+
+              <div>
+                <div class="text-[11px] font-bold text-slate-500 mb-1.5">அல்லது குறிப்பிட்ட கிளைகளை மட்டும் தேர்வு செய்க:</div>
+                <div class="flex flex-wrap gap-1.5">${brChecksHtml}</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        container.innerHTML = `<div class="text-rose-600 font-bold text-xs p-4">❌ ${err.message}</div>`;
+      }
+    }
+
+    async function saveSingleStaffSalesAccess(targetUserId) {
+      const u = enforceSalesGuard();
+      if (!u) return;
+      const branchIds = Array.from(document.querySelectorAll(`.st-br-chk-${targetUserId}:checked`)).map(el => Number(el.value));
+
+      try {
+        const res = await fetch('/api/sales/staff-access/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            admin_id: u.id,
+            target_user_id: targetUserId,
+            can_access_sales_hub: document.getElementById(`st_acc_${targetUserId}`).checked,
+            can_set_sales_targets: document.getElementById(`st_tgt_${targetUserId}`).checked,
+            can_view_all_sales_branches: document.getElementById(`st_all_${targetUserId}`).checked,
+            sales_allowed_branches: branchIds
+          })
+        });
+        const out = await res.json();
+        if (!res.ok) throw new Error(out.detail || 'சேமிப்புப் பிழை');
+        alert(out.message);
+      } catch (err) {
+        alert('❌ பிழை: ' + err.message);
+      }
+    }
+
+    function exportSalesCSV() {
+      if (!latestSalesData) return;
+      const rows = [[
+        'Rank', 'Branch', 'New Loan Achieved', 'New Loan Target',
+        'Regular Interest Achieved', 'Regular Interest Target',
+        'AUM Growth Achieved', 'AUM Growth Target',
+        'Gold Purchase Achieved', 'Gold Purchase Target',
+        'Gold Sales Achieved', 'Gold Sales Target',
+        'GSS Achieved', 'GSS Target',
+        'RD Achieved', 'RD Target',
+        'SI Achieved', 'SI Target',
+        'New Customers Achieved', 'New Customers Target', 'Overall %'
+      ]];
+      (latestSalesData.branch_rows || []).forEach((r, idx) => {
+        const m = r.metrics;
+        rows.push([
+          idx + 1, r.branch_name,
+          m.new_gold_loan.achieved, m.new_gold_loan.target,
+          m.regular_interest.achieved, m.regular_interest.target,
+          m.loan_portfolio_growth.achieved, m.loan_portfolio_growth.target,
+          m.gold_purchase.achieved, m.gold_purchase.target,
+          m.gold_sales.achieved, m.gold_sales.target,
+          m.gss_scheme.achieved, m.gss_scheme.target,
+          m.rd_scheme.achieved, m.rd_scheme.target,
+          m.si_scheme.achieved, m.si_scheme.target,
+          m.new_customers.achieved, m.new_customers.target,
+          r.overall_pct
+        ]);
+      });
+      const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `Muthusise_Sales_Performance_${latestSalesData.meta?.target_month}.csv`;
+      a.click();
+    }
+
+    (function initSalesHub() {
+      activeSalesUser = enforceSalesGuard();
+      if (!activeSalesUser) return;
+      const nowIST = new Date(Date.now() + 5.5 * 3600 * 1000);
+      document.getElementById('filterTargetMonth').value = nowIST.toISOString().slice(0, 7);
+      loadSalesDashboard(false);
+    })();
+  </script>
+</body>
+</html>

@@ -34,6 +34,7 @@
       <div class="flex items-center gap-2">
         <span id="accStaffBadge" class="px-3 py-1.5 rounded-xl bg-white/10 text-xs font-bold text-amber-200 border border-white/20">HQ Admin</span>
         <a href="/" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold text-white border border-white/20">⬅ முகப்பு</a>
+        <button type="button" onclick="logoutFromAccounts()" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs font-black text-white border border-rose-400 cursor-pointer">🚪 Logout</button>
       </div>
     </div>
   </header>
@@ -327,8 +328,22 @@
     let latestReportData = null;
     let activeUser = null;
 
+    function clearAllAccountsAuth() {
+      try {
+        sessionStorage.removeItem('mg_accounts_user');
+        localStorage.removeItem('mg_accounts_user');
+        localStorage.setItem('mg_force_logout_ts', String(Date.now()));
+      } catch (e) {}
+    }
+
+    function logoutFromAccounts() {
+      clearAllAccountsAuth();
+      document.body.innerHTML = '';
+      window.location.replace('/');
+    }
+
     function isStrictAdminUser(u) {
-      if (!u) return false;
+      if (!u || typeof u !== 'object') return false;
       const role = String(u.role_key || '').trim().toUpperCase();
       const perms = u.permissions || {};
       return (
@@ -339,7 +354,23 @@
     }
 
     function detectLoggedUser() {
-      const keys = ['mg_accounts_user', 'currentUser', 'mg_user', 'gold_user', 'staff_user', 'user'];
+      try {
+        const forceLogoutTs = Number(localStorage.getItem('mg_force_logout_ts') || 0);
+        const rawAcc = sessionStorage.getItem('mg_accounts_user') || localStorage.getItem('mg_accounts_user');
+        if (rawAcc) {
+          const accObj = JSON.parse(rawAcc);
+          const accTs = Number(accObj._acc_ts || 0);
+          if (forceLogoutTs > 0 && accTs > 0 && forceLogoutTs > accTs) {
+            clearAllAccountsAuth();
+            return null;
+          }
+          if (accObj && (accObj.id || accObj.username)) {
+            return accObj;
+          }
+        }
+      } catch (e) {}
+
+      const keys = ['currentUser', 'mg_user', 'gold_user', 'staff_user', 'user'];
       for (const k of keys) {
         try {
           const raw = sessionStorage.getItem(k) || localStorage.getItem(k);
@@ -351,6 +382,39 @@
       }
       return null;
     }
+
+    function enforceAccountsGuard() {
+      const u = detectLoggedUser();
+      if (!isStrictAdminUser(u)) {
+        clearAllAccountsAuth();
+        document.body.innerHTML = '<div style="padding:40px;text-align:center;font-family:sans-serif;"><h2 style="color:#dc2626;font-size:20px;font-weight:900;">🔒 அமர்வு முடிவடைந்தது (Session Logged Out)</h2><p style="margin-top:8px;color:#334155;font-weight:bold;">மீண்டும் உள்நுழைந்து (Login) பார்க்கவும்...</p></div>';
+        window.location.replace('/');
+        return null;
+      }
+      return u;
+    }
+
+    // பக்கத்தை விட்டு வெளியேறும்போது (bfcache) கணக்கு விவரங்களை மறைத்தல்
+    window.addEventListener('pagehide', function() {
+      const mainEl = document.querySelector('main');
+      if (mainEl) mainEl.style.visibility = 'hidden';
+    });
+
+    // உலாவியின் Back / Forward பட்டன் அழுத்தும்போது மீண்டும் Login சரிபார்த்தல்
+    window.addEventListener('pageshow', function() {
+      const validU = enforceAccountsGuard();
+      if (validU) {
+        const mainEl = document.querySelector('main');
+        if (mainEl) mainEl.style.visibility = 'visible';
+      }
+    });
+
+    // மற்றொரு டேபில் Logout செய்தால் இந்த டேபையும் உடனே மூடுதல்
+    window.addEventListener('storage', function(e) {
+      if (e.key === 'mg_accounts_user' || e.key === 'mg_force_logout_ts') {
+        enforceAccountsGuard();
+      }
+    });
 
     function fmtINR(val) {
       const n = Number(val || 0);
@@ -400,6 +464,9 @@
     }
 
     async function loadFinancialStatements(forceRefresh = false) {
+      const validU = enforceAccountsGuard();
+      if (!validU) return;
+
       const banner = document.getElementById('loadingBanner');
       banner.classList.remove('hidden');
 
@@ -409,7 +476,7 @@
       const fromDate = document.getElementById('filterFromDate').value;
       const toDate = document.getElementById('filterToDate').value;
       const basis = document.getElementById('filterBasis').value;
-      const staffId = activeUser?.id || 0;
+      const staffId = validU.id || 0;
 
       try {
         const qs = new URLSearchParams({
@@ -598,11 +665,14 @@
     }
 
     async function saveOpeningBalanceForm() {
+      const validU = enforceAccountsGuard();
+      if (!validU) return;
+
       const sbVal = document.getElementById('filterScopeBranch').value || 'CONSOLIDATED:0';
       const [scope, branchIdStr] = sbVal.split(':');
 
       const payload = {
-        staff_id: activeUser?.id || 0,
+        staff_id: validU.id || 0,
         scope_type: scope,
         branch_id: Number(branchIdStr || 0),
         cutoff_date: document.getElementById('ob_cutoff_date').value,
@@ -645,12 +715,8 @@
     }
 
     (function initAccountsPage() {
-      activeUser = detectLoggedUser();
-      if (!isStrictAdminUser(activeUser)) {
-        document.body.innerHTML = '<div style="padding:40px;text-align:center;font-family:sans-serif;"><h2 style="color:#dc2626;font-size:20px;font-weight:900;">⛔ அனுமதி மறுக்கப்பட்டது</h2><p style="margin-top:8px;color:#334155;font-weight:bold;">அட்மின் (HQ Admin) மட்டுமே நிதி &amp; கணக்கியல் அறிக்கைகளைப் பார்க்க முடியும்.</p></div>';
-        setTimeout(() => { window.location.href = '/'; }, 1200);
-        return;
-      }
+      activeUser = enforceAccountsGuard();
+      if (!activeUser) return;
       document.getElementById('accStaffBadge').innerText = `${activeUser.full_name || activeUser.username} (${activeUser.role_key || 'ADMIN'})`;
       setQuickRange('FY');
     })();

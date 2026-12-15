@@ -12489,20 +12489,33 @@ def _clear_sales_cache():
 
 
 def _get_sales_user_permissions(staff_id: Optional[int]) -> dict:
+    import json as _py_json
+
     if not staff_id or int(staff_id) <= 0:
         return {"allowed": False}
     try:
-        res = (
-            supabase.table("mg_staff_users")
-            .select(
-                "id, full_name, username, role_key, branch_id, is_active, can_manage_users, "
-                "can_access_sales_hub, can_set_sales_targets, can_view_all_sales_branches, sales_allowed_branches"
+        try:
+            res = (
+                supabase.table("mg_staff_users")
+                .select(
+                    "id, full_name, username, role_key, branch_id, is_active, can_manage_users, "
+                    "can_access_sales_hub, can_set_sales_targets, can_view_all_sales_branches, sales_allowed_branches"
+                )
+                .eq("id", int(staff_id))
+                .limit(1)
+                .execute()
+                .data or []
             )
-            .eq("id", int(staff_id))
-            .limit(1)
-            .execute()
-            .data or []
-        )
+        except Exception:
+            res = (
+                supabase.table("mg_staff_users")
+                .select("id, full_name, username, role_key, branch_id, is_active, can_manage_users")
+                .eq("id", int(staff_id))
+                .limit(1)
+                .execute()
+                .data or []
+            )
+
         if not res:
             return {"allowed": False}
         u = res[0]
@@ -12525,7 +12538,7 @@ def _get_sales_user_permissions(staff_id: Optional[int]) -> dict:
         raw_brs = u.get("sales_allowed_branches") or []
         if isinstance(raw_brs, str):
             try:
-                raw_brs = json.loads(raw_brs)
+                raw_brs = _py_json.loads(raw_brs)
             except Exception:
                 raw_brs = []
 
@@ -12537,7 +12550,6 @@ def _get_sales_user_permissions(staff_id: Optional[int]) -> dict:
             except Exception:
                 pass
 
-        # குறிப்பிட்ட கிளைகள் எதுவும் தரப்படாமல் view_all=False எனில், அவருடைய சொந்தக் கிளை மட்டும்
         if not view_all and not allowed_branch_ids and u.get("branch_id"):
             allowed_branch_ids = [int(u["branch_id"])]
 
@@ -12581,19 +12593,32 @@ def get_sales_staff_access_list(staff_id: int = 0):
     if not perm.get("allowed") or not perm.get("is_admin"):
         raise HTTPException(status_code=403, detail="⛔ அட்மின் மட்டுமே யூசர் அனுமதிகளை மாற்ற முடியும்.")
 
-    users = (
-        supabase.table("mg_staff_users")
-        .select(
-            "id, full_name, username, role_key, branch_id, is_active, "
-            "can_access_sales_hub, can_set_sales_targets, can_view_all_sales_branches, sales_allowed_branches"
-        )
-        .eq("is_active", True)
-        .order("full_name", desc=False)
-        .execute()
-        .data or []
-    )
-    branches = supabase.table("mg_branches").select("id, branch_name, branch_code").order("id", desc=False).execute().data or []
-    return {"status": "success", "users": users, "branches": branches}
+    try:
+        try:
+            users = (
+                supabase.table("mg_staff_users")
+                .select(
+                    "id, full_name, username, role_key, branch_id, is_active, "
+                    "can_access_sales_hub, can_set_sales_targets, can_view_all_sales_branches, sales_allowed_branches"
+                )
+                .eq("is_active", True)
+                .order("full_name", desc=False)
+                .execute()
+                .data or []
+            )
+        except Exception:
+            users = (
+                supabase.table("mg_staff_users")
+                .select("id, full_name, username, role_key, branch_id, is_active")
+                .eq("is_active", True)
+                .order("full_name", desc=False)
+                .execute()
+                .data or []
+            )
+        branches = supabase.table("mg_branches").select("id, branch_name, branch_code").order("id", desc=False).execute().data or []
+        return {"status": "success", "users": users, "branches": branches}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"பணியாளர் பட்டியல் பிழை: {str(e)}")
 
 
 @app.post("/api/sales/staff-access/save")
@@ -12623,7 +12648,7 @@ def save_sales_staff_access(data: dict):
         _clear_sales_cache()
         return {"status": "success", "message": "✅ பணியாளரின் Sales & கிளை அனுமதிகள் வெற்றிகரமாகச் சேமிக்கப்பட்டன!"}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"அனுமதி சேமிப்புப் பிழை: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"அனுமதி சேமிப்புப் பிழை (SQL ALTER TABLE இயக்கப்பட்டுள்ளதா எனச் சரிபார்க்கவும்): {str(e)}")
 
 
 @app.post("/api/sales/targets/save")
@@ -12673,7 +12698,7 @@ def save_sales_targets(data: dict):
         _clear_sales_cache()
         return {"status": "success", "message": f"✅ {target_month} மாதத்திற்கான {len(upsert_list)} கிளைகளின் இலக்குகள் சேமிக்கப்பட்டன!"}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"இலக்கு சேமிப்புப் பிழை: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"இலக்கு சேமிப்புப் பிழை (mg_sales_targets அட்டவணை உள்ளதா எனச் சரிபார்க்கவும்): {str(e)}")
 
 
 @app.post("/api/sales/targets/copy-previous")
@@ -12684,42 +12709,47 @@ def copy_previous_month_sales_targets(data: dict):
         raise HTTPException(status_code=403, detail="⛔ இலக்குகளை நகலெடுக்க உங்களுக்கு அனுமதி இல்லை.")
 
     target_month = str(data.get("target_month") or "").strip()[:7]
-    if len(target_month) != 7:
+    if len(target_month) != 7 or "-" not in target_month:
         raise HTTPException(status_code=400, detail="மாதம் தவறானது.")
 
-    y, m = map(int, target_month.split("-"))
-    prev_y, prev_m = (y - 1, 12) if m == 1 else (y, m - 1)
-    prev_month = f"{prev_y:04d}-{prev_m:02d}"
+    try:
+        y, m = map(int, target_month.split("-"))
+        prev_y, prev_m = (y - 1, 12) if m == 1 else (y, m - 1)
+        prev_month = f"{prev_y:04d}-{prev_m:02d}"
 
-    prev_rows = supabase.table("mg_sales_targets").select("*").eq("target_month", prev_month).execute().data or []
-    if not prev_rows:
-        raise HTTPException(status_code=404, detail=f"முந்தைய மாதத்தில் ({prev_month}) பதிவு செய்யப்பட்ட இலக்குகள் எதுவும் இல்லை.")
+        prev_rows = supabase.table("mg_sales_targets").select("*").eq("target_month", prev_month).execute().data or []
+        if not prev_rows:
+            raise HTTPException(status_code=404, detail=f"முந்தைய மாதத்தில் ({prev_month}) பதிவு செய்யப்பட்ட இலக்குகள் எதுவும் இல்லை.")
 
-    now_iso = datetime.now(IST).isoformat()
-    copy_list = []
-    for r in prev_rows:
-        bid = int(r.get("branch_id") or 0)
-        if not perm.get("view_all_branches") and bid not in perm.get("allowed_branch_ids", []):
-            continue
-        copy_list.append({
-            "target_month": target_month,
-            "branch_id": bid,
-            "new_gold_loan_target": float(r.get("new_gold_loan_target") or 0),
-            "regular_interest_target": float(r.get("regular_interest_target") or 0),
-            "loan_portfolio_growth_target": float(r.get("loan_portfolio_growth_target") or 0),
-            "gold_purchase_target": float(r.get("gold_purchase_target") or 0),
-            "gold_sales_target": float(r.get("gold_sales_target") or 0),
-            "gss_scheme_target": float(r.get("gss_scheme_target") or 0),
-            "rd_scheme_target": float(r.get("rd_scheme_target") or 0),
-            "si_scheme_target": float(r.get("si_scheme_target") or 0),
-            "new_customers_target": int(r.get("new_customers_target") or 0),
-            "updated_by": staff_id,
-            "updated_at": now_iso,
-        })
+        now_iso = datetime.now(IST).isoformat()
+        copy_list = []
+        for r in prev_rows:
+            bid = int(r.get("branch_id") or 0)
+            if not perm.get("view_all_branches") and bid not in perm.get("allowed_branch_ids", []):
+                continue
+            copy_list.append({
+                "target_month": target_month,
+                "branch_id": bid,
+                "new_gold_loan_target": float(r.get("new_gold_loan_target") or 0),
+                "regular_interest_target": float(r.get("regular_interest_target") or 0),
+                "loan_portfolio_growth_target": float(r.get("loan_portfolio_growth_target") or 0),
+                "gold_purchase_target": float(r.get("gold_purchase_target") or 0),
+                "gold_sales_target": float(r.get("gold_sales_target") or 0),
+                "gss_scheme_target": float(r.get("gss_scheme_target") or 0),
+                "rd_scheme_target": float(r.get("rd_scheme_target") or 0),
+                "si_scheme_target": float(r.get("si_scheme_target") or 0),
+                "new_customers_target": int(r.get("new_customers_target") or 0),
+                "updated_by": staff_id,
+                "updated_at": now_iso,
+            })
 
-    supabase.table("mg_sales_targets").upsert(copy_list, on_conflict="target_month,branch_id").execute()
-    _clear_sales_cache()
-    return {"status": "success", "message": f"✅ {prev_month} மாத இலக்குகள் {target_month} மாதத்திற்கு நகலெடுக்கப்பட்டன!"}
+        supabase.table("mg_sales_targets").upsert(copy_list, on_conflict="target_month,branch_id").execute()
+        _clear_sales_cache()
+        return {"status": "success", "message": f"✅ {prev_month} மாத இலக்குகள் {target_month} மாதத்திற்கு நகலெடுக்கப்பட்டன!"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"நகலெடுக்கும் பிழை: {str(e)}")
 
 
 @app.get("/api/sales/dashboard")
@@ -12729,349 +12759,353 @@ def get_sales_dashboard(
     branch_id: int = 0,
     force_refresh: int = 0
 ):
-    perm = _get_sales_user_permissions(staff_id)
-    if not perm.get("allowed"):
-        raise HTTPException(status_code=403, detail="⛔ Sales பக்கத்தைப் பார்க்க உங்களுக்கு அனுமதி இல்லை.")
+    import calendar as _py_cal
 
-    now_ist = datetime.now(IST)
-    t_month = (target_month or now_ist.strftime("%Y-%m")).strip()[:7]
-    y, m = map(int, t_month.split("-"))
-    last_day = calendar.monthrange(y, m)[1]
-    m_start = f"{y:04d}-{m:02d}-01"
-    m_end = f"{y:04d}-{m:02d}-{last_day:02d}"
+    try:
+        perm = _get_sales_user_permissions(staff_id)
+        if not perm.get("allowed"):
+            raise HTTPException(status_code=403, detail="⛔ Sales பக்கத்தைப் பார்க்க உங்களுக்கு அனுமதி இல்லை.")
 
-    selected_bid = int(branch_id or 0)
-    view_all = perm.get("view_all_branches", False)
-    allowed_ids = perm.get("allowed_branch_ids", [])
-
-    if selected_bid > 0 and not view_all and selected_bid not in allowed_ids:
-        raise HTTPException(status_code=403, detail="⛔ இந்தக் கிளையின் விவரங்களைப் பார்க்க உங்களுக்கு அனுமதி இல்லை.")
-
-    cache_key = (perm["staff_id"], t_month, selected_bid, tuple(allowed_ids), view_all)
-    now_ts = time.time()
-    if not force_refresh and cache_key in _SALES_DASHBOARD_CACHE:
-        c_ts, c_val = _SALES_DASHBOARD_CACHE[cache_key]
-        if (now_ts - c_ts) < _SALES_CACHE_TTL:
-            return c_val
-
-    def _safe_q(tbl: str, cols: str, fallback_cols: str = "", paginated: bool = False):
+        now_ist = datetime.now(IST)
+        t_month = (target_month or now_ist.strftime("%Y-%m")).strip()[:7]
         try:
-            if paginated:
-                return _fetch_all_rows_paginated(tbl, cols, order_col="id", desc=False)
-            return supabase.table(tbl).select(cols).limit(5000).execute().data or []
+            y, m = map(int, t_month.split("-"))
         except Exception:
-            if fallback_cols:
-                try:
-                    if paginated:
-                        return _fetch_all_rows_paginated(tbl, fallback_cols, order_col="id", desc=False)
-                    return supabase.table(tbl).select(fallback_cols).limit(5000).execute().data or []
-                except Exception:
-                    return []
-            return []
+            y, m = now_ist.year, now_ist.month
+            t_month = f"{y:04d}-{m:02d}"
 
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        f_branches = ex.submit(lambda: _safe_q("mg_branches", "id, branch_name, branch_code"))
-        f_targets = ex.submit(lambda: supabase.table("mg_sales_targets").select("*").eq("target_month", t_month).execute().data or [])
-        f_loans = ex.submit(lambda: _safe_q(
-            "mg_gold_loans",
-            "id, branch_id, customer_id, status, transaction_date, closed_date, loan_amount, outstanding_principal, total_net_weight",
-            paginated=True
-        ))
-        f_reps = ex.submit(lambda: _safe_q(
-            "mg_loan_repayments",
-            "id, loan_id, branch_id, action_type, interest_paid, principal_paid, discount_amount, transaction_date",
-            paginated=True
-        ))
-        f_gp = ex.submit(lambda: _safe_q(
-            "mg_gold_purchases",
-            "id, branch_id, customer_id, transaction_date, total_net_weight, total_purchase_amount, status"
-        ))
-        f_gs = ex.submit(lambda: _safe_q(
-            "mg_gold_sales",
-            "id, branch_id, customer_id, transaction_date, net_weight, total_sale_amount"
-        ))
-        f_gss_acc = ex.submit(lambda: _safe_q(
-            "mg_customer_savings_accounts",
-            "id, branch_id, customer_id, monthly_amount, total_amount_paid, status, created_at",
-            fallback_cols="id, branch_id, customer_id, total_amount_paid, status, created_at"
-        ))
-        f_gss_tx = ex.submit(lambda: _safe_q(
-            "mg_savings_transactions",
-            "id, account_id, transaction_date, amount_paid"
-        ))
-        f_rd_acc = ex.submit(lambda: _safe_q(
-            "mg_rd_accounts",
-            "id, branch_id, customer_id, monthly_amount, total_amount_paid, status, created_at",
-            fallback_cols="id, branch_id, customer_id, total_amount_paid, status, created_at"
-        ))
-        f_rd_tx = ex.submit(lambda: _safe_q(
-            "mg_rd_transactions",
-            "id, rd_account_id, transaction_date, amount_paid"
-        ))
-        f_si_acc = ex.submit(lambda: _safe_q(
-            "mg_si_accounts",
-            "id, branch_id, customer_id, principal_amount, status, created_at"
-        ))
-        f_custs = ex.submit(lambda: _safe_q(
-            "mg_customers",
-            "id, branch_id, created_at",
-            fallback_cols="id, created_at",
-            paginated=True
-        ))
+        last_day = _py_cal.monthrange(y, m)[1]
+        m_start = f"{y:04d}-{m:02d}-01"
+        m_end = f"{y:04d}-{m:02d}-{last_day:02d}"
 
-        all_branches = f_branches.result()
-        target_rows = f_targets.result()
-        loans = f_loans.result()
-        reps = f_reps.result()
-        gps = f_gp.result()
-        gs_sales = f_gs.result()
-        gss_accs = f_gss_acc.result()
-        gss_txns = f_gss_tx.result()
-        rd_accs = f_rd_acc.result()
-        rd_txns = f_rd_tx.result()
-        si_accs = f_si_acc.result()
-        customers = f_custs.result()
+        selected_bid = int(branch_id or 0)
+        view_all = perm.get("view_all_branches", False)
+        allowed_ids = perm.get("allowed_branch_ids", [])
 
-    # அனுமதிக்கப்பட்ட கிளைகள் மட்டுமே
-    visible_branches = [
-        b for b in all_branches
-        if view_all or int(b["id"]) in allowed_ids
-    ]
-    visible_branch_ids = {int(b["id"]) for b in visible_branches}
-    target_map = {int(t["branch_id"]): t for t in target_rows}
+        if selected_bid > 0 and not view_all and selected_bid not in allowed_ids:
+            raise HTTPException(status_code=403, detail="⛔ இந்தக் கிளையின் விவரங்களைப் பார்க்க உங்களுக்கு அனுமதி இல்லை.")
 
-    # கடன் விவர வரைபடம் (கணக்கு முடிப்பு வட்டியைத் துல்லியமாகத் தவிர்க்க)
-    loan_info_map = {}
-    cust_branch_fallback = {}
-    for ln in loans:
-        if ln.get("id"):
-            loan_info_map[int(ln["id"])] = ln
-        if ln.get("customer_id") and ln.get("branch_id") and int(ln["customer_id"]) not in cust_branch_fallback:
-            cust_branch_fallback[int(ln["customer_id"])] = int(ln["branch_id"])
+        cache_key = (perm["staff_id"], t_month, selected_bid, tuple(allowed_ids), view_all)
+        now_ts = time.time()
+        if not force_refresh and cache_key in _SALES_DASHBOARD_CACHE:
+            c_ts, c_val = _SALES_DASHBOARD_CACHE[cache_key]
+            if (now_ts - c_ts) < _SALES_CACHE_TTL:
+                return c_val
 
-    for gp in gps:
-        if gp.get("customer_id") and gp.get("branch_id") and int(gp["customer_id"]) not in cust_branch_fallback:
-            cust_branch_fallback[int(gp["customer_id"])] = int(gp["branch_id"])
+        def _safe_q(tbl: str, cols: str, fallback_cols: str = "", paginated: bool = False):
+            try:
+                if paginated:
+                    return _fetch_all_rows_paginated(tbl, cols, order_col="id", desc=False)
+                return supabase.table(tbl).select(cols).limit(5000).execute().data or []
+            except Exception:
+                if fallback_cols:
+                    try:
+                        if paginated:
+                            return _fetch_all_rows_paginated(tbl, fallback_cols, order_col="id", desc=False)
+                        return supabase.table(tbl).select(fallback_cols).limit(5000).execute().data or []
+                    except Exception:
+                        return []
+                return []
 
-    gss_branch_map = {int(a["id"]): int(a.get("branch_id") or 0) for a in gss_accs if a.get("id")}
-    rd_branch_map = {int(a["id"]): int(a.get("branch_id") or 0) for a in rd_accs if a.get("id")}
+        def _fetch_targets_safe():
+            try:
+                return supabase.table("mg_sales_targets").select("*").eq("target_month", t_month).execute().data or []
+            except Exception:
+                return []
 
-    for a in gss_accs + rd_accs + si_accs:
-        if a.get("customer_id") and a.get("branch_id") and int(a["customer_id"]) not in cust_branch_fallback:
-            cust_branch_fallback[int(a["customer_id"])] = int(a["branch_id"])
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            f_branches = ex.submit(lambda: _safe_q("mg_branches", "id, branch_name, branch_code"))
+            f_targets = ex.submit(_fetch_targets_safe)
+            f_loans = ex.submit(lambda: _safe_q(
+                "mg_gold_loans",
+                "id, branch_id, customer_id, status, transaction_date, closed_date, loan_amount, outstanding_principal, total_net_weight",
+                paginated=True
+            ))
+            f_reps = ex.submit(lambda: _safe_q(
+                "mg_loan_repayments",
+                "id, loan_id, branch_id, action_type, interest_paid, principal_paid, discount_amount, transaction_date",
+                paginated=True
+            ))
+            f_gp = ex.submit(lambda: _safe_q(
+                "mg_gold_purchases",
+                "id, branch_id, customer_id, transaction_date, total_net_weight, total_purchase_amount, status"
+            ))
+            f_gs = ex.submit(lambda: _safe_q(
+                "mg_gold_sales",
+                "id, branch_id, customer_id, transaction_date, net_weight, total_sale_amount"
+            ))
+            f_gss_acc = ex.submit(lambda: _safe_q(
+                "mg_customer_savings_accounts",
+                "id, branch_id, customer_id, monthly_amount, total_amount_paid, status, created_at",
+                fallback_cols="id, branch_id, customer_id, total_amount_paid, status, created_at"
+            ))
+            f_gss_tx = ex.submit(lambda: _safe_q(
+                "mg_savings_transactions",
+                "id, account_id, transaction_date, amount_paid"
+            ))
+            f_rd_acc = ex.submit(lambda: _safe_q(
+                "mg_rd_accounts",
+                "id, branch_id, customer_id, monthly_amount, total_amount_paid, status, created_at",
+                fallback_cols="id, branch_id, customer_id, total_amount_paid, status, created_at"
+            ))
+            f_rd_tx = ex.submit(lambda: _safe_q(
+                "mg_rd_transactions",
+                "id, rd_account_id, transaction_date, amount_paid"
+            ))
+            f_si_acc = ex.submit(lambda: _safe_q(
+                "mg_si_accounts",
+                "id, branch_id, customer_id, principal_amount, status, created_at"
+            ))
+            f_custs = ex.submit(lambda: _safe_q(
+                "mg_customers",
+                "id, branch_id, created_at",
+                fallback_cols="id, created_at",
+                paginated=True
+            ))
 
-    def _in_m(d_val: Any) -> bool:
-        ds = str(d_val or "").strip()[:10]
-        return bool(ds) and (m_start <= ds <= m_end)
+            all_branches = f_branches.result()
+            target_rows = f_targets.result()
+            loans = f_loans.result()
+            reps = f_reps.result()
+            gps = f_gp.result()
+            gs_sales = f_gs.result()
+            gss_accs = f_gss_acc.result()
+            gss_txns = f_gss_tx.result()
+            rd_accs = f_rd_acc.result()
+            rd_txns = f_rd_tx.result()
+            si_accs = f_si_acc.result()
+            customers = f_custs.result()
 
-    def _before_m(d_val: Any) -> bool:
-        ds = str(d_val or "").strip()[:10]
-        return bool(ds) and (ds < m_start)
-
-    def _upto_m(d_val: Any) -> bool:
-        ds = str(d_val or "").strip()[:10]
-        return bool(ds) and (ds <= m_end)
-
-    # கிளை வாரியாக 9 பிரிவுகளின் இலக்கு & சாதனை (Target vs Achieved)
-    branch_rows = []
-    for br in visible_branches:
-        bid = int(br["id"])
-        t_rec = target_map.get(bid, {})
-
-        # 1. புதிய நகைக்கடன் (New Gold Loan)
-        new_loans_list = [
-            l for l in loans
-            if int(l.get("branch_id") or 0) == bid
-            and str(l.get("status") or "").upper() != "CANCELLED"
-            and _in_m(l.get("transaction_date"))
+        visible_branches = [
+            b for b in all_branches
+            if view_all or int(b["id"]) in allowed_ids
         ]
-        ach_new_loan = round(sum(float(l.get("loan_amount") or 0) for l in new_loans_list), 2)
-        ach_new_loan_wt = round(sum(float(l.get("total_net_weight") or 0) for l in new_loans_list), 3)
-        ach_new_loan_cnt = len(new_loans_list)
+        target_map = {int(t["branch_id"]): t for t in target_rows}
 
-        # 2. வட்டி வசூல் - கணக்கு முடிக்கும் போது பெறும் வட்டி இதில் சேராது (Regular Interest Only)
-        ach_reg_interest = 0.0
-        for rp in reps:
-            if int(rp.get("branch_id") or 0) != bid or not _in_m(rp.get("transaction_date")):
-                continue
-            act_up = str(rp.get("action_type") or "").strip().upper()
-            # கணக்கு முடிப்பு (CLOSE / CLOSURE / AUCTION_CLOSE) வட்டியைத் தவிர்த்தல்
-            if "CLOSE" in act_up or "CLOSURE" in act_up:
-                continue
-            ln_obj = loan_info_map.get(int(rp.get("loan_id") or 0))
-            if ln_obj and str(ln_obj.get("status") or "").upper() == "CLOSED":
-                c_dt = str(ln_obj.get("closed_date") or "")[:10]
-                t_dt = str(rp.get("transaction_date") or "")[:10]
-                if c_dt and t_dt and c_dt == t_dt and float(rp.get("principal_paid") or 0) > 0:
+        loan_info_map = {}
+        cust_branch_fallback = {}
+        for ln in loans:
+            if ln.get("id"):
+                loan_info_map[int(ln["id"])] = ln
+            if ln.get("customer_id") and ln.get("branch_id") and int(ln["customer_id"]) not in cust_branch_fallback:
+                cust_branch_fallback[int(ln["customer_id"])] = int(ln["branch_id"])
+
+        for gp in gps:
+            if gp.get("customer_id") and gp.get("branch_id") and int(gp["customer_id"]) not in cust_branch_fallback:
+                cust_branch_fallback[int(gp["customer_id"])] = int(gp["branch_id"])
+
+        gss_branch_map = {int(a["id"]): int(a.get("branch_id") or 0) for a in gss_accs if a.get("id")}
+        rd_branch_map = {int(a["id"]): int(a.get("branch_id") or 0) for a in rd_accs if a.get("id")}
+
+        for a in gss_accs + rd_accs + si_accs:
+            if a.get("customer_id") and a.get("branch_id") and int(a["customer_id"]) not in cust_branch_fallback:
+                cust_branch_fallback[int(a["customer_id"])] = int(a["branch_id"])
+
+        def _in_m(d_val: Any) -> bool:
+            ds = str(d_val or "").strip()[:10]
+            return bool(ds) and (m_start <= ds <= m_end)
+
+        def _before_m(d_val: Any) -> bool:
+            ds = str(d_val or "").strip()[:10]
+            return bool(ds) and (ds < m_start)
+
+        branch_rows = []
+        for br in visible_branches:
+            bid = int(br["id"])
+            t_rec = target_map.get(bid, {})
+
+            # 1. புதிய நகைக்கடன்
+            new_loans_list = [
+                l for l in loans
+                if int(l.get("branch_id") or 0) == bid
+                and str(l.get("status") or "").upper() != "CANCELLED"
+                and _in_m(l.get("transaction_date"))
+            ]
+            ach_new_loan = round(sum(float(l.get("loan_amount") or 0) for l in new_loans_list), 2)
+            ach_new_loan_wt = round(sum(float(l.get("total_net_weight") or 0) for l in new_loans_list), 3)
+            ach_new_loan_cnt = len(new_loans_list)
+
+            # 2. வட்டி வசூல் - கணக்கு முடிக்கும் போது பெறும் வட்டி இதில் சேராது
+            ach_reg_interest = 0.0
+            for rp in reps:
+                if int(rp.get("branch_id") or 0) != bid or not _in_m(rp.get("transaction_date")):
                     continue
-            net_int = max(0.0, float(rp.get("interest_paid") or 0) - float(rp.get("discount_amount") or 0))
-            ach_reg_interest += net_int
-        ach_reg_interest = round(ach_reg_interest, 2)
+                act_up = str(rp.get("action_type") or "").strip().upper()
+                if "CLOSE" in act_up or "CLOSURE" in act_up:
+                    continue
+                ln_obj = loan_info_map.get(int(rp.get("loan_id") or 0))
+                if ln_obj and str(ln_obj.get("status") or "").upper() == "CLOSED":
+                    c_dt = str(ln_obj.get("closed_date") or "")[:10]
+                    t_dt = str(rp.get("transaction_date") or "")[:10]
+                    if c_dt and t_dt and c_dt == t_dt and float(rp.get("principal_paid") or 0) > 0:
+                        continue
+                net_int = max(0.0, float(rp.get("interest_paid") or 0) - float(rp.get("discount_amount") or 0))
+                ach_reg_interest += net_int
+            ach_reg_interest = round(ach_reg_interest, 2)
 
-        # 3. மொத்த கடன் இருப்பு உயர்வு (Net Loan Portfolio / AUM Growth)
-        disb_before = sum(
-            float(l.get("loan_amount") or 0) for l in loans
-            if int(l.get("branch_id") or 0) == bid and str(l.get("status") or "").upper() != "CANCELLED" and _before_m(l.get("transaction_date"))
-        )
-        prin_rep_before = sum(
-            float(r.get("principal_paid") or 0) for r in reps
-            if int(r.get("branch_id") or 0) == bid and _before_m(r.get("transaction_date"))
-        )
-        opening_aum = round(max(0.0, disb_before - prin_rep_before), 2)
+            # 3. மொத்த கடன் இருப்பு உயர்வு
+            disb_before = sum(
+                float(l.get("loan_amount") or 0) for l in loans
+                if int(l.get("branch_id") or 0) == bid and str(l.get("status") or "").upper() != "CANCELLED" and _before_m(l.get("transaction_date"))
+            )
+            prin_rep_before = sum(
+                float(r.get("principal_paid") or 0) for r in reps
+                if int(r.get("branch_id") or 0) == bid and _before_m(r.get("transaction_date"))
+            )
+            opening_aum = round(max(0.0, disb_before - prin_rep_before), 2)
 
-        prin_rep_in_m = sum(
-            float(r.get("principal_paid") or 0) for r in reps
-            if int(r.get("branch_id") or 0) == bid and _in_m(r.get("transaction_date"))
-        )
-        closing_aum = round(max(0.0, opening_aum + ach_new_loan - prin_rep_in_m), 2)
-        ach_aum_growth = round(closing_aum - opening_aum, 2)
+            prin_rep_in_m = sum(
+                float(r.get("principal_paid") or 0) for r in reps
+                if int(r.get("branch_id") or 0) == bid and _in_m(r.get("transaction_date"))
+            )
+            closing_aum = round(max(0.0, opening_aum + ach_new_loan - prin_rep_in_m), 2)
+            ach_aum_growth = round(closing_aum - opening_aum, 2)
 
-        # 4. நகை வாங்குதல் (Old Gold Purchase / GP)
-        gp_list = [
-            g for g in gps
-            if int(g.get("branch_id") or 0) == bid
-            and str(g.get("status") or "").upper() != "CANCELLED"
-            and _in_m(g.get("transaction_date"))
+            # 4. நகை வாங்குதல்
+            gp_list = [
+                g for g in gps
+                if int(g.get("branch_id") or 0) == bid
+                and str(g.get("status") or "").upper() != "CANCELLED"
+                and _in_m(g.get("transaction_date"))
+            ]
+            ach_gold_purchase = round(sum(float(g.get("total_purchase_amount") or 0) for g in gp_list), 2)
+            ach_gp_wt = round(sum(float(g.get("total_net_weight") or 0) for g in gp_list), 3)
+
+            # 5. நகை விற்பனை
+            gs_list = [
+                s for s in gs_sales
+                if int(s.get("branch_id") or 0) == bid and _in_m(s.get("transaction_date"))
+            ]
+            ach_gold_sales = round(sum(float(s.get("total_sale_amount") or 0) for s in gs_list), 2)
+            ach_gs_wt = round(sum(float(s.get("net_weight") or 0) for s in gs_list), 3)
+
+            # 6. நகை சேமிப்பு திட்டம் (GSS)
+            gss_tx_sum = sum(
+                float(tx.get("amount_paid") or 0) for tx in gss_txns
+                if gss_branch_map.get(int(tx.get("account_id") or 0)) == bid and _in_m(tx.get("transaction_date"))
+            )
+            gss_new_accs = [
+                a for a in gss_accs
+                if int(a.get("branch_id") or 0) == bid and _in_m(a.get("created_at"))
+            ]
+            if gss_tx_sum <= 0 and gss_new_accs:
+                gss_tx_sum = sum(float(a.get("monthly_amount") or a.get("total_amount_paid") or 0) for a in gss_new_accs)
+            ach_gss = round(gss_tx_sum, 2)
+
+            # 7. தொடர் சேமிப்பு திட்டம் (RD)
+            rd_tx_sum = sum(
+                float(tx.get("amount_paid") or 0) for tx in rd_txns
+                if rd_branch_map.get(int(tx.get("rd_account_id") or 0)) == bid and _in_m(tx.get("transaction_date"))
+            )
+            rd_new_accs = [
+                a for a in rd_accs
+                if int(a.get("branch_id") or 0) == bid and _in_m(a.get("created_at"))
+            ]
+            if rd_tx_sum <= 0 and rd_new_accs:
+                rd_tx_sum = sum(float(a.get("monthly_amount") or a.get("total_amount_paid") or 0) for a in rd_new_accs)
+            ach_rd = round(rd_tx_sum, 2)
+
+            # 8. நிரந்தர சேமிப்பு திட்டம் (SI / FD)
+            si_new_accs = [
+                a for a in si_accs
+                if int(a.get("branch_id") or 0) == bid and _in_m(a.get("created_at"))
+            ]
+            ach_si = round(sum(float(a.get("principal_amount") or 0) for a in si_new_accs), 2)
+
+            # 9. புதிய வாடிக்கையாளர்கள்
+            new_cust_cnt = 0
+            for c in customers:
+                if not _in_m(c.get("created_at")):
+                    continue
+                c_bid = int(c.get("branch_id") or 0) or cust_branch_fallback.get(int(c.get("id") or 0), 0)
+                if c_bid == bid:
+                    new_cust_cnt += 1
+
+            t_new_loan = float(t_rec.get("new_gold_loan_target") or 0)
+            t_reg_int = float(t_rec.get("regular_interest_target") or 0)
+            t_aum_grw = float(t_rec.get("loan_portfolio_growth_target") or 0)
+            t_gp = float(t_rec.get("gold_purchase_target") or 0)
+            t_gs = float(t_rec.get("gold_sales_target") or 0)
+            t_gss = float(t_rec.get("gss_scheme_target") or 0)
+            t_rd = float(t_rec.get("rd_scheme_target") or 0)
+            t_si = float(t_rec.get("si_scheme_target") or 0)
+            t_cust = int(t_rec.get("new_customers_target") or 0)
+
+            pcts = []
+            pairs = [
+                (ach_new_loan, t_new_loan),
+                (ach_reg_interest, t_reg_int),
+                (max(0.0, ach_aum_growth), t_aum_grw),
+                (ach_gold_purchase, t_gp),
+                (ach_gold_sales, t_gs),
+                (ach_gss, t_gss),
+                (ach_rd, t_rd),
+                (ach_si, t_si),
+                (float(new_cust_cnt), float(t_cust)),
+            ]
+            for a_v, t_v in pairs:
+                if t_v > 0:
+                    pcts.append(min(150.0, (a_v / t_v) * 100.0))
+            overall_pct = round(sum(pcts) / len(pcts), 1) if pcts else 0.0
+
+            branch_rows.append({
+                "branch_id": bid,
+                "branch_code": br.get("branch_code") or "BR",
+                "branch_name": br.get("branch_name") or f"Branch #{bid}",
+                "overall_pct": overall_pct,
+                "metrics": {
+                    "new_gold_loan": {"target": t_new_loan, "achieved": ach_new_loan, "extra": f"{ach_new_loan_cnt} கடன் | {ach_new_loan_wt:.2f}g"},
+                    "regular_interest": {"target": t_reg_int, "achieved": ach_reg_interest, "extra": "முடிப்பு வட்டி தவிர்த்து"},
+                    "loan_portfolio_growth": {"target": t_aum_grw, "achieved": ach_aum_growth, "extra": f"ஆரம்பம்: ₹{opening_aum:,.0f} ➔ ₹{closing_aum:,.0f}"},
+                    "gold_purchase": {"target": t_gp, "achieved": ach_gold_purchase, "extra": f"{ach_gp_wt:.2f}g"},
+                    "gold_sales": {"target": t_gs, "achieved": ach_gold_sales, "extra": f"{ach_gs_wt:.2f}g"},
+                    "gss_scheme": {"target": t_gss, "achieved": ach_gss, "extra": f"{len(gss_new_accs)} புதிய கணக்கு"},
+                    "rd_scheme": {"target": t_rd, "achieved": ach_rd, "extra": f"{len(rd_new_accs)} புதிய கணக்கு"},
+                    "si_scheme": {"target": t_si, "achieved": ach_si, "extra": f"{len(si_new_accs)} புதிய வைப்பு"},
+                    "new_customers": {"target": t_cust, "achieved": new_cust_cnt, "extra": "நபர்கள்"},
+                }
+            })
+
+        ranked_branches = sorted(branch_rows, key=lambda x: (x["overall_pct"], x["metrics"]["new_gold_loan"]["achieved"]), reverse=True)
+
+        scope_rows = [r for r in branch_rows if selected_bid == 0 or r["branch_id"] == selected_bid]
+        metric_keys = [
+            "new_gold_loan", "regular_interest", "loan_portfolio_growth",
+            "gold_purchase", "gold_sales", "gss_scheme", "rd_scheme", "si_scheme", "new_customers"
         ]
-        ach_gold_purchase = round(sum(float(g.get("total_purchase_amount") or 0) for g in gp_list), 2)
-        ach_gp_wt = round(sum(float(g.get("total_net_weight") or 0) for g in gp_list), 3)
-
-        # 5. நகை விற்பனை (Gold Sales)
-        gs_list = [
-            s for s in gs_sales
-            if int(s.get("branch_id") or 0) == bid and _in_m(s.get("transaction_date"))
-        ]
-        ach_gold_sales = round(sum(float(s.get("total_sale_amount") or 0) for s in gs_list), 2)
-        ach_gs_wt = round(sum(float(s.get("net_weight") or 0) for s in gs_list), 3)
-
-        # 6. நகை சேமிப்பு திட்டம் (GSS)
-        gss_tx_sum = sum(
-            float(tx.get("amount_paid") or 0) for tx in gss_txns
-            if gss_branch_map.get(int(tx.get("account_id") or 0)) == bid and _in_m(tx.get("transaction_date"))
-        )
-        gss_new_accs = [
-            a for a in gss_accs
-            if int(a.get("branch_id") or 0) == bid and _in_m(a.get("created_at"))
-        ]
-        if gss_tx_sum <= 0 and gss_new_accs:
-            gss_tx_sum = sum(float(a.get("monthly_amount") or a.get("total_amount_paid") or 0) for a in gss_new_accs)
-        ach_gss = round(gss_tx_sum, 2)
-
-        # 7. தொடர் சேமிப்பு திட்டம் (RD)
-        rd_tx_sum = sum(
-            float(tx.get("amount_paid") or 0) for tx in rd_txns
-            if rd_branch_map.get(int(tx.get("rd_account_id") or 0)) == bid and _in_m(tx.get("transaction_date"))
-        )
-        rd_new_accs = [
-            a for a in rd_accs
-            if int(a.get("branch_id") or 0) == bid and _in_m(a.get("created_at"))
-        ]
-        if rd_tx_sum <= 0 and rd_new_accs:
-            rd_tx_sum = sum(float(a.get("monthly_amount") or a.get("total_amount_paid") or 0) for a in rd_new_accs)
-        ach_rd = round(rd_tx_sum, 2)
-
-        # 8. நிரந்தர சேமிப்பு திட்டம் (SI / FD)
-        si_new_accs = [
-            a for a in si_accs
-            if int(a.get("branch_id") or 0) == bid and _in_m(a.get("created_at"))
-        ]
-        ach_si = round(sum(float(a.get("principal_amount") or 0) for a in si_new_accs), 2)
-
-        # 9. புதிய வாடிக்கையாளர்கள் (New Customers)
-        new_cust_cnt = 0
-        for c in customers:
-            if not _in_m(c.get("created_at")):
-                continue
-            c_bid = int(c.get("branch_id") or 0) or cust_branch_fallback.get(int(c.get("id") or 0), 0)
-            if c_bid == bid:
-                new_cust_cnt += 1
-
-        # Targets
-        t_new_loan = float(t_rec.get("new_gold_loan_target") or 0)
-        t_reg_int = float(t_rec.get("regular_interest_target") or 0)
-        t_aum_grw = float(t_rec.get("loan_portfolio_growth_target") or 0)
-        t_gp = float(t_rec.get("gold_purchase_target") or 0)
-        t_gs = float(t_rec.get("gold_sales_target") or 0)
-        t_gss = float(t_rec.get("gss_scheme_target") or 0)
-        t_rd = float(t_rec.get("rd_scheme_target") or 0)
-        t_si = float(t_rec.get("si_scheme_target") or 0)
-        t_cust = int(t_rec.get("new_customers_target") or 0)
-
-        # ஒட்டுமொத்த சாதனை சதவீதம் (Weighted / Active Targets Average %)
-        pcts = []
-        pairs = [
-            (ach_new_loan, t_new_loan),
-            (ach_reg_interest, t_reg_int),
-            (max(0.0, ach_aum_growth), t_aum_grw),
-            (ach_gold_purchase, t_gp),
-            (ach_gold_sales, t_gs),
-            (ach_gss, t_gss),
-            (ach_rd, t_rd),
-            (ach_si, t_si),
-            (float(new_cust_cnt), float(t_cust)),
-        ]
-        for a_v, t_v in pairs:
-            if t_v > 0:
-                pcts.append(min(150.0, (a_v / t_v) * 100.0))
-        overall_pct = round(sum(pcts) / len(pcts), 1) if pcts else 0.0
-
-        branch_rows.append({
-            "branch_id": bid,
-            "branch_code": br.get("branch_code") or "BR",
-            "branch_name": br.get("branch_name") or f"Branch #{bid}",
-            "overall_pct": overall_pct,
-            "metrics": {
-                "new_gold_loan": {"target": t_new_loan, "achieved": ach_new_loan, "extra": f"{ach_new_loan_cnt} கடன் | {ach_new_loan_wt:.2f}g"},
-                "regular_interest": {"target": t_reg_int, "achieved": ach_reg_interest, "extra": "முடிப்பு வட்டி தவிர்த்து"},
-                "loan_portfolio_growth": {"target": t_aum_grw, "achieved": ach_aum_growth, "extra": f"ஆரம்பம்: ₹{opening_aum:,.0f} ➔ ₹{closing_aum:,.0f}"},
-                "gold_purchase": {"target": t_gp, "achieved": ach_gold_purchase, "extra": f"{ach_gp_wt:.2f}g"},
-                "gold_sales": {"target": t_gs, "achieved": ach_gold_sales, "extra": f"{ach_gs_wt:.2f}g"},
-                "gss_scheme": {"target": t_gss, "achieved": ach_gss, "extra": f"{len(gss_new_accs)} புதிய கணக்கு"},
-                "rd_scheme": {"target": t_rd, "achieved": ach_rd, "extra": f"{len(rd_new_accs)} புதிய கணக்கு"},
-                "si_scheme": {"target": t_si, "achieved": ach_si, "extra": f"{len(si_new_accs)} புதிய வைப்பு"},
-                "new_customers": {"target": t_cust, "achieved": new_cust_cnt, "extra": "நபர்கள்"},
+        summary = {}
+        for mk in metric_keys:
+            t_sum = round(sum(float(r["metrics"][mk]["target"] or 0) for r in scope_rows), 2)
+            a_sum = round(sum(float(r["metrics"][mk]["achieved"] or 0) for r in scope_rows), 2)
+            pct = round((a_sum / t_sum) * 100.0, 1) if t_sum > 0 else 0.0
+            summary[mk] = {
+                "target": int(t_sum) if mk == "new_customers" else t_sum,
+                "achieved": int(a_sum) if mk == "new_customers" else a_sum,
+                "pct": pct,
+                "shortfall": round(max(0.0, t_sum - a_sum), 2),
             }
-        })
 
-    # Ranking வரிசைப்படுத்தல்
-    ranked_branches = sorted(branch_rows, key=lambda x: (x["overall_pct"], x["metrics"]["new_gold_loan"]["achieved"]), reverse=True)
+        today_d = now_ist.date()
+        m_end_d = datetime.strptime(m_end, "%Y-%m-%d").date()
+        remaining_days = max(1, (m_end_d - today_d).days + 1) if today_d <= m_end_d else 0
 
-    # தேர்ந்தெடுக்கப்பட்ட கிளை அல்லது அனுமதிக்கப்பட்ட அனைத்து கிளைகளின் மொத்தச் சுருக்கம்
-    scope_rows = [r for r in branch_rows if selected_bid == 0 or r["branch_id"] == selected_bid]
-    metric_keys = [
-        "new_gold_loan", "regular_interest", "loan_portfolio_growth",
-        "gold_purchase", "gold_sales", "gss_scheme", "rd_scheme", "si_scheme", "new_customers"
-    ]
-    summary = {}
-    for mk in metric_keys:
-        t_sum = round(sum(float(r["metrics"][mk]["target"] or 0) for r in scope_rows), 2)
-        a_sum = round(sum(float(r["metrics"][mk]["achieved"] or 0) for r in scope_rows), 2)
-        pct = round((a_sum / t_sum) * 100.0, 1) if t_sum > 0 else 0.0
-        summary[mk] = {
-            "target": int(t_sum) if mk == "new_customers" else t_sum,
-            "achieved": int(a_sum) if mk == "new_customers" else a_sum,
-            "pct": pct,
-            "shortfall": round(max(0.0, t_sum - a_sum), 2),
+        out = {
+            "status": "success",
+            "permissions": perm,
+            "meta": {
+                "target_month": t_month,
+                "month_start": m_start,
+                "month_end": m_end,
+                "selected_branch_id": selected_bid,
+                "remaining_days": remaining_days,
+            },
+            "branches": visible_branches,
+            "summary": summary,
+            "branch_rows": ranked_branches,
         }
-
-    # மாதத்தின் மீதமுள்ள நாட்கள் (Run Rate கணக்கீட்டிற்கு)
-    today_d = now_ist.date()
-    m_end_d = datetime.strptime(m_end, "%Y-%m-%d").date()
-    remaining_days = max(1, (m_end_d - today_d).days + 1) if today_d <= m_end_d else 0
-
-    out = {
-        "status": "success",
-        "permissions": perm,
-        "meta": {
-            "target_month": t_month,
-            "month_start": m_start,
-            "month_end": m_end,
-            "selected_branch_id": selected_bid,
-            "remaining_days": remaining_days,
-        },
-        "branches": visible_branches,
-        "summary": summary,
-        "branch_rows": ranked_branches,
-    }
-    _SALES_DASHBOARD_CACHE[cache_key] = (now_ts, out)
-    return out
+        _SALES_DASHBOARD_CACHE[cache_key] = (now_ts, out)
+        return out
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Sales Dashboard பிழை: {str(e)}")

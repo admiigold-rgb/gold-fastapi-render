@@ -2961,7 +2961,7 @@ PACKET_SAFE_COLS = (
 def get_single_gold_packet_photos(packet_id: int, loan_no: str = ""):
     try:
         q = supabase.table("mg_gold_packets").select(
-            "id, loan_id, loan_no, bank_name, bank_locker_name, bank_loan_ref, bank_token_photo, bank_redeem_receipt_photo"
+            "id, loan_id, loan_no, bank_name, bank_locker_name, bank_loan_ref, pending_request_data, audit_notes, bank_token_photo, bank_redeem_receipt_photo"
         )
         if packet_id and int(packet_id) > 0:
             q = q.eq("id", int(packet_id))
@@ -3165,6 +3165,7 @@ def pledge_packets_in_bank(data: dict):
         comp_bank_id = int(data.get("company_bank_id") or 0)
         locker_name = str(data.get("bank_locker_name") or "").strip()
         bank_loan_ref = str(data.get("bank_loan_ref") or "-").strip()
+        pledge_date = str(data.get("bank_pledge_date") or datetime.now(IST).strftime("%Y-%m-%d")).strip()[:10]
         total_received = float(data.get("total_received_amount") or 0)
         bank_charges = float(data.get("bank_charges") or 0)
         token_photo = data.get("token_photo")
@@ -3182,7 +3183,7 @@ def pledge_packets_in_bank(data: dict):
 
         valid_packets = []
         for lno in loan_nos:
-            pkt_res = supabase.table("mg_gold_packets").select("*").eq("loan_no", lno).execute()
+            pkt_res = supabase.table("mg_gold_packets").select(PACKET_SAFE_COLS).eq("loan_no", lno).execute()
             if not pkt_res.data:
                 continue
             pkt = pkt_res.data[0]
@@ -3205,16 +3206,18 @@ def pledge_packets_in_bank(data: dict):
                     "bank_name": bank_name,
                     "bank_locker_name": locker_name,
                     "bank_loan_ref": bank_loan_ref,
+                    "bank_pledge_date": pledge_date,
                     "total_received": total_received,
                     "bank_charges": bank_charges,
                     "company_bank_id": comp_bank_id,
-                    "packet_count": len(valid_packets)
+                    "packet_count": len(valid_packets),
+                    "is_partial_split": False
                 },
-                "audit_notes": f"வங்கி லாக்கர் வைப்பு ({bank_name} - {locker_name}) - 2-வது HQ சரிபார்ப்பு நிலுவை",
+                "audit_notes": f"வங்கி லாக்கர் வைப்பு ({bank_name} - {locker_name} | நாள்: {pledge_date}) - 2-வது HQ சரிபார்ப்பு நிலுவை",
                 "updated_at": now_t
             }).eq("id", pkt["id"]).execute()
 
-        return {"status": "success", "message": f"{len(valid_packets)} பாக்கெட்டுகள் [{locker_name}] லாக்கரில் வைக்கப் பதியப்பட்டன! மற்றொரு HQ பணியாளர் சரிபார்த்த பின் உறுதி செய்யப்படும்."}
+        return {"status": "success", "message": f"{len(valid_packets)} பாக்கெட்டுகள் [{locker_name}] லாக்கரில் ({pledge_date}) வைக்கப் பதியப்பட்டன! மற்றொரு HQ பணியாளர் சரிபார்த்த பின் உறுதி செய்யப்படும்."}
     except HTTPException:
         raise
     except Exception as e:
@@ -3237,11 +3240,11 @@ def redeem_packets_from_bank(data: dict):
 
         valid_packets = []
         for lno in loan_nos:
-            pkt_res = supabase.table("mg_gold_packets").select("*").eq("loan_no", lno).execute()
+            pkt_res = supabase.table("mg_gold_packets").select(PACKET_SAFE_COLS).eq("loan_no", lno).execute()
             if not pkt_res.data:
                 continue
             pkt = pkt_res.data[0]
-            if pkt.get("current_location") != "BANK_LOCKER" or pkt.get("packet_status") != "PLEDGED_IN_BANK":
+            if pkt.get("current_location") not in ("BANK_LOCKER", "BANK_AND_HQ") or pkt.get("packet_status") not in ("PLEDGED_IN_BANK", "PARTIAL_BANK_PLEDGED"):
                 raise HTTPException(
                     status_code=400,
                     detail=f"❌ பாக்கெட் ({lno}) வங்கி லாக்கரில் இல்லை! வங்கி லாக்கரில் உள்ள பாக்கெட்டுகளை மட்டுமே மீட்க முடியும்."
@@ -3280,7 +3283,7 @@ def hq_packet_action(data: dict):
         carrier = str(data.get("carrier_person") or "").strip()
         admin_id = data.get("admin_id") or 1
 
-        pkt_res = supabase.table("mg_gold_packets").select("*").eq("loan_no", lno).execute()
+        pkt_res = supabase.table("mg_gold_packets").select(PACKET_SAFE_COLS).eq("loan_no", lno).execute()
         if not pkt_res.data:
             raise HTTPException(status_code=404, detail="பாக்கெட் இல்லை")
         pkt = pkt_res.data[0]
@@ -3289,7 +3292,7 @@ def hq_packet_action(data: dict):
         if act_type == "SEND_TO_BRANCH":
             if pkt.get("is_auctioned") or pkt.get("packet_status") in ("AUCTION_FOR_SALE", "HANDED_OVER"):
                 raise HTTPException(status_code=400, detail="❌ ஏலம் விடப்பட்ட பாக்கெட்டை கிளைக்கு அனுப்ப முடியாது!")
-            if pkt.get("current_location") == "BANK_LOCKER":
+            if pkt.get("current_location") in ("BANK_LOCKER", "BANK_AND_HQ"):
                 raise HTTPException(status_code=400, detail="இந்தப் பாக்கெட் வங்கி லாக்கரில் உள்ளது! முதலில் வங்கியிலிருந்து மீட்டு HQ கொண்டு வந்த பின்னரே கிளைக்கு அனுப்ப முடியும்.")
             if pkt.get("packet_status") != "REQUESTED_BY_BRANCH":
                 raise HTTPException(status_code=400, detail=f"❌ பாக்கெட் ({lno})-க்கு கிளையிலிருந்து கோரிக்கை வரவில்லை! கிளை கோரிக்கை வைத்த பாக்கெட்டுகளை மட்டுமே அனுப்ப முடியும்.")
@@ -3379,7 +3382,7 @@ def verify_bank_locker_second_staff(data: dict):
         verifier_id = int(data.get("verifier_id") or 1)
         action = str(data.get("action") or "APPROVE")
 
-        pkt_res = supabase.table("mg_gold_packets").select("*").eq("loan_no", lno).execute()
+        pkt_res = supabase.table("mg_gold_packets").select(PACKET_SAFE_COLS).eq("loan_no", lno).execute()
         if not pkt_res.data:
             raise HTTPException(status_code=404, detail="பாக்கெட் இல்லை")
         pkt = pkt_res.data[0]
@@ -3407,13 +3410,27 @@ def verify_bank_locker_second_staff(data: dict):
             bank_name = r_data.get("bank_name", "-")
             locker_name = r_data.get("bank_locker_name", "-")
             bank_ref = r_data.get("bank_loan_ref", "-")
+            pledge_date = str(r_data.get("bank_pledge_date") or datetime.now(IST).strftime("%Y-%m-%d")).strip()[:10]
             share_amt = float(r_data.get("total_received") or 0) / cnt
             share_chg = float(r_data.get("bank_charges") or 0) / cnt
             net_credit = share_amt - share_chg
 
-            supabase.table("mg_gold_packets").update({
-                "packet_status": "PLEDGED_IN_BANK",
-                "current_location": "BANK_LOCKER",
+            is_partial = bool(r_data.get("is_partial_split", False))
+            bank_wt = round(float(r_data.get("bank_pledged_net_wt") or 0), 3)
+            hq_rem_wt = round(float(r_data.get("hq_remaining_net_wt") or 0), 3)
+            hq_box = (r_data.get("hq_vault_box_no") or "").strip() or None
+
+            final_pkt_status = "PARTIAL_BANK_PLEDGED" if is_partial else "PLEDGED_IN_BANK"
+            final_loc = "BANK_AND_HQ" if is_partial else "BANK_LOCKER"
+            audit_msg = (
+                f"2-வது HQ சரிபார்க்கப்பட்டு ✂️ பகுதி எடை ({bank_wt:.3f}g வங்கி / {hq_rem_wt:.3f}g HQ) லாக்கரில் வைக்கப்பட்டது ({bank_name} | லாக்கர்: {locker_name} | நாள்: {pledge_date})"
+                if is_partial else
+                f"2-வது HQ சரிபார்க்கப்பட்டு வங்கி லாக்கரில் வைக்கப்பட்டது ({bank_name} | லாக்கர்: {locker_name} | நாள்: {pledge_date})"
+            )
+
+            pledge_upd = {
+                "packet_status": final_pkt_status,
+                "current_location": final_loc,
                 "bank_name": bank_name,
                 "bank_locker_name": locker_name,
                 "bank_loan_ref": bank_ref,
@@ -3421,16 +3438,26 @@ def verify_bank_locker_second_staff(data: dict):
                 "bank_charges_amount": round(share_chg, 2),
                 "bank_verify_status": "VERIFIED",
                 "pending_request_status": "APPROVED",
-                "audit_notes": f"2-வது HQ சரிபார்க்கப்பட்டு வங்கி லாக்கரில் வைக்கப்பட்டது ({bank_name} | லாக்கர்: {locker_name})",
+                "audit_notes": audit_msg,
                 "updated_at": now_t
-            }).eq("id", pkt["id"]).execute()
+            }
+            if is_partial:
+                pledge_upd["is_partial_split"] = True
+                pledge_upd["bank_pledged_net_wt"] = bank_wt
+                pledge_upd["hq_remaining_net_wt"] = hq_rem_wt
+                pledge_upd["hq_vault_box_no"] = hq_box
+                pledge_upd["split_merge_status"] = "SPLIT_ACTIVE"
+
+            supabase.table("mg_gold_packets").update(pledge_upd).eq("id", pkt["id"]).execute()
 
             supabase.table("mg_gold_packet_movements").insert({
-                "packet_id": pkt["id"], "loan_no": lno, "action_type": "BANK_LOCKER_PLEDGE_VERIFIED",
-                "from_location": "HQ_VAULT", "to_location": "BANK_LOCKER",
+                "packet_id": pkt["id"], "loan_no": lno,
+                "action_type": "PARTIAL_BANK_LOCKER_PLEDGE_VERIFIED" if is_partial else "BANK_LOCKER_PLEDGE_VERIFIED",
+                "from_location": "HQ_VAULT", "to_location": final_loc,
                 "company_bank_id": comp_bank_id, "amount_involved": round(share_amt, 2),
                 "charges_or_interest": round(share_chg, 2), "verified_by_hq": True,
-                "performed_by": verifier_id, "remarks": f"வங்கியில் வைக்கப்பட்டது ({bank_name} | லாக்கர்: {locker_name} | Ref: {bank_ref})"
+                "performed_by": verifier_id,
+                "remarks": f"வங்கியில் வைக்கப்பட்டது ({bank_name} | லாக்கர்: {locker_name} | Ref: {bank_ref} | நாள்: {pledge_date})"
             }).execute()
 
             record_company_bank_ledger(
@@ -3440,8 +3467,9 @@ def verify_bank_locker_second_staff(data: dict):
                 debit_amount=0.0,
                 reference_no=bank_ref,
                 party_name=f"{bank_name} ({locker_name})",
-                description=f"வங்கி லாக்கர் அடகு வரவு - பாக்கெட் {lno}",
+                description=f"வங்கி லாக்கர் அடகு வரவு - பாக்கெட் {lno} (நாள்: {pledge_date})",
                 branch_id=pkt.get("branch_id"),
+                txn_date=pledge_date,
                 created_by=verifier_id,
                 update_bank_balance=True
             )
@@ -3455,6 +3483,7 @@ def verify_bank_locker_second_staff(data: dict):
                 "current_location": "HQ_VAULT",
                 "bank_verify_status": "VERIFIED",
                 "pending_request_status": "APPROVED",
+                "is_partial_split": False,
                 "audit_notes": "2-வது HQ பணியாளரால் சரிபார்க்கப்பட்டு வங்கியிலிருந்து மீட்கப்பட்டது",
                 "updated_at": now_t
             }
@@ -10419,14 +10448,54 @@ class PartialBankPledgePayload(BaseModel):
     staff_id: Optional[int] = 1
 
 
+class PartialBankPledgePayload(BaseModel):
+    packet_id: int
+    company_bank_id: int
+    bank_locker_id: Optional[int] = None
+    bank_locker_name: Optional[str] = ""
+    bank_pledge_date: Optional[str] = ""
+    bank_loan_ref_no: str
+    bank_sanction_amount: float = 0.0
+    bank_charges: float = 0.0
+    bank_pledged_net_wt: float
+    hq_vault_box_no: Optional[str] = ""
+    bank_token_photo: Optional[str] = ""
+    staff_id: Optional[int] = 1
+
+
 @app.post("/api/hq/packet/partial-bank-pledge")
 def submit_partial_bank_pledge(data: PartialBankPledgePayload):
     try:
-        pkt_res = supabase.table("mg_gold_packets").select("*").eq("id", data.packet_id).execute()
+        pkt_res = supabase.table("mg_gold_packets").select(PACKET_SAFE_COLS).eq("id", data.packet_id).execute()
         if not pkt_res.data:
             raise HTTPException(status_code=404, detail="பாக்கெட் விவரம் கிடைக்கவில்லை.")
         pkt = pkt_res.data[0]
         lno_label = pkt.get("loan_no") or f"#{pkt.get('id')}"
+
+        if pkt.get("current_location") != "HQ_VAULT" or pkt.get("packet_status") != "AT_HQ_VAULT":
+            raise HTTPException(
+                status_code=400,
+                detail=f"❌ பாக்கெட் ({lno_label}) தலைமையக லாக்கரில் (HQ_VAULT) இல்லை!"
+            )
+
+        if not data.company_bank_id or float(data.bank_sanction_amount or 0) <= 0:
+            raise HTTPException(status_code=400, detail="நிறுவன வங்கி மற்றும் வங்கியில் பெற்ற தொகையைச் சரியாக உள்ளிடவும்.")
+        if not data.bank_token_photo:
+            raise HTTPException(status_code=400, detail="📸 வங்கி அளித்த டோக்கன் படத்தைக் கட்டாயம் பதிவேற்றவும்!")
+
+        bk_res = supabase.table("mg_company_banks").select("bank_name, account_no").eq("id", int(data.company_bank_id)).execute()
+        bank_name = f"{bk_res.data[0]['bank_name']} ({bk_res.data[0]['account_no']})" if bk_res.data else "Company Bank"
+
+        locker_name = str(data.bank_locker_name or "").strip()
+        if not locker_name and data.bank_locker_id:
+            lk_res = supabase.table("mg_bank_lockers").select("locker_name, locker_no").eq("id", int(data.bank_locker_id)).execute()
+            if lk_res.data:
+                lk = lk_res.data[0]
+                locker_name = lk.get("locker_name") or lk.get("locker_no") or ""
+        if not locker_name:
+            raise HTTPException(status_code=400, detail="🔐 வங்கி லாக்கர் பெயரைக் (Locker Name) கட்டாயம் தேர்வு செய்யவும்!")
+
+        pledge_date = str(data.bank_pledge_date or datetime.now(IST).strftime("%Y-%m-%d")).strip()[:10]
 
         loan_id = pkt.get("loan_id")
         total_net_wt = float(pkt.get("net_weight") or 0)
@@ -10446,34 +10515,47 @@ def submit_partial_bank_pledge(data: PartialBankPledgePayload):
 
         hq_rem_wt = round(max(0.0, total_net_wt - bank_wt), 3) if total_net_wt > 0 else 0.0
         is_split = hq_rem_wt > 0.0009
-        new_status = "PARTIAL_BANK_PLEDGED" if is_split else "PLEDGED_IN_BANK"
-        new_loc = "BANK_AND_HQ" if is_split else "BANK_LOCKER"
-        merge_state = "SPLIT_ACTIVE" if is_split else "NONE"
+        hq_box_clean = (data.hq_vault_box_no or "").strip() or None
         now_iso = datetime.now(IST).isoformat()
 
+        split_note = (
+            f"✂️ பகுதி எடை வங்கி லாக்கர் வைப்பு (வங்கி: {bank_wt:.3f}g | HQ மீதி: {hq_rem_wt:.3f}g | பெட்டி: {hq_box_clean or '-'})"
+            if is_split else
+            f"முழுப் பாக்கெட் வங்கி லாக்கர் வைப்பு ({bank_wt:.3f}g)"
+        )
+
+        # 2-வது HQ பணியாளர் சரிபார்ப்பிற்கு (PENDING_PLEDGE_VERIFY) அனுப்புதல்
         update_payload = {
-            "packet_status": new_status,
-            "current_location": new_loc,
-            "is_partial_split": is_split,
-            "bank_pledged_net_wt": bank_wt,
-            "hq_remaining_net_wt": hq_rem_wt,
-            "hq_vault_box_no": (data.hq_vault_box_no or "").strip() or None,
-            "split_merge_status": merge_state,
-            "bank_loan_ref": data.bank_loan_ref_no.strip(),
-            "bank_pledge_amount": float(data.bank_sanction_amount or 0),
-            "bank_charges_amount": float(data.bank_charges or 0),
+            "bank_verify_status": "PENDING_PLEDGE_VERIFY",
+            "bank_initiated_by": int(data.staff_id or 1),
+            "bank_token_photo": data.bank_token_photo,
+            "pending_request_type": "BANK_PLEDGE_VERIFY",
+            "pending_request_status": "PENDING",
+            "pending_request_data": {
+                "bank_name": bank_name,
+                "bank_locker_name": locker_name,
+                "bank_loan_ref": data.bank_loan_ref_no.strip(),
+                "bank_pledge_date": pledge_date,
+                "total_received": float(data.bank_sanction_amount or 0),
+                "bank_charges": float(data.bank_charges or 0),
+                "company_bank_id": int(data.company_bank_id),
+                "packet_count": 1,
+                "is_partial_split": is_split,
+                "total_net_wt": total_net_wt,
+                "bank_pledged_net_wt": bank_wt,
+                "hq_remaining_net_wt": hq_rem_wt,
+                "hq_vault_box_no": hq_box_clean,
+            },
+            "audit_notes": f"{split_note} ({bank_name} - {locker_name} | நாள்: {pledge_date}) - 2-வது HQ சரிபார்ப்பு நிலுவை",
             "updated_at": now_iso,
         }
-        if data.bank_token_photo:
-            update_payload["bank_token_photo"] = data.bank_token_photo
 
         supabase.table("mg_gold_packets").update(update_payload).eq("id", data.packet_id).execute()
 
         msg = (
-            f"பாக்கெட் {lno_label} வெற்றிகரமாகப் பிரிக்கப்பட்டது: "
-            f"வங்கி லாக்கர் = {bank_wt:.3f}g | HQ லாக்கர் இருப்பு = {hq_rem_wt:.3f}g"
+            f"✅ பாக்கெட் {lno_label} (வங்கி: {bank_wt:.3f}g | HQ மீதி: {hq_rem_wt:.3f}g | நாள்: {pledge_date}) 2-வது HQ சரிபார்ப்பிற்கு அனுப்பப்பட்டது!"
             if is_split else
-            f"முழுப் பாக்கெட் {lno_label} ({bank_wt:.3f}g) வங்கி லாக்கரில் பதிவு செய்யப்பட்டது."
+            f"✅ பாக்கெட் {lno_label} ({bank_wt:.3f}g | நாள்: {pledge_date}) 2-வது HQ சரிபார்ப்பிற்கு அனுப்பப்பட்டது!"
         )
         return {
             "status": "success",

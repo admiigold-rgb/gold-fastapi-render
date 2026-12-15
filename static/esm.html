@@ -1399,5 +1399,240 @@
       if (bootAuth()) loadGoldPacketsList();
     });
   </script>
+  <!-- ===== 🎫 ESM BANK TOKEN & RECEIPT PHOTO VIEWER + 150KB COMPRESSOR ===== -->
+<script>
+(function initEsmLazyPhotoSupport() {
+  if (window._esmLazyPhotoInit) return;
+  window._esmLazyPhotoInit = true;
+
+  // 1. படம் பெரிதாக்கிப் பார்க்கும் சாளரம்
+  window.openEsmPacketPhoto = async function(loanNo) {
+    const cleanLno = String(loanNo || '').trim();
+    if (!cleanLno) return;
+
+    let modal = document.getElementById('esmLazyPhotoModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'esmLazyPhotoModal';
+      modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.82);display:none;align-items:center;justify-content:center;z-index:99999;padding:16px;';
+      modal.innerHTML = `
+        <div style="background:#fff;width:100%;max-width:680px;border-radius:16px;border:2px solid #723a91;overflow:hidden;box-shadow:0 25px 50px rgba(0,0,0,0.5);">
+          <div style="background:#581c87;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;">
+            <b id="esmLazyPhotoTitle" style="color:#fde047;font-size:14px;">🎫 வங்கி ஆவணப் படம்</b>
+            <button type="button" onclick="document.getElementById('esmLazyPhotoModal').style.display='none'" style="background:rgba(255,255,255,0.2);color:#fff;border:none;border-radius:8px;padding:4px 10px;font-weight:bold;cursor:pointer;">✕</button>
+          </div>
+          <div id="esmLazyPhotoBody" style="padding:16px;text-align:center;max-height:80vh;overflow-y:auto;background:#f8fafc;"></div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+
+    const titleEl = document.getElementById('esmLazyPhotoTitle');
+    const bodyEl = document.getElementById('esmLazyPhotoBody');
+    titleEl.innerText = `🎫 வங்கி டோக்கன் / ரசீது படம் — ${cleanLno}`;
+    bodyEl.innerHTML = '<div style="padding:32px;font-weight:bold;color:#581c87;">⏳ படம் பதிவிறக்கப்படுகிறது...</div>';
+    modal.style.display = 'flex';
+
+    try {
+      const res = await fetch(`/api/hq/packets/0/photos?loan_no=${encodeURIComponent(cleanLno)}&t=${Date.now()}`);
+      const out = await res.json();
+      if (!res.ok) throw new Error(out.detail || 'படம் கிடைக்கவில்லை');
+
+      const d = out.data || {};
+      let html = `
+        <div style="font-size:12px;font-weight:bold;color:#334155;margin-bottom:10px;">
+          கடன் எண்: <span style="color:#581c87;">${d.loan_no || cleanLno}</span> |
+          வங்கி: <span style="color:#581c87;">${d.bank_name || '-'}</span> |
+          லாக்கர்: <span style="color:#581c87;">${d.bank_locker_name || '-'}</span>
+        </div>
+      `;
+
+      let hasAny = false;
+      if (d.bank_token_photo) {
+        hasAny = true;
+        html += `
+          <div style="margin-bottom:14px;">
+            <div style="font-size:12px;font-weight:800;color:#92400e;margin-bottom:6px;">🎫 வங்கி லாக்கர் டோக்கன் படம் (Token Photo)</div>
+            <img src="${d.bank_token_photo}" alt="Bank Token" style="max-width:100%;max-height:62vh;margin:0 auto;border-radius:12px;border:1px solid #cbd5e1;box-shadow:0 4px 12px rgba(0,0,0,0.12);" />
+          </div>
+        `;
+      }
+      if (d.bank_redeem_receipt_photo) {
+        hasAny = true;
+        html += `
+          <div>
+            <div style="font-size:12px;font-weight:800;color:#0f766e;margin-bottom:6px;">📄 வங்கி மீட்பு ரசீதுப் படம் (Redeem Receipt)</div>
+            <img src="${d.bank_redeem_receipt_photo}" alt="Redeem Receipt" style="max-width:100%;max-height:62vh;margin:0 auto;border-radius:12px;border:1px solid #cbd5e1;box-shadow:0 4px 12px rgba(0,0,0,0.12);" />
+          </div>
+        `;
+      }
+
+      if (!hasAny) {
+        bodyEl.innerHTML = '<div style="padding:28px;color:#e11d48;font-weight:bold;">இந்தப் பாக்கெட்டிற்கு வங்கி டோக்கன் / ரசீதுப் படம் பதிவேற்றப்படவில்லை.</div>';
+        return;
+      }
+      bodyEl.innerHTML = html;
+    } catch (err) {
+      bodyEl.innerHTML = `<div style="padding:28px;color:#e11d48;font-weight:bold;">❌ பிழை: ${err.message}</div>`;
+    }
+  };
+
+  // 2. "வங்கி லாக்கர் வைப்பு / மீட்பு சரிபார்ப்பு" சாளரம் திறந்தவுடன் தானாகவே டோக்கன் படத்தை உள்ளே காட்டுதல்
+  async function injectPhotoIntoVerificationModal() {
+    const headings = Array.from(document.querySelectorAll('h2, h3, h4, div'));
+    const targetHeader = headings.find(el => {
+      if (el.children.length > 3) return false;
+      const txt = (el.innerText || '').trim();
+      return txt.includes('வங்கி லாக்கர்') && txt.includes('சரிபார்ப்பு') && /[A-Z]{2,5}\/\d{3,6}/.test(txt);
+    });
+    if (!targetHeader) return;
+
+    const modalCard = targetHeader.closest('.bg-white') || targetHeader.parentElement?.parentElement;
+    if (!modalCard) return;
+
+    const match = (targetHeader.innerText || '').match(/([A-Z]{2,5}\/\d{3,6})/);
+    if (!match) return;
+    const loanNo = match[1];
+
+    if (modalCard.dataset.esmPhotoLoaded === loanNo && document.getElementById('esmInlineVerifyPhotoBox')) {
+      return;
+    }
+    modalCard.dataset.esmPhotoLoaded = loanNo;
+
+    let box = document.getElementById('esmInlineVerifyPhotoBox');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'esmInlineVerifyPhotoBox';
+      box.style.cssText = 'margin:12px 0;padding:10px;background:#fffbeb;border:2px dashed #f59e0b;border-radius:12px;text-align:center;';
+      const closeBtn = Array.from(modalCard.querySelectorAll('button')).find(b => (b.innerText || '').includes('மூடு') || (b.innerText || '').includes('நிராகரி'));
+      const btnRow = closeBtn ? closeBtn.parentElement : null;
+      if (btnRow && btnRow.parentElement) {
+        btnRow.parentElement.insertBefore(box, btnRow);
+      } else {
+        modalCard.appendChild(box);
+      }
+    }
+
+    box.innerHTML = `<div style="font-size:12px;font-weight:bold;color:#92400e;">⏳ ${loanNo} வங்கி டோக்கன் / ரசீது படம் ஏற்றப்படுகிறது...</div>`;
+
+    try {
+      const res = await fetch(`/api/hq/packets/0/photos?loan_no=${encodeURIComponent(loanNo)}&t=${Date.now()}`);
+      const out = await res.json();
+      const d = out.data || {};
+      const isRedeemModal = (targetHeader.innerText || '').includes('மீட்பு');
+      const imgSrc = isRedeemModal
+        ? (d.bank_redeem_receipt_photo || d.bank_token_photo)
+        : (d.bank_token_photo || d.bank_redeem_receipt_photo);
+
+      if (!imgSrc) {
+        box.innerHTML = `<div style="font-size:12px;font-weight:bold;color:#dc2626;">⚠️ இந்தப் பதிவிற்கு டோக்கன் புகைப்படம் இணைக்கப்படவில்லை!</div>`;
+        return;
+      }
+
+      const labelTxt = isRedeemModal ? '📄 வங்கி மீட்பு ரசீதுப் படம் (கிளிக் செய்தால் பெரிதாகும்)' : '🎫 வங்கி அளித்த டோக்கன் புகைப்படம் (கிளிக் செய்தால் பெரிதாகும்)';
+      box.innerHTML = `
+        <div style="font-size:11px;font-weight:800;color:#78350f;margin-bottom:6px;">${labelTxt}</div>
+        <img src="${imgSrc}" onclick="openEsmPacketPhoto('${loanNo}')" alt="Token Photo" style="max-height:190px;max-width:100%;margin:0 auto;border-radius:10px;border:1px solid #d97706;cursor:zoom-in;box-shadow:0 2px 8px rgba(0,0,0,0.12);" />
+      `;
+    } catch (e) {
+      box.innerHTML = `<div style="font-size:12px;font-weight:bold;color:#dc2626;">❌ படம் ஏற்றுவதில் பிழை: ${e.message}</div>`;
+    }
+  }
+
+  // 3. ESM அட்டவணையில் வங்கி லாக்கர் பாக்கெட்டுகளுக்கு "🎫 டோக்கன் / ரசீது" பொத்தான் இணைத்தல்
+  function attachTablePhotoButtons() {
+    document.querySelectorAll('tr').forEach(tr => {
+      if (tr.dataset.esmPhotoBtnDone) return;
+      const rowTxt = tr.innerText || '';
+      const lnoMatch = rowTxt.match(/\b([A-Z]{2,5}\/\d{3,6})\b/);
+      if (!lnoMatch) return;
+      const hasBankContext = /BANK_LOCKER|PLEDGED_IN_BANK|PENDING_PLEDGE_VERIFY|PENDING_REDEEM_VERIFY|BANK_AND_HQ|வங்கி|லாக்கர்/i.test(rowTxt);
+      if (!hasBankContext) return;
+
+      tr.dataset.esmPhotoBtnDone = '1';
+      const lno = lnoMatch[1];
+      const targetCell = tr.querySelector('td:last-child') || tr.querySelector('td');
+      if (!targetCell) return;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.innerText = '🎫 டோக்கன் / ரசீது';
+      btn.style.cssText = 'margin-top:4px;margin-right:4px;padding:3px 8px;background:#fef3c7;color:#78350f;border:1px solid #f59e0b;border-radius:6px;font-size:11px;font-weight:bold;cursor:pointer;';
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        openEsmPacketPhoto(lno);
+      };
+      targetCell.appendChild(btn);
+    });
+  }
+
+  // 4. ESM பக்கத்தில் பதிவேற்றும் டோக்கன்/ரசீது படங்களையும் 150 KB-க்குள் சுருக்குதல்
+  document.addEventListener('change', async function(e) {
+    if (!e.isTrusted) return;
+    const input = e.target;
+    if (!input || input.tagName !== 'INPUT' || input.type !== 'file' || !input.files?.length) return;
+    const files = Array.from(input.files);
+    if (!files.some(f => f.type && f.type.startsWith('image/') && f.size > 150 * 1024)) return;
+
+    e.stopImmediatePropagation();
+    try {
+      const dt = new DataTransfer();
+      for (const f of files) {
+        if (f.type && f.type.startsWith('image/') && f.size > 150 * 1024) {
+          const compressed = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+              const img = new Image();
+              img.onload = () => {
+                let w = img.width, h = img.height, maxD = 1024;
+                if (w > maxD || h > maxD) {
+                  if (w >= h) { h = Math.round((h * maxD) / w); w = maxD; }
+                  else { w = Math.round((w * maxD) / h); h = maxD; }
+                }
+                const c = document.createElement('canvas');
+                c.width = w; c.height = h;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#fff';
+                ctx.fillRect(0, 0, w, h);
+                ctx.drawImage(img, 0, 0, w, h);
+                const qs = [0.8, 0.68, 0.55, 0.42, 0.3];
+                let idx = 0;
+                const step = () => {
+                  c.toBlob((blob) => {
+                    if (!blob) return resolve(f);
+                    if (blob.size <= 150 * 1024 || idx >= qs.length - 1) {
+                      resolve(new File([blob], (f.name || 'token.jpg').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }));
+                    } else { idx++; step(); }
+                  }, 'image/jpeg', qs[idx]);
+                };
+                step();
+              };
+              img.onerror = () => resolve(f);
+              img.src = ev.target.result;
+            };
+            reader.onerror = () => resolve(f);
+            reader.readAsDataURL(f);
+          });
+          dt.items.add(compressed);
+        } else {
+          dt.items.add(f);
+        }
+      }
+      input.files = dt.files;
+    } catch (err) {}
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }, true);
+
+  const obs = new MutationObserver(() => {
+    injectPhotoIntoVerificationModal();
+    attachTablePhotoButtons();
+  });
+  obs.observe(document.body, { childList: true, subtree: true });
+  setTimeout(() => {
+    injectPhotoIntoVerificationModal();
+    attachTablePhotoButtons();
+  }, 500);
+})();
+</script>
 </body>
 </html>

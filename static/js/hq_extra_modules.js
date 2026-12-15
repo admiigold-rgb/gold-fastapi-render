@@ -10938,10 +10938,18 @@ window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanN
   };
 })();
 
-// ===== 📊 ADMIN-ONLY "Accounts" MENU BUTTON NEXT TO RMS =====
+// ===== 📊 ADMIN-ONLY "Accounts" MENU BUTTON & STRICT LOGOUT GUARD =====
 (function initAdminOnlyAccountsButton() {
   if (window._mgAdminAccountsBtnInit) return;
   window._mgAdminAccountsBtnInit = true;
+
+  function clearAccountsSessionStorage() {
+    try {
+      sessionStorage.removeItem('mg_accounts_user');
+      localStorage.removeItem('mg_accounts_user');
+      localStorage.setItem('mg_force_logout_ts', String(Date.now()));
+    } catch (e) {}
+  }
 
   function isStrictAdmin(u) {
     if (!u || typeof u !== 'object') return false;
@@ -10974,23 +10982,29 @@ window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanN
     return null;
   }
 
+  // Logout பொத்தான் கிளிக் செய்த உடனே Accounts அனுமதியை அழித்தல்
+  document.addEventListener('click', function(e) {
+    const target = e.target && e.target.closest('button, a');
+    if (!target) return;
+    const txt = (target.innerText || '').trim();
+    if (/logout|வெளியேறு/i.test(txt)) {
+      clearAccountsSessionStorage();
+    }
+  }, true);
+
   function syncAccountsButtonVisibility() {
-    const u = getActiveStaffUser();
+    const passInp = document.querySelector('input[type="password"]');
+    const isLoginVisible = Boolean(passInp && passInp.offsetParent !== null);
+    const u = isLoginVisible ? null : getActiveStaffUser();
     const allowed = isStrictAdmin(u);
     let btn = document.getElementById('mgAdminAccountsNavBtn');
 
     if (!allowed) {
       if (btn) btn.remove();
+      clearAccountsSessionStorage();
       return;
     }
 
-    const passInp = document.querySelector('input[type="password"]');
-    if (passInp && passInp.offsetParent !== null) {
-      if (btn) btn.remove();
-      return;
-    }
-
-    // மேல் மெனுவில் உள்ள RMS பொத்தானைக் கண்டறிதல்
     const rmsBtn = Array.from(document.querySelectorAll('a, button')).find(el => {
       if (el.offsetParent === null) return false;
       const href = (el.getAttribute('href') || '').trim();
@@ -11009,18 +11023,19 @@ window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanN
       btn.onclick = function() {
         const latestU = getActiveStaffUser();
         if (!isStrictAdmin(latestU)) {
+          clearAccountsSessionStorage();
           alert('⛔ அட்மின் (HQ Admin) மட்டுமே இந்தப் பக்கத்தைப் பார்க்க முடியும்!');
           return;
         }
+        const sessionPayload = Object.assign({}, latestU, { _acc_ts: Date.now() });
         try {
-          sessionStorage.setItem('mg_accounts_user', JSON.stringify(latestU));
-          localStorage.setItem('mg_accounts_user', JSON.stringify(latestU));
+          sessionStorage.setItem('mg_accounts_user', JSON.stringify(sessionPayload));
+          localStorage.setItem('mg_accounts_user', JSON.stringify(sessionPayload));
         } catch (e) {}
         window.open('/accounts', '_blank');
       };
     }
 
-    // RMS பொத்தானுக்கு நேர் அருகில் (வலதுபுறம்) பொருத்துதல்
     if (rmsBtn && rmsBtn.parentElement) {
       if (rmsBtn.nextElementSibling !== btn) {
         rmsBtn.insertAdjacentElement('afterend', btn);
@@ -11031,6 +11046,6 @@ window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanN
     }
   }
 
-  setInterval(syncAccountsButtonVisibility, 2500);
-  setTimeout(syncAccountsButtonVisibility, 600);
+  setInterval(syncAccountsButtonVisibility, 2000);
+  setTimeout(syncAccountsButtonVisibility, 400);
 })();

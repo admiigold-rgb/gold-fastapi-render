@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Muthusise Gold — Sales Hub &amp; Target Performance</title>
+  <title>Muthusise Gold — Sales Hub &amp; Daily Business</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;600;700;800;900&display=swap');
@@ -23,8 +23,8 @@
       <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-xl gold-badge flex items-center justify-center font-black text-xl shadow">🎯</div>
         <div>
-          <h1 class="text-base sm:text-lg font-black tracking-wide text-amber-300">MUTHUSISE GOLD — SALES &amp; TARGET HUB</h1>
-          <p class="text-[11px] text-purple-200 font-semibold">9 விற்பனை இலக்குகள் (Target vs. Achieved), கிளை தரவரிசை &amp; யூசர் அனுமதி கட்டுப்பாடு</p>
+          <h1 class="text-base sm:text-lg font-black tracking-wide text-amber-300">MUTHUSISE GOLD — SALES &amp; DAILY BUSINESS HUB</h1>
+          <p class="text-[11px] text-purple-200 font-semibold">குறிப்பிட்ட நாள் பிசினஸ், கிளை கல்லா முடித்த தேதி &amp; 9 மாதாந்திர இலக்குகள்</p>
         </div>
       </div>
       <div class="flex items-center gap-2">
@@ -37,50 +37,105 @@
 
   <!-- வடிகட்டி பட்டை -->
   <section class="max-w-7xl mx-auto px-4 pt-4 no-print">
-    <div class="bg-white rounded-2xl shadow-sm border border-purple-200 p-4 flex flex-wrap items-end justify-between gap-3">
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1 min-w-[260px]">
+    <div class="bg-white rounded-2xl shadow-sm border border-purple-200 p-4 space-y-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div>
-          <label class="block text-[11px] font-extrabold text-purple-900 mb-1">📅 இலக்கு மாதம் (Target Month)</label>
+          <label class="block text-[11px] font-extrabold text-indigo-900 mb-1">📆 குறிப்பிட்ட நாள் (Daily Business Date)</label>
+          <div class="flex gap-1.5">
+            <input type="date" id="filterDailyDate" onchange="onDailyDateChange()" class="flex-1 border-2 border-indigo-200 rounded-xl p-2 text-xs font-black font-mono bg-indigo-50/40" />
+            <button type="button" onclick="setDailyQuick('TODAY')" class="px-2.5 py-1.5 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-950 font-extrabold text-[11px] cursor-pointer">இன்று</button>
+            <button type="button" onclick="setDailyQuick('YESTERDAY')" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-[11px] cursor-pointer">நேற்று</button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-extrabold text-purple-900 mb-1">📅 மாதாந்திர இலக்கு மாதம் (Target Month)</label>
           <input type="month" id="filterTargetMonth" onchange="loadSalesDashboard(false)" class="w-full border-2 border-purple-200 rounded-xl p-2 text-xs font-black font-mono bg-purple-50/40" />
         </div>
+
         <div>
           <label class="block text-[11px] font-extrabold text-purple-900 mb-1">🏪 கிளை தேர்வு (Allowed Branches)</label>
           <select id="filterSalesBranch" onchange="loadSalesDashboard(false)" class="w-full border-2 border-purple-200 rounded-xl p-2 text-xs font-extrabold text-purple-950 bg-purple-50/40">
             <option value="0">🌐 அனுமதிக்கப்பட்ட அனைத்து கிளைகள்</option>
           </select>
         </div>
+
         <div class="flex items-end gap-2">
-          <button type="button" onclick="loadSalesDashboard(true)" class="flex-1 py-2.5 px-3 rounded-xl bg-purple-900 hover:bg-purple-800 text-amber-300 font-black text-xs shadow cursor-pointer">🔄 புதுப்பி (Refresh)</button>
+          <button type="button" onclick="loadSalesDashboard(true)" class="flex-1 py-2.5 px-3 rounded-xl bg-purple-900 hover:bg-purple-800 text-amber-300 font-black text-xs shadow cursor-pointer">🔄 புதுப்பி</button>
           <button type="button" onclick="exportSalesCSV()" class="py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs cursor-pointer" title="Excel CSV">📥 Excel</button>
           <button type="button" onclick="window.print()" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs cursor-pointer" title="Print">🖨️</button>
         </div>
       </div>
-      <div id="salesPeriodMeta" class="text-[11px] font-bold text-slate-600 bg-slate-100 px-3 py-2 rounded-xl"></div>
+
+      <div id="salesPeriodMeta" class="text-[11px] font-bold text-slate-600 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-100 flex flex-wrap justify-between gap-2"></div>
     </div>
   </section>
 
   <main class="max-w-7xl mx-auto px-4 py-4 space-y-4">
-    <!-- 4 தாவல்கள் -->
+    <!-- 5 தாவல்கள் -->
     <div class="flex flex-wrap gap-2 no-print">
-      <button type="button" id="sTabBtn_OVERVIEW" onclick="switchSalesTab('OVERVIEW')" class="px-4 py-2 rounded-xl border-2 text-xs font-black tab-active cursor-pointer">📊 1. 9 இலக்குகள் &amp; சாதனை (Target vs. Achieved)</button>
-      <button type="button" id="sTabBtn_RANKING" onclick="switchSalesTab('RANKING')" class="px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">🏆 2. கிளை வாரியான தரவரிசை (Leaderboard)</button>
-      <button type="button" id="sTabBtn_TARGETS" onclick="switchSalesTab('TARGETS')" class="hidden px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">🎯 3. கிளை இலக்கு நிர்ணயம் (Fix Targets)</button>
-      <button type="button" id="sTabBtn_ACCESS" onclick="switchSalesTab('ACCESS')" class="hidden px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">🔐 4. யூசர் &amp; கிளை அனுமதி (Access Control)</button>
+      <button type="button" id="sTabBtn_DAILY" onclick="switchSalesTab('DAILY')" class="px-4 py-2 rounded-xl border-2 text-xs font-black tab-active cursor-pointer">📆 1. அன்றைய பிசினஸ் &amp; கல்லா நிலை</button>
+      <button type="button" id="sTabBtn_OVERVIEW" onclick="switchSalesTab('OVERVIEW')" class="px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">📊 2. மாதாந்திர இலக்கு &amp; சாதனை</button>
+      <button type="button" id="sTabBtn_RANKING" onclick="switchSalesTab('RANKING')" class="px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">🏆 3. கிளை வாரியான தரவரிசை</button>
+      <button type="button" id="sTabBtn_TARGETS" onclick="switchSalesTab('TARGETS')" class="hidden px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">🎯 4. கிளை இலக்கு நிர்ணயம் (Fix Targets)</button>
+      <button type="button" id="sTabBtn_ACCESS" onclick="switchSalesTab('ACCESS')" class="hidden px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">🔐 5. யூசர் &amp; கிளை அனுமதி</button>
     </div>
 
     <div id="salesLoadingBanner" class="hidden bg-amber-50 border border-amber-300 text-amber-900 p-4 rounded-2xl text-center font-bold text-xs">
-      ⏳ விற்பனை இலக்குகள் மற்றும் கிளை சாதனை விவரங்கள் கணக்கிடப்படுகின்றன...
+      ⏳ தினசரி பிசினஸ், கல்லா முடிப்பு நிலை &amp; மாதாந்திர இலக்குகள் கணக்கிடப்படுகின்றன...
     </div>
 
-    <!-- தாவல் 1: 9 விற்பனை இலக்குகள் (Cards with Progress Bar & Daily Run Rate) -->
-    <section id="sTabPanel_OVERVIEW" class="space-y-4">
+    <!-- தாவல் 1: குறிப்பிட்ட நாளின் பிசினஸ் & கல்லா முடித்த தேதி -->
+    <section id="sTabPanel_DAILY" class="space-y-4">
+      <!-- அன்றைய 9 பிரிவு மொத்த அட்டைகள் -->
+      <div class="bg-white rounded-2xl border border-indigo-200 p-4 shadow-sm space-y-3">
+        <div class="flex flex-wrap justify-between items-center gap-2 border-b border-indigo-100 pb-2">
+          <h3 class="font-black text-indigo-950 text-sm">📆 தேர்ந்தெடுக்கப்பட்ட நாளின் மொத்த பிசினஸ் (<span id="dailyDateHeading" class="font-mono text-purple-800">-</span>)</h3>
+          <span class="text-[11px] font-bold text-slate-500">வட்டி வசூலில் கணக்கு முடிப்பு வட்டி தவிர்க்கப்பட்டுள்ளது</span>
+        </div>
+        <div id="dailySummaryCardsGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5"></div>
+      </div>
+
+      <!-- கிளை வாரியான அன்றைய பிசினஸ் + கல்லா முடித்த தேதி அட்டவணை -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-4 py-3 bg-indigo-950 text-white flex flex-wrap justify-between items-center gap-2">
+          <div>
+            <h3 class="font-black text-amber-300 text-sm">🏪 கிளை வாரியான அன்றைய பிசினஸ் &amp; கல்லா முடித்த தேதி (<span id="dailyTableDateLabel">-</span>)</h3>
+            <p class="text-[11px] text-indigo-200">ஒவ்வொரு கிளையும் எந்தத் தேதி வரை கல்லாவை முடித்துள்ளார்கள் (Cash Closed Upto) மற்றும் அன்றைய 9 பிரிவு வியாபாரம்</p>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-[11px] text-left">
+            <thead class="bg-slate-800 text-white">
+              <tr>
+                <th class="p-2.5 min-w-[135px]">கிளை (Branch)</th>
+                <th class="p-2.5 min-w-[145px] bg-amber-900/60 text-amber-200">🔐 கல்லா முடித்த தேதி</th>
+                <th class="p-2.5 text-right">1. புதிய கடன்</th>
+                <th class="p-2.5 text-right">2. வட்டி வசூல்*</th>
+                <th class="p-2.5 text-right">3. கடன் இருப்பு மாற்றம்</th>
+                <th class="p-2.5 text-right">4. நகை வாங்குதல்</th>
+                <th class="p-2.5 text-right">5. நகை விற்பனை</th>
+                <th class="p-2.5 text-right">6. GSS</th>
+                <th class="p-2.5 text-right">7. RD</th>
+                <th class="p-2.5 text-right">8. SI / FD</th>
+                <th class="p-2.5 text-right">9. புதிய வாடிக்கை</th>
+              </tr>
+            </thead>
+            <tbody id="dailyBranchTableBody" class="divide-y divide-slate-200 font-mono"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- தாவல் 2: மாதாந்திர 9 விற்பனை இலக்குகள் -->
+    <section id="sTabPanel_OVERVIEW" class="hidden space-y-4">
       <div id="nineMetricsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
     </section>
 
-    <!-- தாவல் 2: கிளை வாரியான முழு ஒப்பீட்டு அட்டவணை -->
+    <!-- தாவல் 3: மாதாந்திர கிளை வாரியான முழு ஒப்பீட்டு அட்டவணை -->
     <section id="sTabPanel_RANKING" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
       <div class="px-4 py-3 bg-purple-50 border-b border-purple-100 flex justify-between items-center">
-        <h3 class="font-black text-purple-950 text-sm">🏆 கிளை வாரியான 9 பிரிவு சாதனை &amp; தரவரிசை</h3>
+        <h3 class="font-black text-purple-950 text-sm">🏆 மாதாந்திர கிளை வாரியான 9 பிரிவு சாதனை &amp; தரவரிசை</h3>
         <span class="text-[11px] font-bold text-purple-700">இலக்கு எட்டிய சதவீதத்தின் அடிப்படையில் வரிசைப்படுத்தப்பட்டுள்ளது</span>
       </div>
       <div class="overflow-x-auto">
@@ -89,6 +144,7 @@
             <tr>
               <th class="p-2">Rank</th>
               <th class="p-2">கிளை</th>
+              <th class="p-2 bg-amber-900/60 text-amber-200">🔐 கல்லா முடித்த தேதி</th>
               <th class="p-2 text-right">1. புதிய கடன்</th>
               <th class="p-2 text-right">2. வட்டி வசூல்*</th>
               <th class="p-2 text-right">3. கடன் இருப்பு உயர்வு</th>
@@ -109,7 +165,7 @@
       </div>
     </section>
 
-    <!-- தாவல் 3: கிளை இலக்கு நிர்ணயம் (Fix Targets Form) -->
+    <!-- தாவல் 4: கிளை இலக்கு நிர்ணயம் (Fix Targets Form) -->
     <section id="sTabPanel_TARGETS" class="hidden bg-white rounded-2xl border border-purple-200 shadow-sm overflow-hidden">
       <div class="px-4 py-3 bg-purple-900 text-white flex flex-wrap justify-between items-center gap-2">
         <div>
@@ -143,7 +199,7 @@
       </div>
     </section>
 
-    <!-- தாவல் 4: Admin-க்கான யூசர் & கிளை அனுமதி கட்டுப்பாடு -->
+    <!-- தாவல் 5: Admin-க்கான யூசர் & கிளை அனுமதி கட்டுப்பாடு -->
     <section id="sTabPanel_ACCESS" class="hidden bg-white rounded-2xl border border-indigo-200 shadow-sm overflow-hidden">
       <div class="px-4 py-3 bg-indigo-950 text-white">
         <h3 class="font-black text-amber-300 text-sm">🔐 Sales பக்கத்திற்கான யூசர் &amp; கிளை வாரியான அனுமதி கட்டுப்பாடு (Admin Only)</h3>
@@ -156,17 +212,18 @@
   <script>
     let latestSalesData = null;
     let activeSalesUser = null;
+    let currentActiveTab = 'DAILY';
 
     const METRIC_META = [
-      { key: 'new_gold_loan', title: '1. புதிய நகைக்கடன்', sub: 'புதிய கடன் பட்டுவாடா', isCount: false, color: 'purple' },
-      { key: 'regular_interest', title: '2. வட்டி வசூல்', sub: 'கணக்கு முடிப்பு வட்டி தவிர்த்து', isCount: false, color: 'emerald' },
-      { key: 'loan_portfolio_growth', title: '3. மொத்த கடன் இருப்பு உயர்வு', sub: 'நிகர கடன் போர்ட்ஃபோலியோ உயர்வு', isCount: false, color: 'indigo' },
-      { key: 'gold_purchase', title: '4. நகை வாங்குதல்', sub: 'பழைய தங்கம் கொள்முதல் (GP)', isCount: false, color: 'amber' },
-      { key: 'gold_sales', title: '5. நகை விற்பனை', sub: 'புதிய நகை விற்பனை (GS)', isCount: false, color: 'yellow' },
-      { key: 'gss_scheme', title: '6. நகை சேமிப்பு திட்டம்', sub: 'GSS மாதாந்திர வசூல்', isCount: false, color: 'teal' },
-      { key: 'rd_scheme', title: '7. தொடர் சேமிப்பு திட்டம்', sub: 'RD தொடர் வைப்பு', isCount: false, color: 'cyan' },
-      { key: 'si_scheme', title: '8. நிரந்தர சேமிப்பு திட்டம்', sub: 'SI / FD நிரந்தர வைப்பு', isCount: false, color: 'blue' },
-      { key: 'new_customers', title: '9. புதிய வாடிக்கையாளர்கள்', sub: 'புதிதாக இணைந்த நபர்கள்', isCount: true, color: 'rose' }
+      { key: 'new_gold_loan', title: '1. புதிய நகைக்கடன்', sub: 'புதிய கடன் பட்டுவாடா', isCount: false },
+      { key: 'regular_interest', title: '2. வட்டி வசூல்', sub: 'கணக்கு முடிப்பு வட்டி தவிர்த்து', isCount: false },
+      { key: 'loan_portfolio_growth', title: '3. மொத்த கடன் இருப்பு உயர்வு', sub: 'நிகர கடன் போர்ட்ஃபோலியோ உயர்வு', isCount: false },
+      { key: 'gold_purchase', title: '4. நகை வாங்குதல்', sub: 'பழைய தங்கம் கொள்முதல் (GP)', isCount: false },
+      { key: 'gold_sales', title: '5. நகை விற்பனை', sub: 'புதிய நகை விற்பனை (GS)', isCount: false },
+      { key: 'gss_scheme', title: '6. நகை சேமிப்பு திட்டம்', sub: 'GSS மாதாந்திர வசூல்', isCount: false },
+      { key: 'rd_scheme', title: '7. தொடர் சேமிப்பு திட்டம்', sub: 'RD தொடர் வைப்பு', isCount: false },
+      { key: 'si_scheme', title: '8. நிரந்தர சேமிப்பு திட்டம்', sub: 'SI / FD நிரந்தர வைப்பு', isCount: false },
+      { key: 'new_customers', title: '9. புதிய வாடிக்கையாளர்கள்', sub: 'புதிதாக இணைந்த நபர்கள்', isCount: true }
     ];
 
     function clearAllSalesAuth() {
@@ -246,8 +303,50 @@
       return '₹ ' + n.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
     }
 
+    function formatCashCloseBadge(cc) {
+      if (!cc || !cc.last_closed_date) {
+        return `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-sans font-extrabold text-[10px]">⚠️ இதுவரை கல்லா முடியவில்லை</span>`;
+      }
+      const behind = Number(cc.days_behind || 0);
+      let badgeCls = 'bg-emerald-100 text-emerald-900 border-emerald-300';
+      let statusNote = '✅ அப்டேட்';
+      if (behind === 1) {
+        badgeCls = 'bg-sky-100 text-sky-900 border-sky-300';
+        statusNote = 'நேற்று வரை';
+      } else if (behind >= 2) {
+        badgeCls = 'bg-rose-100 text-rose-900 border-rose-300';
+        statusNote = `⚠️ ${behind} நாள் நிலுவை`;
+      }
+      const openTxt = cc.latest_open_date && cc.latest_open_date > cc.last_closed_date
+        ? `<div class="text-[9px] font-sans font-bold text-amber-700 mt-0.5">திறந்துள்ளது: ${cc.latest_open_date}</div>`
+        : '';
+      return `
+        <div class="inline-block px-2 py-0.5 rounded border ${badgeCls} font-mono font-black text-[10.5px]">
+          ${cc.last_closed_date} <span class="font-sans font-bold text-[9.5px]">(${statusNote})</span>
+        </div>
+        ${openTxt}
+      `;
+    }
+
+    function setDailyQuick(mode) {
+      const offsetMs = mode === 'YESTERDAY' ? (5.5 * 3600 * 1000 - 86400 * 1000) : (5.5 * 3600 * 1000);
+      const dStr = new Date(Date.now() + offsetMs).toISOString().slice(0, 10);
+      document.getElementById('filterDailyDate').value = dStr;
+      document.getElementById('filterTargetMonth').value = dStr.slice(0, 7);
+      loadSalesDashboard(false);
+    }
+
+    function onDailyDateChange() {
+      const dVal = document.getElementById('filterDailyDate').value;
+      if (dVal && dVal.length >= 7) {
+        document.getElementById('filterTargetMonth').value = dVal.slice(0, 7);
+      }
+      loadSalesDashboard(false);
+    }
+
     function switchSalesTab(tabKey) {
-      ['OVERVIEW', 'RANKING', 'TARGETS', 'ACCESS'].forEach(k => {
+      currentActiveTab = tabKey;
+      ['DAILY', 'OVERVIEW', 'RANKING', 'TARGETS', 'ACCESS'].forEach(k => {
         const btn = document.getElementById('sTabBtn_' + k);
         const panel = document.getElementById('sTabPanel_' + k);
         if (btn && !btn.classList.contains('hidden')) {
@@ -267,12 +366,14 @@
       const banner = document.getElementById('salesLoadingBanner');
       banner.classList.remove('hidden');
 
+      const dDate = document.getElementById('filterDailyDate').value;
       const tMonth = document.getElementById('filterTargetMonth').value;
       const bId = document.getElementById('filterSalesBranch').value || '0';
 
       try {
         const qs = new URLSearchParams({
           staff_id: String(u.id),
+          selected_date: dDate,
           target_month: tMonth,
           branch_id: String(bId),
           force_refresh: forceRefresh ? '1' : '0',
@@ -303,14 +404,17 @@
       const perm = d.permissions || {};
       const meta = d.meta || {};
       document.getElementById('salesStaffBadge').innerText = `${perm.full_name} (${perm.role_key})`;
-      document.getElementById('salesPeriodMeta').innerText = `காலம்: ${meta.month_start} முதல் ${meta.month_end} | மீதமுள்ள நாட்கள்: ${meta.remaining_days}`;
+      document.getElementById('salesPeriodMeta').innerHTML = `
+        <span>📆 தேர்வு செய்த நாள்: <b class="text-indigo-900 font-mono">${meta.selected_date}</b></span>
+        <span>📅 மாதாந்திர காலம்: <b class="text-purple-900 font-mono">${meta.month_start} முதல் ${meta.month_end}</b> (மீதமுள்ள நாட்கள்: <b>${meta.remaining_days}</b>)</span>
+      `;
+      document.getElementById('dailyDateHeading').innerText = meta.selected_date;
+      document.getElementById('dailyTableDateLabel').innerText = meta.selected_date;
       document.getElementById('targetMonthHeading').innerText = meta.target_month;
 
-      // அனுமதிக்கேற்ப தாவல்களைக் காட்டுதல்
       document.getElementById('sTabBtn_TARGETS').classList.toggle('hidden', !perm.can_set_targets);
       document.getElementById('sTabBtn_ACCESS').classList.toggle('hidden', !perm.is_admin);
 
-      // அனுமதிக்கப்பட்ட கிளைகள் Dropdown
       const sel = document.getElementById('filterSalesBranch');
       const prevSel = sel.value;
       sel.innerHTML = `<option value="0">🌐 அனுமதிக்கப்பட்ட அனைத்து கிளைகள் (${(d.branches || []).length})</option>`;
@@ -322,7 +426,79 @@
       });
       if (Array.from(sel.options).some(o => o.value === prevSel)) sel.value = prevSel;
 
-      // 1. 9 இலக்கு அட்டைகள்
+      // 1A. அன்றைய 9 பிரிவு சுருக்க அட்டைகள்
+      const dSum = d.daily_summary || {};
+      document.getElementById('dailySummaryCardsGrid').innerHTML = METRIC_META.map(m => {
+        const val = Number(dSum[m.key] || 0);
+        const valCls = m.key === 'loan_portfolio_growth'
+          ? (val >= 0 ? 'text-emerald-700' : 'text-rose-600')
+          : 'text-purple-950';
+        return `
+          <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/70">
+            <div class="text-[11px] font-extrabold text-slate-600">${m.title}</div>
+            <div class="font-mono font-black text-sm sm:text-base ${valCls} mt-1">${fmtVal(val, m.isCount)}</div>
+            <div class="text-[9.5px] font-semibold text-slate-400 mt-0.5">${m.sub}</div>
+          </div>
+        `;
+      }).join('');
+
+      // 1B. கிளை வாரியான அன்றைய பிசினஸ் + கல்லா முடித்த தேதி அட்டவணை
+      const selBid = Number(meta.selected_branch_id || 0);
+      const dailyRows = (d.daily_branch_rows || []).filter(r => selBid === 0 || r.branch_id === selBid);
+      const dTbody = document.getElementById('dailyBranchTableBody');
+
+      let totDLoan = 0, totDInt = 0, totDAum = 0, totDGp = 0, totDGs = 0, totDGss = 0, totDRd = 0, totDSi = 0, totDCust = 0;
+
+      dTbody.innerHTML = dailyRows.map(r => {
+        const mt = r.metrics;
+        totDLoan += Number(mt.new_gold_loan.value || 0);
+        totDInt += Number(mt.regular_interest.value || 0);
+        totDAum += Number(mt.loan_portfolio_growth.value || 0);
+        totDGp += Number(mt.gold_purchase.value || 0);
+        totDGs += Number(mt.gold_sales.value || 0);
+        totDGss += Number(mt.gss_scheme.value || 0);
+        totDRd += Number(mt.rd_scheme.value || 0);
+        totDSi += Number(mt.si_scheme.value || 0);
+        totDCust += Number(mt.new_customers.value || 0);
+
+        const cellD = (obj, isCnt = false) => {
+          const v = Number(obj.value || 0);
+          const vTxt = isCnt ? v : v.toLocaleString('en-IN');
+          return `<div class="font-bold text-slate-900">${vTxt}</div><div class="text-[9px] font-sans text-slate-400">${obj.extra}</div>`;
+        };
+        const aumVal = Number(mt.loan_portfolio_growth.value || 0);
+
+        return `
+          <tr class="hover:bg-indigo-50/50">
+            <td class="p-2.5 font-sans font-extrabold text-purple-950">${r.branch_name} <span class="text-[9px] text-slate-400">(${r.branch_code})</span></td>
+            <td class="p-2.5 bg-amber-50/40">${formatCashCloseBadge(r.cash_close_info)}</td>
+            <td class="p-2.5 text-right">${cellD(mt.new_gold_loan)}</td>
+            <td class="p-2.5 text-right text-emerald-700">${cellD(mt.regular_interest)}</td>
+            <td class="p-2.5 text-right"><div class="font-bold ${aumVal >= 0 ? 'text-emerald-700' : 'text-rose-600'}">${aumVal.toLocaleString('en-IN')}</div><div class="text-[9px] font-sans text-slate-400">${mt.loan_portfolio_growth.extra}</div></td>
+            <td class="p-2.5 text-right">${cellD(mt.gold_purchase)}</td>
+            <td class="p-2.5 text-right">${cellD(mt.gold_sales)}</td>
+            <td class="p-2.5 text-right">${cellD(mt.gss_scheme)}</td>
+            <td class="p-2.5 text-right">${cellD(mt.rd_scheme)}</td>
+            <td class="p-2.5 text-right">${cellD(mt.si_scheme)}</td>
+            <td class="p-2.5 text-right font-bold">${cellD(mt.new_customers, true)}</td>
+          </tr>
+        `;
+      }).join('') + `
+        <tr class="bg-indigo-950 text-amber-300 font-black">
+          <td class="p-2.5 font-sans" colspan="2">அன்றைய மொத்தம் (${meta.selected_date})</td>
+          <td class="p-2.5 text-right">${totDLoan.toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-right">${totDInt.toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-right">${totDAum.toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-right">${totDGp.toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-right">${totDGs.toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-right">${totDGss.toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-right">${totDRd.toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-right">${totDSi.toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-right">${totDCust}</td>
+        </tr>
+      `;
+
+      // 2. மாதாந்திர 9 இலக்கு அட்டைகள்
       const grid = document.getElementById('nineMetricsGrid');
       const sum = d.summary || {};
       const remDays = Math.max(1, Number(meta.remaining_days || 1));
@@ -346,11 +522,11 @@
 
             <div class="grid grid-cols-2 gap-2 pt-1 text-xs">
               <div class="bg-slate-50 p-2 rounded-xl border border-slate-100">
-                <div class="text-[10px] font-bold text-slate-500">இலக்கு (Target)</div>
+                <div class="text-[10px] font-bold text-slate-500">மாத இலக்கு (Target)</div>
                 <div class="font-mono font-black text-slate-800 mt-0.5">${fmtVal(s.target, m.isCount)}</div>
               </div>
               <div class="bg-purple-50/70 p-2 rounded-xl border border-purple-100">
-                <div class="text-[10px] font-bold text-purple-700">சாதனை (Achieved)</div>
+                <div class="text-[10px] font-bold text-purple-700">மாத சாதனை (Achieved)</div>
                 <div class="font-mono font-black text-purple-950 mt-0.5">${fmtVal(s.achieved, m.isCount)}</div>
               </div>
             </div>
@@ -367,7 +543,7 @@
         `;
       }).join('');
 
-      // 2. கிளை வாரியான Ranking அட்டவணை
+      // 3. மாதாந்திர கிளை வாரியான Ranking அட்டவணை
       const rBody = document.getElementById('salesRankingBody');
       rBody.innerHTML = (d.branch_rows || []).map((r, idx) => {
         const mt = r.metrics;
@@ -376,12 +552,13 @@
           const t = Number(obj.target || 0);
           const aTxt = isCnt ? a : a.toLocaleString('en-IN');
           const tTxt = t > 0 ? (isCnt ? ` / ${t}` : ` / ${t.toLocaleString('en-IN')}`) : '';
-          return `<div class="font-bold text-slate-900">${aTxt}</div><div class="text-[9px] text-slate-400">${tTxt || obj.extra}</div>`;
+          return `<div class="font-bold text-slate-900">${aTxt}</div><div class="text-[9px] font-sans text-slate-400">${tTxt || obj.extra}</div>`;
         };
         return `
           <tr class="hover:bg-purple-50/60">
             <td class="p-2 font-black text-purple-900">#${idx + 1}</td>
             <td class="p-2 font-sans font-extrabold text-purple-950">${r.branch_name} <span class="text-[9px] text-slate-400">(${r.branch_code})</span></td>
+            <td class="p-2 bg-amber-50/40">${formatCashCloseBadge(r.cash_close_info)}</td>
             <td class="p-2 text-right">${cell(mt.new_gold_loan)}</td>
             <td class="p-2 text-right">${cell(mt.regular_interest)}</td>
             <td class="p-2 text-right">${cell(mt.loan_portfolio_growth)}</td>
@@ -396,7 +573,7 @@
         `;
       }).join('');
 
-      // 3. டார்கெட் நிர்ணயப் படிவம்
+      // 4. டார்கெட் நிர்ணயப் படிவம்
       const tBody = document.getElementById('targetEditorBody');
       const sortedById = [...(d.branch_rows || [])].sort((a, b) => a.branch_id - b.branch_id);
       tBody.innerHTML = sortedById.map(r => {
@@ -473,7 +650,6 @@
       }
     }
 
-    // Admin: யூசர் & கிளை வாரியான அனுமதி மேலாண்மை
     async function loadStaffAccessManager() {
       const u = enforceSalesGuard();
       if (!u) return;
@@ -565,8 +741,32 @@
 
     function exportSalesCSV() {
       if (!latestSalesData) return;
+      if (currentActiveTab === 'DAILY') {
+        const rows = [[
+          'Branch', 'Cash Closed Upto', 'New Gold Loan', 'Regular Interest',
+          'Net Loan Growth', 'Gold Purchase', 'Gold Sales', 'GSS', 'RD', 'SI/FD', 'New Customers'
+        ]];
+        (latestSalesData.daily_branch_rows || []).forEach(r => {
+          const m = r.metrics;
+          rows.push([
+            r.branch_name, r.cash_close_info?.last_closed_date || 'Not Closed',
+            m.new_gold_loan.value, m.regular_interest.value,
+            m.loan_portfolio_growth.value, m.gold_purchase.value,
+            m.gold_sales.value, m.gss_scheme.value,
+            m.rd_scheme.value, m.si_scheme.value, m.new_customers.value
+          ]);
+        });
+        const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+        const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `Muthusise_Daily_Business_${latestSalesData.meta?.selected_date}.csv`;
+        a.click();
+        return;
+      }
+
       const rows = [[
-        'Rank', 'Branch', 'New Loan Achieved', 'New Loan Target',
+        'Rank', 'Branch', 'Cash Closed Upto', 'New Loan Achieved', 'New Loan Target',
         'Regular Interest Achieved', 'Regular Interest Target',
         'AUM Growth Achieved', 'AUM Growth Target',
         'Gold Purchase Achieved', 'Gold Purchase Target',
@@ -579,7 +779,7 @@
       (latestSalesData.branch_rows || []).forEach((r, idx) => {
         const m = r.metrics;
         rows.push([
-          idx + 1, r.branch_name,
+          idx + 1, r.branch_name, r.cash_close_info?.last_closed_date || 'Not Closed',
           m.new_gold_loan.achieved, m.new_gold_loan.target,
           m.regular_interest.achieved, m.regular_interest.target,
           m.loan_portfolio_growth.achieved, m.loan_portfolio_growth.target,
@@ -604,7 +804,9 @@
       activeSalesUser = enforceSalesGuard();
       if (!activeSalesUser) return;
       const nowIST = new Date(Date.now() + 5.5 * 3600 * 1000);
-      document.getElementById('filterTargetMonth').value = nowIST.toISOString().slice(0, 7);
+      const todayStr = nowIST.toISOString().slice(0, 10);
+      document.getElementById('filterDailyDate').value = todayStr;
+      document.getElementById('filterTargetMonth').value = todayStr.slice(0, 7);
       loadSalesDashboard(false);
     })();
   </script>

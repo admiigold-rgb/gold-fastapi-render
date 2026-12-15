@@ -12477,7 +12477,7 @@ def get_financial_statements(
     return result
 
 # ==============================================================================
-# 🎯 SALES TEAM HUB: 9 TARGETS, ACHIEVEMENTS & BRANCH-SCOPED USER ACCESS (/sales)
+# 🎯 SALES TEAM HUB: DAILY & MONTHLY TARGETS, ACHIEVEMENTS & CASH CLOSE STATUS (/sales)
 # ==============================================================================
 
 _SALES_DASHBOARD_CACHE = {}
@@ -12648,7 +12648,7 @@ def save_sales_staff_access(data: dict):
         _clear_sales_cache()
         return {"status": "success", "message": "✅ பணியாளரின் Sales & கிளை அனுமதிகள் வெற்றிகரமாகச் சேமிக்கப்பட்டன!"}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"அனுமதி சேமிப்புப் பிழை (SQL ALTER TABLE இயக்கப்பட்டுள்ளதா எனச் சரிபார்க்கவும்): {str(e)}")
+        raise HTTPException(status_code=500, detail=f"அனுமதி சேமிப்புப் பிழை: {str(e)}")
 
 
 @app.post("/api/sales/targets/save")
@@ -12698,7 +12698,7 @@ def save_sales_targets(data: dict):
         _clear_sales_cache()
         return {"status": "success", "message": f"✅ {target_month} மாதத்திற்கான {len(upsert_list)} கிளைகளின் இலக்குகள் சேமிக்கப்பட்டன!"}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"இலக்கு சேமிப்புப் பிழை (mg_sales_targets அட்டவணை உள்ளதா எனச் சரிபார்க்கவும்): {str(e)}")
+        raise HTTPException(status_code=500, detail=f"இலக்கு சேமிப்புப் பிழை: {str(e)}")
 
 
 @app.post("/api/sales/targets/copy-previous")
@@ -12756,6 +12756,7 @@ def copy_previous_month_sales_targets(data: dict):
 def get_sales_dashboard(
     staff_id: int = 0,
     target_month: str = "",
+    selected_date: str = "",
     branch_id: int = 0,
     force_refresh: int = 0
 ):
@@ -12767,7 +12768,12 @@ def get_sales_dashboard(
             raise HTTPException(status_code=403, detail="⛔ Sales பக்கத்தைப் பார்க்க உங்களுக்கு அனுமதி இல்லை.")
 
         now_ist = datetime.now(IST)
-        t_month = (target_month or now_ist.strftime("%Y-%m")).strip()[:7]
+        today_str = now_ist.strftime("%Y-%m-%d")
+        d_date = (selected_date or today_str).strip()[:10]
+        if len(d_date) != 10:
+            d_date = today_str
+
+        t_month = (target_month or d_date[:7]).strip()[:7]
         try:
             y, m = map(int, t_month.split("-"))
         except Exception:
@@ -12785,7 +12791,7 @@ def get_sales_dashboard(
         if selected_bid > 0 and not view_all and selected_bid not in allowed_ids:
             raise HTTPException(status_code=403, detail="⛔ இந்தக் கிளையின் விவரங்களைப் பார்க்க உங்களுக்கு அனுமதி இல்லை.")
 
-        cache_key = (perm["staff_id"], t_month, selected_bid, tuple(allowed_ids), view_all)
+        cache_key = (perm["staff_id"], t_month, d_date, selected_bid, tuple(allowed_ids), view_all)
         now_ts = time.time()
         if not force_refresh and cache_key in _SALES_DASHBOARD_CACHE:
             c_ts, c_val = _SALES_DASHBOARD_CACHE[cache_key]
@@ -12816,6 +12822,10 @@ def get_sales_dashboard(
         with ThreadPoolExecutor(max_workers=8) as ex:
             f_branches = ex.submit(lambda: _safe_q("mg_branches", "id, branch_name, branch_code"))
             f_targets = ex.submit(_fetch_targets_safe)
+            f_cash_days = ex.submit(lambda: _safe_q(
+                "mg_branch_cash_days",
+                "id, branch_id, business_date, opening_balance, closing_balance, status"
+            ))
             f_loans = ex.submit(lambda: _safe_q(
                 "mg_gold_loans",
                 "id, branch_id, customer_id, status, transaction_date, closed_date, loan_amount, outstanding_principal, total_net_weight",
@@ -12865,6 +12875,7 @@ def get_sales_dashboard(
 
             all_branches = f_branches.result()
             target_rows = f_targets.result()
+            cash_days = f_cash_days.result()
             loans = f_loans.result()
             reps = f_reps.result()
             gps = f_gp.result()
@@ -12901,6 +12912,9 @@ def get_sales_dashboard(
             if a.get("customer_id") and a.get("branch_id") and int(a["customer_id"]) not in cust_branch_fallback:
                 cust_branch_fallback[int(a["customer_id"])] = int(a["branch_id"])
 
+        def _is_day(d_val: Any) -> bool:
+            return str(d_val or "").strip()[:10] == d_date
+
         def _in_m(d_val: Any) -> bool:
             ds = str(d_val or "").strip()[:10]
             return bool(ds) and (m_start <= ds <= m_end)
@@ -12909,41 +12923,73 @@ def get_sales_dashboard(
             ds = str(d_val or "").strip()[:10]
             return bool(ds) and (ds < m_start)
 
+        def _is_regular_interest(rp: dict) -> bool:
+            act_up = str(rp.get("action_type") or "").strip().upper()
+            if "CLOSE" in act_up or "CLOSURE" in act_up:
+                return False
+            ln_obj = loan_info_map.get(int(rp.get("loan_id") or 0))
+            if ln_obj and str(ln_obj.get("status") or "").upper() == "CLOSED":
+                c_dt = str(ln_obj.get("closed_date") or "")[:10]
+                t_dt = str(rp.get("transaction_date") or "")[:10]
+                if c_dt and t_dt and c_dt == t_dt and float(rp.get("principal_paid") or 0) > 0:
+                    return False
+            return True
+
+        today_d_obj = now_ist.date()
+
         branch_rows = []
+        daily_branch_rows = []
+
         for br in visible_branches:
             bid = int(br["id"])
             t_rec = target_map.get(bid, {})
 
-            # 1. புதிய நகைக்கடன்
-            new_loans_list = [
+            # --- A. கிளை கல்லா முடித்த தேதி (Cash / Day Close Status) ---
+            br_cd_list = [cd for cd in cash_days if int(cd.get("branch_id") or 0) == bid and str(cd.get("business_date") or "").strip()]
+            br_cd_list.sort(key=lambda x: str(x.get("business_date") or "")[:10])
+
+            closed_recs = [cd for cd in br_cd_list if str(cd.get("status") or "").strip().upper() == "CLOSED"]
+            open_recs = [cd for cd in br_cd_list if str(cd.get("status") or "").strip().upper() == "OPEN"]
+
+            last_closed_rec = closed_recs[-1] if closed_recs else None
+            last_closed_date = str(last_closed_rec.get("business_date") or "")[:10] if last_closed_rec else ""
+            last_closing_cash = round(float(last_closed_rec.get("closing_balance") or 0), 2) if last_closed_rec else 0.0
+            latest_open_date = str(open_recs[-1].get("business_date") or "")[:10] if open_recs else ""
+
+            sel_day_rec = next((cd for cd in br_cd_list if str(cd.get("business_date") or "")[:10] == d_date), None)
+            sel_day_status = str(sel_day_rec.get("status") or "NOT_OPENED").strip().upper() if sel_day_rec else "NOT_OPENED"
+
+            days_behind = 999
+            if last_closed_date:
+                try:
+                    lcd_obj = datetime.strptime(last_closed_date, "%Y-%m-%d").date()
+                    days_behind = max(0, (today_d_obj - lcd_obj).days)
+                except Exception:
+                    days_behind = 999
+
+            cash_close_info = {
+                "last_closed_date": last_closed_date,
+                "last_closing_cash": last_closing_cash,
+                "latest_open_date": latest_open_date,
+                "selected_day_status": sel_day_status,
+                "days_behind": days_behind,
+            }
+
+            # --- B. மாதாந்திர கணக்கீடுகள் (Monthly Target vs Achieved) ---
+            new_loans_m = [
                 l for l in loans
-                if int(l.get("branch_id") or 0) == bid
-                and str(l.get("status") or "").upper() != "CANCELLED"
-                and _in_m(l.get("transaction_date"))
+                if int(l.get("branch_id") or 0) == bid and str(l.get("status") or "").upper() != "CANCELLED" and _in_m(l.get("transaction_date"))
             ]
-            ach_new_loan = round(sum(float(l.get("loan_amount") or 0) for l in new_loans_list), 2)
-            ach_new_loan_wt = round(sum(float(l.get("total_net_weight") or 0) for l in new_loans_list), 3)
-            ach_new_loan_cnt = len(new_loans_list)
+            ach_new_loan = round(sum(float(l.get("loan_amount") or 0) for l in new_loans_m), 2)
+            ach_new_loan_wt = round(sum(float(l.get("total_net_weight") or 0) for l in new_loans_m), 3)
+            ach_new_loan_cnt = len(new_loans_m)
 
-            # 2. வட்டி வசூல் - கணக்கு முடிக்கும் போது பெறும் வட்டி இதில் சேராது
-            ach_reg_interest = 0.0
-            for rp in reps:
-                if int(rp.get("branch_id") or 0) != bid or not _in_m(rp.get("transaction_date")):
-                    continue
-                act_up = str(rp.get("action_type") or "").strip().upper()
-                if "CLOSE" in act_up or "CLOSURE" in act_up:
-                    continue
-                ln_obj = loan_info_map.get(int(rp.get("loan_id") or 0))
-                if ln_obj and str(ln_obj.get("status") or "").upper() == "CLOSED":
-                    c_dt = str(ln_obj.get("closed_date") or "")[:10]
-                    t_dt = str(rp.get("transaction_date") or "")[:10]
-                    if c_dt and t_dt and c_dt == t_dt and float(rp.get("principal_paid") or 0) > 0:
-                        continue
-                net_int = max(0.0, float(rp.get("interest_paid") or 0) - float(rp.get("discount_amount") or 0))
-                ach_reg_interest += net_int
-            ach_reg_interest = round(ach_reg_interest, 2)
+            ach_reg_interest = round(sum(
+                max(0.0, float(rp.get("interest_paid") or 0) - float(rp.get("discount_amount") or 0))
+                for rp in reps
+                if int(rp.get("branch_id") or 0) == bid and _in_m(rp.get("transaction_date")) and _is_regular_interest(rp)
+            ), 2)
 
-            # 3. மொத்த கடன் இருப்பு உயர்வு
             disb_before = sum(
                 float(l.get("loan_amount") or 0) for l in loans
                 if int(l.get("branch_id") or 0) == bid and str(l.get("status") or "").upper() != "CANCELLED" and _before_m(l.get("transaction_date"))
@@ -12953,7 +12999,6 @@ def get_sales_dashboard(
                 if int(r.get("branch_id") or 0) == bid and _before_m(r.get("transaction_date"))
             )
             opening_aum = round(max(0.0, disb_before - prin_rep_before), 2)
-
             prin_rep_in_m = sum(
                 float(r.get("principal_paid") or 0) for r in reps
                 if int(r.get("branch_id") or 0) == bid and _in_m(r.get("transaction_date"))
@@ -12961,65 +13006,43 @@ def get_sales_dashboard(
             closing_aum = round(max(0.0, opening_aum + ach_new_loan - prin_rep_in_m), 2)
             ach_aum_growth = round(closing_aum - opening_aum, 2)
 
-            # 4. நகை வாங்குதல்
-            gp_list = [
+            gp_m = [
                 g for g in gps
-                if int(g.get("branch_id") or 0) == bid
-                and str(g.get("status") or "").upper() != "CANCELLED"
-                and _in_m(g.get("transaction_date"))
+                if int(g.get("branch_id") or 0) == bid and str(g.get("status") or "").upper() != "CANCELLED" and _in_m(g.get("transaction_date"))
             ]
-            ach_gold_purchase = round(sum(float(g.get("total_purchase_amount") or 0) for g in gp_list), 2)
-            ach_gp_wt = round(sum(float(g.get("total_net_weight") or 0) for g in gp_list), 3)
+            ach_gold_purchase = round(sum(float(g.get("total_purchase_amount") or 0) for g in gp_m), 2)
+            ach_gp_wt = round(sum(float(g.get("total_net_weight") or 0) for g in gp_m), 3)
 
-            # 5. நகை விற்பனை
-            gs_list = [
-                s for s in gs_sales
-                if int(s.get("branch_id") or 0) == bid and _in_m(s.get("transaction_date"))
-            ]
-            ach_gold_sales = round(sum(float(s.get("total_sale_amount") or 0) for s in gs_list), 2)
-            ach_gs_wt = round(sum(float(s.get("net_weight") or 0) for s in gs_list), 3)
+            gs_m = [s for s in gs_sales if int(s.get("branch_id") or 0) == bid and _in_m(s.get("transaction_date"))]
+            ach_gold_sales = round(sum(float(s.get("total_sale_amount") or 0) for s in gs_m), 2)
+            ach_gs_wt = round(sum(float(s.get("net_weight") or 0) for s in gs_m), 3)
 
-            # 6. நகை சேமிப்பு திட்டம் (GSS)
-            gss_tx_sum = sum(
-                float(tx.get("amount_paid") or 0) for tx in gss_txns
-                if gss_branch_map.get(int(tx.get("account_id") or 0)) == bid and _in_m(tx.get("transaction_date"))
+            gss_tx_m = [tx for tx in gss_txns if gss_branch_map.get(int(tx.get("account_id") or 0)) == bid and _in_m(tx.get("transaction_date"))]
+            gss_tx_acc_ids_m = {int(tx.get("account_id") or 0) for tx in gss_tx_m}
+            gss_new_m = [a for a in gss_accs if int(a.get("branch_id") or 0) == bid and _in_m(a.get("created_at"))]
+            ach_gss = round(
+                sum(float(tx.get("amount_paid") or 0) for tx in gss_tx_m)
+                + sum(float(a.get("monthly_amount") or a.get("total_amount_paid") or 0) for a in gss_new_m if int(a.get("id") or 0) not in gss_tx_acc_ids_m),
+                2
             )
-            gss_new_accs = [
-                a for a in gss_accs
-                if int(a.get("branch_id") or 0) == bid and _in_m(a.get("created_at"))
-            ]
-            if gss_tx_sum <= 0 and gss_new_accs:
-                gss_tx_sum = sum(float(a.get("monthly_amount") or a.get("total_amount_paid") or 0) for a in gss_new_accs)
-            ach_gss = round(gss_tx_sum, 2)
 
-            # 7. தொடர் சேமிப்பு திட்டம் (RD)
-            rd_tx_sum = sum(
-                float(tx.get("amount_paid") or 0) for tx in rd_txns
-                if rd_branch_map.get(int(tx.get("rd_account_id") or 0)) == bid and _in_m(tx.get("transaction_date"))
+            rd_tx_m = [tx for tx in rd_txns if rd_branch_map.get(int(tx.get("rd_account_id") or 0)) == bid and _in_m(tx.get("transaction_date"))]
+            rd_tx_acc_ids_m = {int(tx.get("rd_account_id") or 0) for tx in rd_tx_m}
+            rd_new_m = [a for a in rd_accs if int(a.get("branch_id") or 0) == bid and _in_m(a.get("created_at"))]
+            ach_rd = round(
+                sum(float(tx.get("amount_paid") or 0) for tx in rd_tx_m)
+                + sum(float(a.get("monthly_amount") or a.get("total_amount_paid") or 0) for a in rd_new_m if int(a.get("id") or 0) not in rd_tx_acc_ids_m),
+                2
             )
-            rd_new_accs = [
-                a for a in rd_accs
-                if int(a.get("branch_id") or 0) == bid and _in_m(a.get("created_at"))
-            ]
-            if rd_tx_sum <= 0 and rd_new_accs:
-                rd_tx_sum = sum(float(a.get("monthly_amount") or a.get("total_amount_paid") or 0) for a in rd_new_accs)
-            ach_rd = round(rd_tx_sum, 2)
 
-            # 8. நிரந்தர சேமிப்பு திட்டம் (SI / FD)
-            si_new_accs = [
-                a for a in si_accs
-                if int(a.get("branch_id") or 0) == bid and _in_m(a.get("created_at"))
-            ]
-            ach_si = round(sum(float(a.get("principal_amount") or 0) for a in si_new_accs), 2)
+            si_new_m = [a for a in si_accs if int(a.get("branch_id") or 0) == bid and _in_m(a.get("created_at"))]
+            ach_si = round(sum(float(a.get("principal_amount") or 0) for a in si_new_m), 2)
 
-            # 9. புதிய வாடிக்கையாளர்கள்
-            new_cust_cnt = 0
-            for c in customers:
-                if not _in_m(c.get("created_at")):
-                    continue
-                c_bid = int(c.get("branch_id") or 0) or cust_branch_fallback.get(int(c.get("id") or 0), 0)
-                if c_bid == bid:
-                    new_cust_cnt += 1
+            new_cust_cnt = sum(
+                1 for c in customers
+                if _in_m(c.get("created_at"))
+                and (int(c.get("branch_id") or 0) or cust_branch_fallback.get(int(c.get("id") or 0), 0)) == bid
+            )
 
             t_new_loan = float(t_rec.get("new_gold_loan_target") or 0)
             t_reg_int = float(t_rec.get("regular_interest_target") or 0)
@@ -13032,7 +13055,7 @@ def get_sales_dashboard(
             t_cust = int(t_rec.get("new_customers_target") or 0)
 
             pcts = []
-            pairs = [
+            for a_v, t_v in [
                 (ach_new_loan, t_new_loan),
                 (ach_reg_interest, t_reg_int),
                 (max(0.0, ach_aum_growth), t_aum_grw),
@@ -13042,8 +13065,7 @@ def get_sales_dashboard(
                 (ach_rd, t_rd),
                 (ach_si, t_si),
                 (float(new_cust_cnt), float(t_cust)),
-            ]
-            for a_v, t_v in pairs:
+            ]:
                 if t_v > 0:
                     pcts.append(min(150.0, (a_v / t_v) * 100.0))
             overall_pct = round(sum(pcts) / len(pcts), 1) if pcts else 0.0
@@ -13053,26 +13075,107 @@ def get_sales_dashboard(
                 "branch_code": br.get("branch_code") or "BR",
                 "branch_name": br.get("branch_name") or f"Branch #{bid}",
                 "overall_pct": overall_pct,
+                "cash_close_info": cash_close_info,
                 "metrics": {
                     "new_gold_loan": {"target": t_new_loan, "achieved": ach_new_loan, "extra": f"{ach_new_loan_cnt} கடன் | {ach_new_loan_wt:.2f}g"},
                     "regular_interest": {"target": t_reg_int, "achieved": ach_reg_interest, "extra": "முடிப்பு வட்டி தவிர்த்து"},
                     "loan_portfolio_growth": {"target": t_aum_grw, "achieved": ach_aum_growth, "extra": f"ஆரம்பம்: ₹{opening_aum:,.0f} ➔ ₹{closing_aum:,.0f}"},
                     "gold_purchase": {"target": t_gp, "achieved": ach_gold_purchase, "extra": f"{ach_gp_wt:.2f}g"},
                     "gold_sales": {"target": t_gs, "achieved": ach_gold_sales, "extra": f"{ach_gs_wt:.2f}g"},
-                    "gss_scheme": {"target": t_gss, "achieved": ach_gss, "extra": f"{len(gss_new_accs)} புதிய கணக்கு"},
-                    "rd_scheme": {"target": t_rd, "achieved": ach_rd, "extra": f"{len(rd_new_accs)} புதிய கணக்கு"},
-                    "si_scheme": {"target": t_si, "achieved": ach_si, "extra": f"{len(si_new_accs)} புதிய வைப்பு"},
+                    "gss_scheme": {"target": t_gss, "achieved": ach_gss, "extra": f"{len(gss_new_m)} புதிய கணக்கு"},
+                    "rd_scheme": {"target": t_rd, "achieved": ach_rd, "extra": f"{len(rd_new_m)} புதிய கணக்கு"},
+                    "si_scheme": {"target": t_si, "achieved": ach_si, "extra": f"{len(si_new_m)} புதிய வைப்பு"},
                     "new_customers": {"target": t_cust, "achieved": new_cust_cnt, "extra": "நபர்கள்"},
                 }
             })
 
-        ranked_branches = sorted(branch_rows, key=lambda x: (x["overall_pct"], x["metrics"]["new_gold_loan"]["achieved"]), reverse=True)
+            # --- C. குறிப்பிட்ட நாளின் பிசினஸ் (Selected Date Daily Business) ---
+            new_loans_d = [
+                l for l in loans
+                if int(l.get("branch_id") or 0) == bid and str(l.get("status") or "").upper() != "CANCELLED" and _is_day(l.get("transaction_date"))
+            ]
+            d_new_loan = round(sum(float(l.get("loan_amount") or 0) for l in new_loans_d), 2)
+            d_new_loan_wt = round(sum(float(l.get("total_net_weight") or 0) for l in new_loans_d), 3)
+            d_new_loan_cnt = len(new_loans_d)
 
-        scope_rows = [r for r in branch_rows if selected_bid == 0 or r["branch_id"] == selected_bid]
+            d_reg_interest = round(sum(
+                max(0.0, float(rp.get("interest_paid") or 0) - float(rp.get("discount_amount") or 0))
+                for rp in reps
+                if int(rp.get("branch_id") or 0) == bid and _is_day(rp.get("transaction_date")) and _is_regular_interest(rp)
+            ), 2)
+
+            d_prin_repaid = round(sum(
+                float(r.get("principal_paid") or 0) for r in reps
+                if int(r.get("branch_id") or 0) == bid and _is_day(r.get("transaction_date"))
+            ), 2)
+            d_aum_growth = round(d_new_loan - d_prin_repaid, 2)
+
+            gp_d = [
+                g for g in gps
+                if int(g.get("branch_id") or 0) == bid and str(g.get("status") or "").upper() != "CANCELLED" and _is_day(g.get("transaction_date"))
+            ]
+            d_gold_purchase = round(sum(float(g.get("total_purchase_amount") or 0) for g in gp_d), 2)
+            d_gp_wt = round(sum(float(g.get("total_net_weight") or 0) for g in gp_d), 3)
+
+            gs_d = [s for s in gs_sales if int(s.get("branch_id") or 0) == bid and _is_day(s.get("transaction_date"))]
+            d_gold_sales = round(sum(float(s.get("total_sale_amount") or 0) for s in gs_d), 2)
+            d_gs_wt = round(sum(float(s.get("net_weight") or 0) for s in gs_d), 3)
+
+            gss_tx_d = [tx for tx in gss_txns if gss_branch_map.get(int(tx.get("account_id") or 0)) == bid and _is_day(tx.get("transaction_date"))]
+            gss_tx_acc_ids_d = {int(tx.get("account_id") or 0) for tx in gss_tx_d}
+            gss_new_d = [a for a in gss_accs if int(a.get("branch_id") or 0) == bid and _is_day(a.get("created_at"))]
+            d_gss = round(
+                sum(float(tx.get("amount_paid") or 0) for tx in gss_tx_d)
+                + sum(float(a.get("monthly_amount") or a.get("total_amount_paid") or 0) for a in gss_new_d if int(a.get("id") or 0) not in gss_tx_acc_ids_d),
+                2
+            )
+
+            rd_tx_d = [tx for tx in rd_txns if rd_branch_map.get(int(tx.get("rd_account_id") or 0)) == bid and _is_day(tx.get("transaction_date"))]
+            rd_tx_acc_ids_d = {int(tx.get("rd_account_id") or 0) for tx in rd_tx_d}
+            rd_new_d = [a for a in rd_accs if int(a.get("branch_id") or 0) == bid and _is_day(a.get("created_at"))]
+            d_rd = round(
+                sum(float(tx.get("amount_paid") or 0) for tx in rd_tx_d)
+                + sum(float(a.get("monthly_amount") or a.get("total_amount_paid") or 0) for a in rd_new_d if int(a.get("id") or 0) not in rd_tx_acc_ids_d),
+                2
+            )
+
+            si_new_d = [a for a in si_accs if int(a.get("branch_id") or 0) == bid and _is_day(a.get("created_at"))]
+            d_si = round(sum(float(a.get("principal_amount") or 0) for a in si_new_d), 2)
+
+            d_new_cust = sum(
+                1 for c in customers
+                if _is_day(c.get("created_at"))
+                and (int(c.get("branch_id") or 0) or cust_branch_fallback.get(int(c.get("id") or 0), 0)) == bid
+            )
+
+            daily_branch_rows.append({
+                "branch_id": bid,
+                "branch_code": br.get("branch_code") or "BR",
+                "branch_name": br.get("branch_name") or f"Branch #{bid}",
+                "cash_close_info": cash_close_info,
+                "metrics": {
+                    "new_gold_loan": {"value": d_new_loan, "extra": f"{d_new_loan_cnt} கடன் | {d_new_loan_wt:.2f}g"},
+                    "regular_interest": {"value": d_reg_interest, "extra": "முடிப்பு வட்டி தவிர்த்து"},
+                    "loan_portfolio_growth": {"value": d_aum_growth, "extra": f"பட்டுவாடா ₹{d_new_loan:,.0f} - அசல் ₹{d_prin_repaid:,.0f}"},
+                    "gold_purchase": {"value": d_gold_purchase, "extra": f"{d_gp_wt:.2f}g"},
+                    "gold_sales": {"value": d_gold_sales, "extra": f"{d_gs_wt:.2f}g"},
+                    "gss_scheme": {"value": d_gss, "extra": f"{len(gss_new_d)} புதிய கணக்கு"},
+                    "rd_scheme": {"value": d_rd, "extra": f"{len(rd_new_d)} புதிய கணக்கு"},
+                    "si_scheme": {"value": d_si, "extra": f"{len(si_new_d)} புதிய வைப்பு"},
+                    "new_customers": {"value": d_new_cust, "extra": "நபர்கள்"},
+                }
+            })
+
+        ranked_branches = sorted(branch_rows, key=lambda x: (x["overall_pct"], x["metrics"]["new_gold_loan"]["achieved"]), reverse=True)
+        daily_sorted = sorted(daily_branch_rows, key=lambda x: x["metrics"]["new_gold_loan"]["value"], reverse=True)
+
         metric_keys = [
             "new_gold_loan", "regular_interest", "loan_portfolio_growth",
             "gold_purchase", "gold_sales", "gss_scheme", "rd_scheme", "si_scheme", "new_customers"
         ]
+
+        # மாதாந்திர சுருக்கம்
+        scope_rows = [r for r in branch_rows if selected_bid == 0 or r["branch_id"] == selected_bid]
         summary = {}
         for mk in metric_keys:
             t_sum = round(sum(float(r["metrics"][mk]["target"] or 0) for r in scope_rows), 2)
@@ -13085,21 +13188,31 @@ def get_sales_dashboard(
                 "shortfall": round(max(0.0, t_sum - a_sum), 2),
             }
 
-        today_d = now_ist.date()
+        # தினசரி சுருக்கம்
+        daily_scope_rows = [r for r in daily_branch_rows if selected_bid == 0 or r["branch_id"] == selected_bid]
+        daily_summary = {}
+        for mk in metric_keys:
+            d_sum = round(sum(float(r["metrics"][mk]["value"] or 0) for r in daily_scope_rows), 2)
+            daily_summary[mk] = int(d_sum) if mk == "new_customers" else d_sum
+
         m_end_d = datetime.strptime(m_end, "%Y-%m-%d").date()
-        remaining_days = max(1, (m_end_d - today_d).days + 1) if today_d <= m_end_d else 0
+        remaining_days = max(1, (m_end_d - today_d_obj).days + 1) if today_d_obj <= m_end_d else 0
 
         out = {
             "status": "success",
             "permissions": perm,
             "meta": {
                 "target_month": t_month,
+                "selected_date": d_date,
+                "today_date": today_str,
                 "month_start": m_start,
                 "month_end": m_end,
                 "selected_branch_id": selected_bid,
                 "remaining_days": remaining_days,
             },
             "branches": visible_branches,
+            "daily_summary": daily_summary,
+            "daily_branch_rows": daily_sorted,
             "summary": summary,
             "branch_rows": ranked_branches,
         }

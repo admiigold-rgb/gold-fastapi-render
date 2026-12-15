@@ -50,7 +50,7 @@
 
         <div>
           <label class="block text-[11px] font-extrabold text-purple-900 mb-1">📅 மாதாந்திர இலக்கு மாதம் (Target Month)</label>
-          <input type="month" id="filterTargetMonth" onchange="loadSalesDashboard(false)" class="w-full border-2 border-purple-200 rounded-xl p-2 text-xs font-black font-mono bg-purple-50/40" />
+          <input type="month" id="filterTargetMonth" onchange="onTargetMonthChange()" class="w-full border-2 border-purple-200 rounded-xl p-2 text-xs font-black font-mono bg-purple-50/40" />
         </div>
 
         <div>
@@ -94,6 +94,15 @@
           <span class="text-[11px] font-bold text-slate-500">வட்டி வசூலில் கணக்கு முடிப்பு வட்டி தவிர்க்கப்பட்டுள்ளது</span>
         </div>
         <div id="dailySummaryCardsGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5"></div>
+      </div>
+
+      <!-- தேர்ந்தெடுக்கப்பட்ட மாதத்தின் 9 பிரிவு மொத்த விற்பனை சுருக்கம் -->
+      <div class="bg-white rounded-2xl border border-purple-200 p-4 shadow-sm space-y-3">
+        <div class="flex flex-wrap justify-between items-center gap-2 border-b border-purple-100 pb-2">
+          <h3 class="font-black text-purple-950 text-sm">📅 தேர்ந்தெடுக்கப்பட்ட மாதத்தின் மொத்த விற்பனை &amp; சாதனை (<span id="dailyTabMonthHeading" class="font-mono text-indigo-800">-</span>)</h3>
+          <button type="button" onclick="switchSalesTab('OVERVIEW')" class="px-3 py-1 rounded-lg bg-purple-100 hover:bg-purple-200 text-purple-950 font-extrabold text-[11px] cursor-pointer">📊 இலக்கு vs சாதனை முழு விபரம் ➔</button>
+        </div>
+        <div id="dailyTabMonthlyCardsGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5"></div>
       </div>
 
       <!-- கிளை வாரியான அன்றைய பிசினஸ் + கல்லா முடித்த தேதி அட்டவணை -->
@@ -344,6 +353,13 @@
       loadSalesDashboard(false);
     }
 
+    function onTargetMonthChange() {
+      if (currentActiveTab === 'DAILY') {
+        switchSalesTab('OVERVIEW');
+      }
+      loadSalesDashboard(false);
+    }
+
     function switchSalesTab(tabKey) {
       currentActiveTab = tabKey;
       ['DAILY', 'OVERVIEW', 'RANKING', 'TARGETS', 'ACCESS'].forEach(k => {
@@ -409,6 +425,9 @@
         <span>📅 மாதாந்திர காலம்: <b class="text-purple-900 font-mono">${meta.month_start} முதல் ${meta.month_end}</b> (மீதமுள்ள நாட்கள்: <b>${meta.remaining_days}</b>)</span>
       `;
       document.getElementById('dailyDateHeading').innerText = meta.selected_date;
+      if (meta.selected_date) document.getElementById('filterDailyDate').value = meta.selected_date;
+      if (meta.target_month) document.getElementById('filterTargetMonth').value = meta.target_month;
+      document.getElementById('dailyTabMonthHeading').innerText = meta.target_month;
       document.getElementById('dailyTableDateLabel').innerText = meta.selected_date;
       document.getElementById('targetMonthHeading').innerText = meta.target_month;
 
@@ -497,6 +516,24 @@
           <td class="p-2.5 text-right">${totDCust}</td>
         </tr>
       `;
+
+      // 1C. முதல் திரையிலேயே தேர்ந்தெடுக்கப்பட்ட மாதத்தின் மொத்த விற்பனை அட்டைகள்
+      const mSumPreview = d.summary || {};
+      const mPreviewGrid = document.getElementById('dailyTabMonthlyCardsGrid');
+      if (mPreviewGrid) {
+        mPreviewGrid.innerHTML = METRIC_META.map(m => {
+          const sObj = mSumPreview[m.key] || { achieved: 0, target: 0, pct: 0 };
+          const val = Number(sObj.achieved || 0);
+          const pctTxt = Number(sObj.target || 0) > 0 ? ` (${Number(sObj.pct || 0).toFixed(1)}%)` : '';
+          return `
+            <div class="p-3 rounded-xl border border-purple-100 bg-purple-50/40">
+              <div class="text-[11px] font-extrabold text-purple-900">${m.title}</div>
+              <div class="font-mono font-black text-sm sm:text-base text-indigo-950 mt-1">${fmtVal(val, m.isCount)}</div>
+              <div class="text-[9.5px] font-bold text-slate-500 mt-0.5">மாத மொத்தம்${pctTxt}</div>
+            </div>
+          `;
+        }).join('');
+      }
 
       // 2. மாதாந்திர 9 இலக்கு அட்டைகள்
       const grid = document.getElementById('nineMetricsGrid');

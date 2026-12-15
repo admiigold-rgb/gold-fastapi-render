@@ -1399,24 +1399,129 @@
       if (bootAuth()) loadGoldPacketsList();
     });
   </script>
-  <!-- ===== 🎫 ESM BANK TOKEN & RECEIPT PHOTO VIEWER + 150KB COMPRESSOR ===== -->
-<!-- ===== 🎫 ESM BANK TOKEN & RECEIPT PHOTO VIEWER + ORNAMENT WEIGHTS + 150KB COMPRESSOR ===== -->
+  <!-- ===== 🎫 ESM BANK PLEDGE DATE, PARTIAL SPLIT & TOKEN PHOTO SUPPORT ===== -->
 <script>
 (function initEsmLazyPhotoSupport() {
   if (window._esmLazyPhotoInit) return;
   window._esmLazyPhotoInit = true;
 
-  // கிளை பதிவிட்ட நகை விபரம் & எடை HTML உருவாக்கி
+  function getTodayIST() {
+    return new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  }
+
+  // A. "வங்கி லாக்கரில் வைத்தல் (Bank Pledge)" சாளரத்தில் "📅 வங்கி லாக்கரில் வைக்கும் நாள்" பெட்டியை இணைத்தல்
+  function injectBankPledgeDateInput() {
+    const headings = Array.from(document.querySelectorAll('h2, h3, h4, div'));
+    const pledgeHeader = headings.find(el => {
+      if (el.children.length > 3) return false;
+      const t = (el.innerText || '').trim();
+      return t.includes('வங்கி லாக்கரில் வைத்தல்') && t.includes('Bank Pledge');
+    });
+    if (!pledgeHeader) return;
+
+    const modalCard = pledgeHeader.closest('.bg-white') || pledgeHeader.parentElement?.parentElement;
+    if (!modalCard) return;
+
+    if (!document.getElementById('esmBankPledgeDateWrapper')) {
+      const refInput = Array.from(modalCard.querySelectorAll('input[type="text"]')).find(inp => {
+        const ph = (inp.placeholder || '').toUpperCase();
+        const prevTxt = (inp.parentElement?.innerText || '');
+        return ph.includes('GL-') || ph.includes('HDFC') || prevTxt.includes('Bank Loan Ref');
+      });
+
+      const dateBox = document.createElement('div');
+      dateBox.id = 'esmBankPledgeDateWrapper';
+      dateBox.style.cssText = 'margin:10px 0;padding:8px 10px;background:#faf5ff;border:1.5px solid #c4b5fd;border-radius:12px;';
+      dateBox.innerHTML = `
+        <label style="display:block;font-size:11.5px;font-weight:900;color:#4c1d95;margin-bottom:4px;">📅 வங்கி லாக்கரில் வைக்கும் நாள் (Bank Pledge Date) *</label>
+        <input type="date" id="esm_bank_pledge_date" value="${getTodayIST()}" style="width:100%;border:1.5px solid #a78bfa;padding:7px 10px;border-radius:9px;font-weight:800;font-size:13px;background:#ffffff;color:#1e1b4b;" />
+      `;
+
+      if (refInput && refInput.parentElement && refInput.parentElement.parentElement) {
+        refInput.parentElement.parentElement.insertBefore(dateBox, refInput.parentElement.nextSibling);
+      } else {
+        const fileInp = modalCard.querySelector('input[type="file"]');
+        if (fileInp && fileInp.parentElement) {
+          fileInp.parentElement.parentElement.insertBefore(dateBox, fileInp.parentElement);
+        }
+      }
+    } else {
+      const dInp = document.getElementById('esm_bank_pledge_date');
+      if (dInp && !dInp.value) dInp.value = getTodayIST();
+    }
+  }
+
+  // B. வங்கி லாக்கர் வைப்பு (Full & Partial) API அழைப்புகளில் தேதியையும் லாக்கர் பெயரையும் தானாக இணைத்தல்
+  const _origFetch = window.fetch;
+  window.fetch = async function(input, init) {
+    const urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+    if (
+      init &&
+      init.body &&
+      typeof init.body === 'string' &&
+      (urlStr.includes('/api/hq/packets/bank-pledge') || urlStr.includes('/api/hq/packet/partial-bank-pledge'))
+    ) {
+      try {
+        const payload = JSON.parse(init.body);
+        const dateEl = document.getElementById('esm_bank_pledge_date');
+        const chosenDate = (dateEl && dateEl.value) ? dateEl.value : getTodayIST();
+        payload.bank_pledge_date = chosenDate;
+
+        // பகுதி எடை (Partial) பதிவிலும் லாக்கர் பெயரை Dropdown-லிருந்து எடுத்து அனுப்புதல்
+        if (urlStr.includes('/api/hq/packet/partial-bank-pledge') && !payload.bank_locker_name) {
+          const selects = Array.from(document.querySelectorAll('select'));
+          for (const sel of selects) {
+            const pTxt = sel.parentElement?.innerText || '';
+            if (pTxt.includes('லாக்கர் பெயர்') || pTxt.includes('Locker Name')) {
+              const opt = sel.options[sel.selectedIndex];
+              if (opt && opt.value && !opt.text.includes('தேர்வு செய்க')) {
+                payload.bank_locker_name = opt.text.trim();
+              }
+              break;
+            }
+          }
+        }
+
+        init = Object.assign({}, init, { body: JSON.stringify(payload) });
+      } catch (e) {}
+    }
+    return _origFetch.apply(this, [input, init]);
+  };
+
+  // C. கிளை அடகு வைத்த நகை விபரம் + வங்கி தேதி + பகுதி எடை HTML உருவாக்கி
   function buildOrnamentsSummaryHtml(d) {
     const loan = d.loan_details || {};
     const items = Array.isArray(d.ornament_items) ? d.ornament_items : [];
+    const reqData = d.pending_request_data || {};
     const totGross = Number(loan.total_gross_weight || 0).toFixed(3);
     const totNet = Number(loan.total_net_weight || 0).toFixed(3);
     const loanAmt = Number(loan.loan_amount || 0).toLocaleString('en-IN');
     const scheme = loan.scheme_name || '-';
 
+    let metaBadgesHtml = '';
+    const pDate = reqData.bank_pledge_date || '';
+    const isPartial = Boolean(reqData.is_partial_split);
+
+    if (pDate || isPartial) {
+      metaBadgesHtml += `
+        <div style="margin:8px 0;padding:9px 10px;background:#ecfdf5;border:1.5px solid #10b981;border-radius:10px;text-align:left;font-size:12px;">
+          ${pDate ? `<div style="font-weight:900;color:#065f46;margin-bottom:${isPartial ? '5px' : '0'};">📅 வங்கி லாக்கரில் வைத்த நாள்: <span style="font-family:monospace;font-size:13px;background:#d1fae5;padding:2px 6px;border-radius:5px;">${pDate}</span></div>` : ''}
+          ${isPartial ? `
+            <div style="font-weight:900;color:#9a3412;background:#ffedd5;padding:6px 8px;border-radius:7px;border:1px solid #fb923c;">
+              ✂️ பகுதி எடைப் பிரிப்பு (Partial Split):<br/>
+              <span style="font-family:monospace;font-size:11.5px;color:#1e293b;">
+                வங்கி லாக்கர்: <b>${Number(reqData.bank_pledged_net_wt || 0).toFixed(3)}g</b> |
+                HQ மீதி: <b>${Number(reqData.hq_remaining_net_wt || 0).toFixed(3)}g</b> |
+                HQ பெட்டி: <b>${reqData.hq_vault_box_no || '-'}</b>
+              </span>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
     if (!items.length && Number(totGross) <= 0 && Number(totNet) <= 0) {
-      return '';
+      return metaBadgesHtml;
     }
 
     const itemsListHtml = items.length
@@ -1428,8 +1533,8 @@
         `).join('')
       : '';
 
-    return `
-      <div style="margin:10px 0;padding:10px;background:#f5f3ff;border:1.5px solid #8b5cf6;border-radius:12px;text-align:left;">
+    return metaBadgesHtml + `
+      <div style="margin:8px 0;padding:10px;background:#f5f3ff;border:1.5px solid #8b5cf6;border-radius:12px;text-align:left;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;border-bottom:1px solid #ddd6fe;padding-bottom:4px;">
           <span style="font-size:11.5px;font-weight:900;color:#4c1d95;">💍 கிளை அடகு வைத்த நகை & எடை விபரம்</span>
           <span style="font-size:11px;font-weight:800;color:#5b21b6;">திட்டம்: ${scheme} | கடன்: ₹${loanAmt}</span>
@@ -1477,11 +1582,15 @@
       if (!res.ok) throw new Error(out.detail || 'விபரம் கிடைக்கவில்லை');
 
       const d = out.data || {};
+      const reqData = d.pending_request_data || {};
+      const showBank = d.bank_name || reqData.bank_name || '-';
+      const showLocker = d.bank_locker_name || reqData.bank_locker_name || '-';
+
       let html = `
         <div style="font-size:12px;font-weight:bold;color:#334155;margin-bottom:6px;">
           கடன் எண்: <span style="color:#581c87;">${d.loan_no || cleanLno}</span> |
-          வங்கி: <span style="color:#581c87;">${d.bank_name || '-'}</span> |
-          லாக்கர்: <span style="color:#581c87;">${d.bank_locker_name || '-'}</span>
+          வங்கி: <span style="color:#581c87;">${showBank}</span> |
+          லாக்கர்: <span style="color:#581c87;">${showLocker}</span>
         </div>
         ${buildOrnamentsSummaryHtml(d)}
       `;
@@ -1515,7 +1624,7 @@
     }
   };
 
-  // 2. "வங்கி லாக்கர் வைப்பு / மீட்பு சரிபார்ப்பு" சாளரம் திறந்தவுடன் நகை விபரம் + டோக்கன் படத்தை உள்ளே காட்டுதல்
+  // 2. "வங்கி லாக்கர் வைப்பு / மீட்பு சரிபார்ப்பு" சாளரத்தில் தேதி + நகை எடை + டோக்கன் படம் காட்டுதல்
   async function injectPhotoIntoVerificationModal() {
     const actionBtns = Array.from(document.querySelectorAll('button')).filter(b => {
       if (b.offsetParent === null) return false;
@@ -1605,7 +1714,7 @@
       const rowTxt = tr.innerText || '';
       const lnoMatch = rowTxt.match(/\b([A-Z]{2,5}\/\d{3,6})\b/);
       if (!lnoMatch) return;
-      const hasBankContext = /BANK_LOCKER|PLEDGED_IN_BANK|PENDING_PLEDGE_VERIFY|PENDING_REDEEM_VERIFY|BANK_AND_HQ|வங்கி|லாக்கர்/i.test(rowTxt);
+      const hasBankContext = /BANK_LOCKER|PLEDGED_IN_BANK|PENDING_PLEDGE_VERIFY|PENDING_REDEEM_VERIFY|BANK_AND_HQ|PARTIAL_BANK_PLEDGED|வங்கி|லாக்கர்/i.test(rowTxt);
       if (!hasBankContext) return;
 
       tr.dataset.esmPhotoBtnDone = '1';
@@ -1683,6 +1792,7 @@
   }, true);
 
   const obs = new MutationObserver(() => {
+    injectBankPledgeDateInput();
     injectPhotoIntoVerificationModal();
     attachTablePhotoButtons();
   });
@@ -1693,6 +1803,7 @@
     attributeFilter: ['class', 'style']
   });
   setTimeout(() => {
+    injectBankPledgeDateInput();
     injectPhotoIntoVerificationModal();
     attachTablePhotoButtons();
   }, 500);

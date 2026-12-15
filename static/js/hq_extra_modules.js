@@ -11049,3 +11049,135 @@ window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanN
   setInterval(syncAccountsButtonVisibility, 2000);
   setTimeout(syncAccountsButtonVisibility, 400);
 })();
+
+// ===== 🎯 SALES HUB MENU BUTTON (ADMIN + PERMITTED SALES USERS ONLY) =====
+(function initSalesHubMenuButton() {
+  if (window._mgSalesMenuBtnInit) return;
+  window._mgSalesMenuBtnInit = true;
+
+  let _cachedAccessUserId = 0;
+  let _cachedAccessAllowed = false;
+  let _checkingInFlight = false;
+
+  function clearSalesStorage() {
+    try {
+      sessionStorage.removeItem('mg_sales_user');
+      localStorage.removeItem('mg_sales_user');
+    } catch (e) {}
+  }
+
+  function getLoggedStaffObj() {
+    if (typeof currentUser !== 'undefined' && currentUser && currentUser.id) return currentUser;
+    if (window.currentUser && window.currentUser.id) return window.currentUser;
+    const keys = ['currentUser', 'mg_user', 'gold_user', 'staff_user', 'user'];
+    for (const k of keys) {
+      try {
+        const raw = localStorage.getItem(k) || sessionStorage.getItem(k);
+        if (raw) {
+          const obj = JSON.parse(raw);
+          if (obj && obj.id) return obj;
+        }
+      } catch (e) {}
+    }
+    return null;
+  }
+
+  function hasImmediateSalesRole(u) {
+    if (!u) return false;
+    const role = String(u.role_key || '').trim().toUpperCase();
+    return (
+      ['HQ_ADMIN', 'ADMIN', 'SUPER_ADMIN', 'MD', 'CEO', 'SALES_HEAD'].includes(role) ||
+      u.can_manage_users === true ||
+      u.can_access_sales_hub === true
+    );
+  }
+
+  document.addEventListener('click', function(e) {
+    const target = e.target && e.target.closest('button, a');
+    if (!target) return;
+    if (/logout|வெளியேறு/i.test((target.innerText || '').trim())) {
+      _cachedAccessUserId = 0;
+      _cachedAccessAllowed = false;
+      clearSalesStorage();
+    }
+  }, true);
+
+  async function verifyAndRenderSalesButton() {
+    const passInp = document.querySelector('input[type="password"]');
+    const isLoginScreen = Boolean(passInp && passInp.offsetParent !== null);
+    const u = isLoginScreen ? null : getLoggedStaffObj();
+    let btn = document.getElementById('mgSalesHubNavBtn');
+
+    if (!u || !u.id) {
+      _cachedAccessUserId = 0;
+      _cachedAccessAllowed = false;
+      if (btn) btn.remove();
+      clearSalesStorage();
+      return;
+    }
+
+    let allowed = hasImmediateSalesRole(u);
+    if (!allowed) {
+      if (_cachedAccessUserId === Number(u.id)) {
+        allowed = _cachedAccessAllowed;
+      } else if (!_checkingInFlight) {
+        _checkingInFlight = true;
+        try {
+          const res = await fetch(`/api/sales/my-access?staff_id=${u.id}&t=${Date.now()}`);
+          const out = await res.json();
+          _cachedAccessUserId = Number(u.id);
+          _cachedAccessAllowed = Boolean(out?.access?.allowed);
+          allowed = _cachedAccessAllowed;
+        } catch (e) {}
+        _checkingInFlight = false;
+      }
+    }
+
+    if (!allowed) {
+      if (btn) btn.remove();
+      clearSalesStorage();
+      return;
+    }
+
+    const anchorBtn =
+      document.getElementById('mgAdminAccountsNavBtn') ||
+      Array.from(document.querySelectorAll('a, button')).find(el => {
+        if (el.offsetParent === null) return false;
+        const href = (el.getAttribute('href') || '').trim();
+        const txt = (el.innerText || '').trim();
+        return href.includes('/rms') || txt === 'RMS' || txt.endsWith(' RMS');
+      });
+
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.id = 'mgSalesHubNavBtn';
+      btn.type = 'button';
+      btn.innerHTML = '🎯 Sales';
+      btn.title = 'Sales Targets & Branch Performance';
+      btn.className = 'px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer whitespace-nowrap';
+      btn.style.cssText = 'background:linear-gradient(135deg,#10b981,#059669);color:#ffffff;border:1px solid #6ee7b7;box-shadow:0 2px 6px rgba(0,0,0,0.2);margin-left:4px;';
+      btn.onclick = function() {
+        const latestU = getLoggedStaffObj();
+        if (!latestU || !latestU.id) return;
+        const payload = Object.assign({}, latestU, { _sales_ts: Date.now() });
+        try {
+          sessionStorage.setItem('mg_sales_user', JSON.stringify(payload));
+          localStorage.setItem('mg_sales_user', JSON.stringify(payload));
+        } catch (e) {}
+        window.location.href = '/sales';
+      };
+    }
+
+    if (anchorBtn && anchorBtn.parentElement) {
+      if (anchorBtn.nextElementSibling !== btn) {
+        anchorBtn.insertAdjacentElement('afterend', btn);
+      }
+    } else if (!btn.parentElement) {
+      const headerBar = document.querySelector('header');
+      if (headerBar) headerBar.appendChild(btn);
+    }
+  }
+
+  setInterval(verifyAndRenderSalesButton, 2500);
+  setTimeout(verifyAndRenderSalesButton, 700);
+})();

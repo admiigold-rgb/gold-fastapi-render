@@ -327,19 +327,28 @@
     let latestReportData = null;
     let activeUser = null;
 
+    function isStrictAdminUser(u) {
+      if (!u) return false;
+      const role = String(u.role_key || '').trim().toUpperCase();
+      const perms = u.permissions || {};
+      return (
+        ['HQ_ADMIN', 'ADMIN', 'SUPER_ADMIN', 'MD', 'CEO'].includes(role) ||
+        u.can_manage_users === true ||
+        perms.can_manage_users === true
+      );
+    }
+
     function detectLoggedUser() {
-      const keys = ['currentUser', 'mg_user', 'gold_user', 'staff_user', 'user'];
+      const keys = ['mg_accounts_user', 'currentUser', 'mg_user', 'gold_user', 'staff_user', 'user'];
       for (const k of keys) {
         try {
-          const raw = localStorage.getItem(k) || sessionStorage.getItem(k);
+          const raw = sessionStorage.getItem(k) || localStorage.getItem(k);
           if (raw) {
             const obj = JSON.parse(raw);
             if (obj && (obj.id || obj.username)) return obj;
           }
         } catch (e) {}
       }
-      const sp = new URLSearchParams(window.location.search);
-      if (sp.get('staff_id')) return { id: Number(sp.get('staff_id')), full_name: 'HQ User' };
       return null;
     }
 
@@ -428,7 +437,6 @@
     }
 
     function renderFinancialReport(d) {
-      // கிளை Dropdown-ஐ முதல் முறை நிரப்புதல்
       const sel = document.getElementById('filterScopeBranch');
       if (sel.options.length <= 2 && Array.isArray(d.branches)) {
         d.branches.forEach(b => {
@@ -444,7 +452,6 @@
       document.getElementById('bsDateBadge').innerText = `As on Date: ${meta.to_date}`;
       document.getElementById('printSubTitle').innerText = `${sel.options[sel.selectedIndex]?.text || ''} | Period: ${meta.from_date} to ${meta.to_date} (${meta.basis})`;
 
-      // KPIs
       const k = d.kpis || {};
       document.getElementById('kpiTurnover').innerText = fmtINR(k.total_turnover);
       document.getElementById('kpiGrossProfit').innerText = fmtINR(k.gross_profit);
@@ -456,7 +463,6 @@
         ? 'text-base sm:text-lg font-black text-emerald-300 font-mono mt-1'
         : 'text-base sm:text-lg font-black text-rose-300 font-mono mt-1';
 
-      // 1. Branch Matrix
       const tbody = document.getElementById('branchMatrixBody');
       tbody.innerHTML = '';
       let totNewL = 0, totSales = 0, totAct = 0, totInt = 0, totFee = 0, totExp = 0, totNet = 0, totCash = 0;
@@ -503,7 +509,6 @@
       `;
       tbody.appendChild(totTr);
 
-      // 2. Trading Account
       const td = d.trading_account.debit;
       const tc = d.trading_account.credit;
       document.getElementById('tr_open_stock').innerText = fmtINR(td.opening_gold_stock);
@@ -522,7 +527,6 @@
       document.getElementById('tr_gl_cd').innerText = fmtINR(tc.gross_loss_cd);
       document.getElementById('tr_cr_tot').innerText = fmtINR(tc.total);
 
-      // 3. P&L Account
       const pe = d.profit_and_loss.expenses;
       const pi = d.profit_and_loss.incomes;
       document.getElementById('pl_gl_bd').innerText = fmtINR(pe.gross_loss_bd);
@@ -550,7 +554,6 @@
       document.getElementById('pl_net_loss').innerText = fmtINR(pi.net_loss);
       document.getElementById('pl_cr_tot').innerText = fmtINR(pi.total);
 
-      // 4. Balance Sheet
       const bl = d.balance_sheet.liabilities;
       const ba = d.balance_sheet.assets;
       document.getElementById('bs_open_cap').innerText = fmtINR(bl.opening_capital);
@@ -583,7 +586,6 @@
       document.getElementById('bs_vnd_rec').innerText = fmtINR(ba.vendor_advances_receivable);
       document.getElementById('bs_tot_assets').innerText = fmtINR(ba.total);
 
-      // 5. Opening Balance Form Sync
       const ob = d.opening_balance || {};
       document.getElementById('ob_cutoff_date').value = ob.cutoff_date || '2026-04-01';
       document.getElementById('ob_dep_pct').value = ob.depreciation_rate_pct ?? 10;
@@ -600,7 +602,7 @@
       const [scope, branchIdStr] = sbVal.split(':');
 
       const payload = {
-        staff_id: activeUser?.id || 1,
+        staff_id: activeUser?.id || 0,
         scope_type: scope,
         branch_id: Number(branchIdStr || 0),
         cutoff_date: document.getElementById('ob_cutoff_date').value,
@@ -644,9 +646,12 @@
 
     (function initAccountsPage() {
       activeUser = detectLoggedUser();
-      if (activeUser && activeUser.full_name) {
-        document.getElementById('accStaffBadge').innerText = `${activeUser.full_name} (${activeUser.role_key || 'HQ'})`;
+      if (!isStrictAdminUser(activeUser)) {
+        document.body.innerHTML = '<div style="padding:40px;text-align:center;font-family:sans-serif;"><h2 style="color:#dc2626;font-size:20px;font-weight:900;">⛔ அனுமதி மறுக்கப்பட்டது</h2><p style="margin-top:8px;color:#334155;font-weight:bold;">அட்மின் (HQ Admin) மட்டுமே நிதி &amp; கணக்கியல் அறிக்கைகளைப் பார்க்க முடியும்.</p></div>';
+        setTimeout(() => { window.location.href = '/'; }, 1200);
+        return;
       }
+      document.getElementById('accStaffBadge').innerText = `${activeUser.full_name || activeUser.username} (${activeUser.role_key || 'ADMIN'})`;
       setQuickRange('FY');
     })();
   </script>

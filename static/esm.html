@@ -1400,10 +1400,48 @@
     });
   </script>
   <!-- ===== 🎫 ESM BANK TOKEN & RECEIPT PHOTO VIEWER + 150KB COMPRESSOR ===== -->
+<!-- ===== 🎫 ESM BANK TOKEN & RECEIPT PHOTO VIEWER + ORNAMENT WEIGHTS + 150KB COMPRESSOR ===== -->
 <script>
 (function initEsmLazyPhotoSupport() {
   if (window._esmLazyPhotoInit) return;
   window._esmLazyPhotoInit = true;
+
+  // கிளை பதிவிட்ட நகை விபரம் & எடை HTML உருவாக்கி
+  function buildOrnamentsSummaryHtml(d) {
+    const loan = d.loan_details || {};
+    const items = Array.isArray(d.ornament_items) ? d.ornament_items : [];
+    const totGross = Number(loan.total_gross_weight || 0).toFixed(3);
+    const totNet = Number(loan.total_net_weight || 0).toFixed(3);
+    const loanAmt = Number(loan.loan_amount || 0).toLocaleString('en-IN');
+    const scheme = loan.scheme_name || '-';
+
+    if (!items.length && Number(totGross) <= 0 && Number(totNet) <= 0) {
+      return '';
+    }
+
+    const itemsListHtml = items.length
+      ? items.map((it, idx) => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 8px;background:#ffffff;border:1px solid #ddd6fe;border-radius:7px;margin-bottom:4px;font-size:11.5px;">
+            <span style="font-weight:700;color:#1e1b4b;">${idx + 1}. ${it.item_type || 'Gold'} (${it.item_count || 1} எண்) • <span style="color:#6d28d9;">${it.purity || '-'}</span></span>
+            <span style="font-family:monospace;font-weight:800;color:#0f172a;">Gross: ${Number(it.gross_weight || 0).toFixed(3)}g | Net: ${Number(it.net_weight || 0).toFixed(3)}g</span>
+          </div>
+        `).join('')
+      : '';
+
+    return `
+      <div style="margin:10px 0;padding:10px;background:#f5f3ff;border:1.5px solid #8b5cf6;border-radius:12px;text-align:left;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;border-bottom:1px solid #ddd6fe;padding-bottom:4px;">
+          <span style="font-size:11.5px;font-weight:900;color:#4c1d95;">💍 கிளை அடகு வைத்த நகை & எடை விபரம்</span>
+          <span style="font-size:11px;font-weight:800;color:#5b21b6;">திட்டம்: ${scheme} | கடன்: ₹${loanAmt}</span>
+        </div>
+        ${itemsListHtml}
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;background:#ede9fe;border-radius:8px;font-size:12px;font-weight:900;color:#3b0764;margin-top:4px;">
+          <span>மொத்த எடை (Gross): <span style="font-family:monospace;">${totGross} g</span></span>
+          <span>நிகர எடை (Net): <span style="font-family:monospace;">${totNet} g</span></span>
+        </div>
+      </div>
+    `;
+  }
 
   // 1. படம் பெரிதாக்கிப் பார்க்கும் முழுத்திரை சாளரம் (Zoom Modal)
   window.openEsmPacketPhoto = async function(loanNo) {
@@ -1429,22 +1467,23 @@
 
     const titleEl = document.getElementById('esmLazyPhotoTitle');
     const bodyEl = document.getElementById('esmLazyPhotoBody');
-    titleEl.innerText = `🎫 வங்கி டோக்கன் / ரசீது படம் — ${cleanLno}`;
-    bodyEl.innerHTML = '<div style="padding:32px;font-weight:bold;color:#581c87;">⏳ படம் பதிவிறக்கப்படுகிறது...</div>';
+    titleEl.innerText = `🎫 வங்கி டோக்கன் / ரசீது & நகை விபரம் — ${cleanLno}`;
+    bodyEl.innerHTML = '<div style="padding:32px;font-weight:bold;color:#581c87;">⏳ விவரங்கள் பதிவிறக்கப்படுகின்றன...</div>';
     modal.style.display = 'flex';
 
     try {
       const res = await fetch(`/api/hq/packets/0/photos?loan_no=${encodeURIComponent(cleanLno)}&t=${Date.now()}`);
       const out = await res.json();
-      if (!res.ok) throw new Error(out.detail || 'படம் கிடைக்கவில்லை');
+      if (!res.ok) throw new Error(out.detail || 'விபரம் கிடைக்கவில்லை');
 
       const d = out.data || {};
       let html = `
-        <div style="font-size:12px;font-weight:bold;color:#334155;margin-bottom:10px;">
+        <div style="font-size:12px;font-weight:bold;color:#334155;margin-bottom:6px;">
           கடன் எண்: <span style="color:#581c87;">${d.loan_no || cleanLno}</span> |
           வங்கி: <span style="color:#581c87;">${d.bank_name || '-'}</span> |
           லாக்கர்: <span style="color:#581c87;">${d.bank_locker_name || '-'}</span>
         </div>
+        ${buildOrnamentsSummaryHtml(d)}
       `;
 
       let hasAny = false;
@@ -1453,7 +1492,7 @@
         html += `
           <div style="margin-bottom:14px;">
             <div style="font-size:12px;font-weight:800;color:#92400e;margin-bottom:6px;">🎫 வங்கி லாக்கர் டோக்கன் படம் (Token Photo)</div>
-            <img src="${d.bank_token_photo}" alt="Bank Token" style="max-width:100%;max-height:65vh;margin:0 auto;border-radius:12px;border:1px solid #cbd5e1;box-shadow:0 4px 12px rgba(0,0,0,0.12);" />
+            <img src="${d.bank_token_photo}" alt="Bank Token" style="max-width:100%;max-height:60vh;margin:0 auto;border-radius:12px;border:1px solid #cbd5e1;box-shadow:0 4px 12px rgba(0,0,0,0.12);" />
           </div>
         `;
       }
@@ -1462,14 +1501,13 @@
         html += `
           <div>
             <div style="font-size:12px;font-weight:800;color:#0f766e;margin-bottom:6px;">📄 வங்கி மீட்பு ரசீதுப் படம் (Redeem Receipt)</div>
-            <img src="${d.bank_redeem_receipt_photo}" alt="Redeem Receipt" style="max-width:100%;max-height:65vh;margin:0 auto;border-radius:12px;border:1px solid #cbd5e1;box-shadow:0 4px 12px rgba(0,0,0,0.12);" />
+            <img src="${d.bank_redeem_receipt_photo}" alt="Redeem Receipt" style="max-width:100%;max-height:60vh;margin:0 auto;border-radius:12px;border:1px solid #cbd5e1;box-shadow:0 4px 12px rgba(0,0,0,0.12);" />
           </div>
         `;
       }
 
       if (!hasAny) {
-        bodyEl.innerHTML = '<div style="padding:28px;color:#e11d48;font-weight:bold;">இந்தப் பாக்கெட்டிற்கு வங்கி டோக்கன் / ரசீதுப் படம் பதிவேற்றப்படவில்லை.</div>';
-        return;
+        html += '<div style="padding:20px;color:#e11d48;font-weight:bold;">இந்தப் பாக்கெட்டிற்கு வங்கி டோக்கன் / ரசீதுப் படம் பதிவேற்றப்படவில்லை.</div>';
       }
       bodyEl.innerHTML = html;
     } catch (err) {
@@ -1477,7 +1515,7 @@
     }
   };
 
-  // 2. "வங்கி லாக்கர் வைப்பு / மீட்பு சரிபார்ப்பு" சாளரம் திறந்தவுடன் உள்ளே டோக்கன் படத்தைக் காட்டுதல்
+  // 2. "வங்கி லாக்கர் வைப்பு / மீட்பு சரிபார்ப்பு" சாளரம் திறந்தவுடன் நகை விபரம் + டோக்கன் படத்தை உள்ளே காட்டுதல்
   async function injectPhotoIntoVerificationModal() {
     const actionBtns = Array.from(document.querySelectorAll('button')).filter(b => {
       if (b.offsetParent === null) return false;
@@ -1508,7 +1546,6 @@
     if (!match) return;
     const loanNo = match[1];
 
-    // சிறிய திரையிலும் Approve/Reject பொத்தான்கள் மறையாமல் இருக்க Scroll வசதி
     modalCard.style.maxHeight = '92vh';
     modalCard.style.overflowY = 'auto';
 
@@ -1518,7 +1555,7 @@
     if (!box) {
       box = document.createElement('div');
       box.id = 'esmInlineVerifyPhotoBox';
-      box.style.cssText = 'margin:12px 0;padding:10px;background:#fffbeb;border:2px dashed #f59e0b;border-radius:12px;text-align:center;';
+      box.style.cssText = 'margin:10px 0;';
       const closeBtn = Array.from(modalCard.querySelectorAll('button')).find(b => (b.innerText || '').trim() === 'மூடு');
       const btnContainer = closeBtn ? closeBtn.parentElement : btn.parentElement;
       if (btnContainer && btnContainer.parentElement) {
@@ -1529,7 +1566,7 @@
     }
 
     box.dataset.loadedLoan = loanNo;
-    box.innerHTML = `<div style="font-size:12px;font-weight:bold;color:#92400e;">⏳ ${loanNo} வங்கி டோக்கன் / ரசீது படம் ஏற்றப்படுகிறது...</div>`;
+    box.innerHTML = `<div style="padding:10px;background:#fffbeb;border:2px dashed #f59e0b;border-radius:12px;text-align:center;font-size:12px;font-weight:bold;color:#92400e;">⏳ ${loanNo} நகை எடை விபரம் & வங்கி டோக்கன் படம் ஏற்றப்படுகிறது...</div>`;
 
     try {
       const res = await fetch(`/api/hq/packets/0/photos?loan_no=${encodeURIComponent(loanNo)}&t=${Date.now()}`);
@@ -1540,22 +1577,24 @@
         ? (d.bank_redeem_receipt_photo || d.bank_token_photo)
         : (d.bank_token_photo || d.bank_redeem_receipt_photo);
 
-      if (!imgSrc) {
-        box.innerHTML = `<div style="font-size:12px;font-weight:bold;color:#dc2626;">⚠️ இந்தப் பதிவிற்கு வங்கி டோக்கன் புகைப்படம் இணைக்கப்படவில்லை!</div>`;
-        return;
-      }
-
+      const ornamentBlock = buildOrnamentsSummaryHtml(d);
       const labelTxt = isRedeemModal
         ? '📄 வங்கி மீட்பு ரசீதுப் படம் (சரிபார்க்கவும் • கிளிக் செய்தால் பெரிதாகும்)'
         : '🎫 வங்கி அளித்த டோக்கன் புகைப்படம் (சரிபார்க்கவும் • கிளிக் செய்தால் பெரிதாகும்)';
 
-      box.innerHTML = `
-        <div style="font-size:11px;font-weight:800;color:#78350f;margin-bottom:6px;">${labelTxt}</div>
-        <img src="${imgSrc}" onclick="openEsmPacketPhoto('${loanNo}')" alt="Token Photo" style="max-height:200px;max-width:100%;margin:0 auto;border-radius:10px;border:1px solid #d97706;cursor:zoom-in;box-shadow:0 2px 8px rgba(0,0,0,0.12);" />
-      `;
+      const photoBlock = imgSrc
+        ? `
+          <div style="padding:10px;background:#fffbeb;border:2px dashed #f59e0b;border-radius:12px;text-align:center;">
+            <div style="font-size:11px;font-weight:800;color:#78350f;margin-bottom:6px;">${labelTxt}</div>
+            <img src="${imgSrc}" onclick="openEsmPacketPhoto('${loanNo}')" alt="Token Photo" style="max-height:190px;max-width:100%;margin:0 auto;border-radius:10px;border:1px solid #d97706;cursor:zoom-in;box-shadow:0 2px 8px rgba(0,0,0,0.12);" />
+          </div>
+        `
+        : `<div style="padding:10px;background:#fef2f2;border:1px dashed #ef4444;border-radius:12px;text-align:center;font-size:12px;font-weight:bold;color:#dc2626;">⚠️ இந்தப் பதிவிற்கு வங்கி டோக்கன் புகைப்படம் இணைக்கப்படவில்லை!</div>`;
+
+      box.innerHTML = ornamentBlock + photoBlock;
     } catch (e) {
       delete box.dataset.loadedLoan;
-      box.innerHTML = `<div style="font-size:12px;font-weight:bold;color:#dc2626;">❌ படம் ஏற்றுவதில் பிழை: ${e.message}</div>`;
+      box.innerHTML = `<div style="padding:10px;background:#fef2f2;border-radius:12px;text-align:center;font-size:12px;font-weight:bold;color:#dc2626;">❌ விவரம் ஏற்றுவதில் பிழை: ${e.message}</div>`;
     }
   }
 

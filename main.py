@@ -2945,12 +2945,47 @@ def settle_with_otp(data: SettleWithOtpPayload):
 # 🔐 நகைக்கடன் பாக்கெட் & லாக்கர் மேலாண்மை (Gold Packet Lifecycle APIs)
 # =========================================================================
 
+PACKET_SAFE_COLS = (
+    "id, loan_id, loan_no, previous_loan_no, customer_id, branch_id, "
+    "packet_status, current_location, is_loan_closed, is_handed_over, handed_over_at, "
+    "handover_otp, handover_otp_exempt_status, handover_otp_exempt_reason, "
+    "bank_name, bank_locker_name, bank_loan_ref, bank_pledge_amount, bank_charges_amount, "
+    "bank_verify_status, bank_initiated_by, pending_request_type, pending_request_status, "
+    "pending_request_data, audit_notes, is_auctioned, auction_disposal_type, auction_details, "
+    "is_partial_split, bank_pledged_net_wt, hq_remaining_net_wt, hq_vault_box_no, "
+    "split_merge_status, split_merged_at, split_merged_by, created_at, updated_at"
+)
+
+
+@app.get("/api/hq/packets/{packet_id}/photos")
+def get_single_gold_packet_photos(packet_id: int, loan_no: str = ""):
+    try:
+        q = supabase.table("mg_gold_packets").select(
+            "id, loan_no, bank_name, bank_locker_name, bank_loan_ref, bank_token_photo, bank_redeem_receipt_photo"
+        )
+        if packet_id and int(packet_id) > 0:
+            q = q.eq("id", int(packet_id))
+        elif loan_no:
+            q = q.eq("loan_no", loan_no.strip())
+        else:
+            raise HTTPException(status_code=400, detail="Packet ID அல்லது Loan No அவசியம்.")
+
+        res = q.limit(1).execute()
+        if not res.data:
+            raise HTTPException(status_code=404, detail="பாக்கெட் புகைப்பட விபரம் கிடைக்கவில்லை.")
+        return {"status": "success", "data": res.data[0]}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"பாக்கெட் படம் பெறும் பிழை: {str(e)}")
+
+
 @app.get("/api/packets/list")
 def get_gold_packets(branch_id: Optional[int] = None, role: str = "BRANCH"):
     try:
         # 1. அனைத்து வாடிக்கையாளர்களையும் (id, name, mobile மட்டும்) முழுமையாக எடுத்தல்
         c_map = get_cached_customer_map()
-        
+
         br_res = supabase.table("mg_branches").select("id, branch_name, branch_code").execute()
         b_map = {b["id"]: b for b in (br_res.data or [])}
 
@@ -2964,14 +2999,14 @@ def get_gold_packets(branch_id: Optional[int] = None, role: str = "BRANCH"):
         except Exception:
             pass
 
-        # 2. 1,000-க்கும் மேற்பட்ட அனைத்துப் பாக்கெட்டுகளையும் (2,000+) முழுமையாக எடுத்தல்
+        # 2. 1,000-க்கும் மேற்பட்ட அனைத்துப் பாக்கெட்டுகளையும் (2,000+) படங்கள் தவிர்த்து எடுத்தல்
         eq_flt = {}
         if role != "HQ" and branch_id:
             eq_flt["branch_id"] = branch_id
 
         all_pkts = _fetch_all_rows_paginated(
             "mg_gold_packets",
-            "*",
+            PACKET_SAFE_COLS,
             eq_filters=eq_flt if eq_flt else None,
             order_col="id",
             desc=True
@@ -2989,6 +3024,15 @@ def get_gold_packets(branch_id: Optional[int] = None, role: str = "BRANCH"):
             p["customer_name"] = c_info["name"]
             p["customer_mobile"] = c_info["mobile"]
             p["mg_branches"] = b_map.get(p.get("branch_id"), {"branch_name": "-", "branch_code": "BR"})
+            p["has_token_photo"] = bool(
+                p.get("bank_verify_status") in ("PENDING_PLEDGE_VERIFY", "VERIFIED", "PENDING_REDEEM_VERIFY")
+                or p.get("current_location") in ("BANK_LOCKER", "BANK_AND_HQ")
+                or p.get("bank_loan_ref")
+            )
+            p["has_redeem_photo"] = bool(
+                p.get("bank_verify_status") == "PENDING_REDEEM_VERIFY"
+                or (p.get("audit_notes") and "மீட்க" in str(p.get("audit_notes")))
+            )
             packets.append(p)
 
         return {"status": "success", "data": packets}

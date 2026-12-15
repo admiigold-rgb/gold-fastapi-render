@@ -11032,7 +11032,7 @@ window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanN
           sessionStorage.setItem('mg_accounts_user', JSON.stringify(sessionPayload));
           localStorage.setItem('mg_accounts_user', JSON.stringify(sessionPayload));
         } catch (e) {}
-        window.open('/accounts', '_blank');
+        window.location.href = '/accounts';
       };
     }
 

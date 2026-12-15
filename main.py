@@ -11603,3 +11603,876 @@ def decide_director_transaction(txn_id: int, data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+# ==============================================================================
+# 📊 ENTERPRISE FINANCIAL STATEMENTS: TRADING, P&L & BALANCE SHEET (/accounts)
+# ==============================================================================
+
+_ACCOUNTS_REPORT_CACHE = {}
+_ACCOUNTS_CACHE_TTL = 60.0
+
+
+def _clear_accounts_cache():
+    _ACCOUNTS_REPORT_CACHE.clear()
+
+
+def _verify_accounts_access(staff_id: Optional[int]) -> bool:
+    if not staff_id:
+        return True
+    try:
+        res = (
+            supabase.table("mg_staff_users")
+            .select("role_key, can_manage_users, can_access_director_hq, can_access_mis, can_view_financial_reports")
+            .eq("id", int(staff_id))
+            .limit(1)
+            .execute()
+            .data or []
+        )
+        if not res:
+            return False
+        u = res[0]
+        r_up = str(u.get("role_key") or "").strip().upper()
+        return bool(
+            r_up in ("HQ_ADMIN", "SUPER_ADMIN", "ADMIN", "MD", "CEO")
+            or u.get("can_manage_users")
+            or u.get("can_access_director_hq")
+            or u.get("can_access_mis")
+            or u.get("can_view_financial_reports")
+        )
+    except Exception:
+        return False
+
+
+@app.get("/accounts", include_in_schema=False)
+def serve_accounts_page():
+    if os.path.exists("static/accounts.html"):
+        return FileResponse(
+            "static/accounts.html",
+            headers={
+                "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "Expires": "0",
+            },
+        )
+    raise HTTPException(status_code=404, detail="Accounts page not found.")
+
+
+@app.post("/api/accounts/opening-balance/save")
+def save_account_opening_balance(data: dict):
+    staff_id = int(data.get("staff_id") or 0)
+    if staff_id and not _verify_accounts_access(staff_id):
+        raise HTTPException(status_code=403, detail="⛔ நிதி அறிக்கை அமைப்புகளை மாற்ற உங்களுக்கு அனுமதி இல்லை.")
+
+    scope_type = str(data.get("scope_type") or "CONSOLIDATED").strip().upper()
+    branch_id = int(data.get("branch_id") or 0)
+    if scope_type == "BRANCH" and branch_id <= 0:
+        raise HTTPException(status_code=400, detail="குறிப்பிட்ட கிளையைத் தேர்வு செய்யவும்.")
+    if scope_type in ("CONSOLIDATED", "HEAD_OFFICE"):
+        branch_id = 0
+
+    payload = {
+        "scope_type": scope_type,
+        "branch_id": branch_id,
+        "cutoff_date": str(data.get("cutoff_date") or "2026-04-01")[:10],
+        "opening_capital": round(float(data.get("opening_capital") or 0), 2),
+        "opening_reserves_surplus": round(float(data.get("opening_reserves_surplus") or 0), 2),
+        "opening_cash_balance": round(float(data.get("opening_cash_balance") or 0), 2),
+        "opening_bank_balance": round(float(data.get("opening_bank_balance") or 0), 2),
+        "opening_gold_stock_grams": round(float(data.get("opening_gold_stock_grams") or 0), 3),
+        "opening_gold_stock_value": round(float(data.get("opening_gold_stock_value") or 0), 2),
+        "opening_loan_principal": round(float(data.get("opening_loan_principal") or 0), 2),
+        "opening_fixed_assets": round(float(data.get("opening_fixed_assets") or 0), 2),
+        "opening_bank_loan_liability": round(float(data.get("opening_bank_loan_liability") or 0), 2),
+        "opening_customer_deposits": round(float(data.get("opening_customer_deposits") or 0), 2),
+        "depreciation_rate_pct": round(float(data.get("depreciation_rate_pct") if data.get("depreciation_rate_pct") is not None else 10.0), 2),
+        "notes": str(data.get("notes") or "").strip() or None,
+        "updated_by": staff_id or 1,
+        "updated_at": datetime.now(IST).isoformat(),
+    }
+
+    try:
+        supabase.table("mg_account_opening_balances").upsert(payload, on_conflict="scope_type,branch_id").execute()
+        _clear_accounts_cache()
+        return {"status": "success", "message": "✅ ஆரம்ப இருப்பு & தேய்மான விவரங்கள் வெற்றிகரமாகச் சேமிக்கப்பட்டன!", "data": payload}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"ஆரம்ப இருப்பு சேமிப்புப் பிழை: {str(e)}")
+
+
+@app.get("/api/accounts/financial-statements")
+def get_financial_statements(
+    scope: str = "CONSOLIDATED",   # CONSOLIDATED | HEAD_OFFICE | BRANCH
+    branch_id: int = 0,
+    from_date: str = "",
+    to_date: str = "",
+    basis: str = "CASH",           # CASH | ACCRUAL
+    staff_id: int = 0,
+    force_refresh: int = 0
+):
+    if staff_id and not _verify_accounts_access(staff_id):
+        raise HTTPException(status_code=403, detail="⛔ நிதி அறிக்கைகளைப் பார்க்க உங்களுக்கு அனுமதி இல்லை.")
+
+    today_ist = datetime.now(IST).date()
+    today_str = today_ist.strftime("%Y-%m-%d")
+    default_fy_start = f"{today_ist.year if today_ist.month >= 4 else today_ist.year - 1}-04-01"
+
+    f_date = (from_date or default_fy_start)[:10]
+    t_date = (to_date or today_str)[:10]
+    scope_up = str(scope or "CONSOLIDATED").strip().upper()
+    basis_up = str(basis or "CASH").strip().upper()
+    b_id = int(branch_id or 0)
+
+    if scope_up == "BRANCH" and b_id <= 0:
+        scope_up = "CONSOLIDATED"
+    if scope_up in ("CONSOLIDATED", "HEAD_OFFICE"):
+        b_id = 0
+
+    cache_k = (scope_up, b_id, f_date, t_date, basis_up)
+    now_ts = time.time()
+    if not force_refresh and cache_k in _ACCOUNTS_REPORT_CACHE:
+        c_ts, c_data = _ACCOUNTS_REPORT_CACHE[cache_k]
+        if (now_ts - c_ts) < _ACCOUNTS_CACHE_TTL:
+            return c_data
+
+    def _safe_select(tbl: str, cols: str, paginated: bool = False):
+        try:
+            if paginated:
+                return _fetch_all_rows_paginated(tbl, cols, order_col="id", desc=False)
+            return supabase.table(tbl).select(cols).limit(5000).execute().data or []
+        except Exception:
+            return []
+
+    # அனைத்து அட்டவணைகளிலிருந்தும் தேவையான எண் நெடுவரிசைகளை மட்டும் Parallel-ஆக எடுத்தல்
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        f_branches = ex.submit(lambda: _safe_select("mg_branches", "id, branch_name, branch_code"))
+        f_openings = ex.submit(lambda: _safe_select("mg_account_opening_balances", "*"))
+        f_rates = ex.submit(lambda: _safe_select("mg_gold_purity_rates", "purity_code, rate_per_gram, is_active"))
+        f_schemes = ex.submit(lambda: _safe_select("mg_loan_schemes", "scheme_name, interest_slabs, min_interest_days"))
+        f_loans = ex.submit(lambda: _safe_select(
+            "mg_gold_loans",
+            "id, branch_id, scheme_name, status, transaction_date, last_interest_paid_date, closed_date, loan_amount, outstanding_principal, charges_amount, total_net_weight",
+            paginated=True
+        ))
+        f_reps = ex.submit(lambda: _safe_select(
+            "mg_loan_repayments",
+            "id, loan_id, branch_id, action_type, interest_paid, principal_paid, discount_amount, other_charges, auction_notice_charges, transaction_date",
+            paginated=True
+        ))
+        f_gp = ex.submit(lambda: _safe_select(
+            "mg_gold_purchases",
+            "id, branch_id, transaction_date, total_net_weight, total_purchase_amount, status"
+        ))
+        f_gp_items = ex.submit(lambda: _safe_select(
+            "mg_gold_purchase_items",
+            "id, purchase_id, net_weight, purity, rate_per_gram, item_amount, stock_status, allocated_branch_id",
+            paginated=True
+        ))
+        f_gs = ex.submit(lambda: _safe_select(
+            "mg_gold_sales",
+            "id, branch_id, transaction_date, net_weight, gold_value, making_charge, gst_amount, total_sale_amount"
+        ))
+        f_exp = ex.submit(lambda: _safe_select(
+            "mg_branch_expenses",
+            "id, branch_id, category, amount, status, transaction_date"
+        ))
+        f_inc = ex.submit(lambda: _safe_select(
+            "mg_other_incomes",
+            "id, branch_id, txn_date, income_head, amount, status"
+        ))
+        f_trs = ex.submit(lambda: _safe_select(
+            "mg_treasury_transfers",
+            "id, transfer_type, branch_id, company_bank_id, amount, status, transaction_date"
+        ))
+        f_cash_days = ex.submit(lambda: _safe_select(
+            "mg_branch_cash_days",
+            "id, branch_id, business_date, opening_balance, closing_balance, status"
+        ))
+        f_banks = ex.submit(lambda: _safe_select(
+            "mg_company_banks",
+            "id, bank_name, account_no, branch_name, current_balance, is_active"
+        ))
+        f_dir = ex.submit(lambda: _safe_select(
+            "mg_director_transactions",
+            "id, txn_date, director_name, txn_type, branch_id, company_bank_id, amount, status"
+        ))
+        f_pkts = ex.submit(lambda: _safe_select(
+            "mg_gold_packets",
+            "id, loan_id, branch_id, packet_status, current_location, is_loan_closed, bank_pledge_amount, bank_charges_amount",
+            paginated=True
+        ))
+        f_pkt_movs = ex.submit(lambda: _safe_select(
+            "mg_gold_packet_movements",
+            "id, packet_id, action_type, amount_involved, charges_or_interest, created_at"
+        ))
+        f_gss = ex.submit(lambda: _safe_select(
+            "mg_customer_savings_accounts",
+            "id, branch_id, total_amount_paid, total_penalty_accrued, approved_benefit_amount, status"
+        ))
+        f_gss_tx = ex.submit(lambda: _safe_select(
+            "mg_savings_transactions",
+            "id, account_id, transaction_date, amount_paid, penalty_amount"
+        ))
+        f_rd = ex.submit(lambda: _safe_select(
+            "mg_rd_accounts",
+            "id, branch_id, total_amount_paid, approved_benefit_amount, status"
+        ))
+        f_si = ex.submit(lambda: _safe_select(
+            "mg_si_accounts",
+            "id, branch_id, principal_amount, total_return_paid, approved_benefit, status"
+        ))
+        f_si_pay = ex.submit(lambda: _safe_select(
+            "mg_si_return_payouts",
+            "id, si_account_id, payout_date, return_amount"
+        ))
+        f_staff_inc = ex.submit(lambda: _safe_select(
+            "mg_staff_incentive_ledger",
+            "id, branch_id, txn_date, incentive_amount"
+        ))
+        f_ag_comm = ex.submit(lambda: _safe_select(
+            "mg_agent_commission_ledger",
+            "id, lead_id, gross_commission, half_1_amount, half_1_paid, half_2_amount, half_2_paid, created_at"
+        ))
+        f_ag_leads = ex.submit(lambda: _safe_select(
+            "mg_agent_leads",
+            "id, branch_id"
+        ))
+        f_assets = ex.submit(lambda: _safe_select(
+            "mg_fixed_assets",
+            "id, branch_id, purchase_date, purchase_cost, asset_condition"
+        ))
+        f_vendors = ex.submit(lambda: _safe_select(
+            "mg_bullion_vendors",
+            "id, cash_balance, gold_balance_grams, is_active"
+        ))
+        f_vtxns = ex.submit(lambda: _safe_select(
+            "mg_vendor_transactions",
+            "id, txn_date, txn_type, making_charges_inr, total_amount_inr"
+        ))
+        f_melt = ex.submit(lambda: _safe_select(
+            "mg_gold_melting_batches",
+            "id, testing_bit_weight, trade_bar_weight, testing_bit_status, average_purity_pct, fine_gold_grams, status"
+        ))
+        f_ref = ex.submit(lambda: _safe_select(
+            "mg_gold_refining_batches",
+            "id, refine_date, refined_pure_grams, refining_charge_inr, status"
+        ))
+        f_ret = ex.submit(lambda: _safe_select(
+            "mg_retail_ornament_stock",
+            "id, net_weight, purity, selling_rate_per_gram, stock_status, allocated_branch_id"
+        ))
+
+        branches = f_branches.result()
+        openings = f_openings.result()
+        rates_rows = f_rates.result()
+        schemes = f_schemes.result()
+        loans = f_loans.result()
+        reps = f_reps.result()
+        gps = f_gp.result()
+        gp_items = f_gp_items.result()
+        gss_sales = f_gs.result()
+        expenses = f_exp.result()
+        other_incomes = f_inc.result()
+        treasury_trs = f_trs.result()
+        cash_days = f_cash_days.result()
+        banks = f_banks.result()
+        dir_txns = f_dir.result()
+        packets = f_pkts.result()
+        pkt_movs = f_pkt_movs.result()
+        gss_accs = f_gss.result()
+        gss_txns = f_gss_tx.result()
+        rd_accs = f_rd.result()
+        si_accs = f_si.result()
+        si_payouts = f_si_pay.result()
+        staff_incs = f_staff_inc.result()
+        ag_comms = f_ag_comm.result()
+        ag_leads = f_ag_leads.result()
+        fixed_assets = f_assets.result()
+        vendors = f_vendors.result()
+        vendor_txns = f_vtxns.result()
+        melt_batches = f_melt.result()
+        ref_batches = f_ref.result()
+        retail_stock = f_ret.result()
+
+    # தங்க சந்தை விலை அகராதி
+    rate_map = {}
+    for r in rates_rows:
+        if r.get("is_active") is not False:
+            rate_map[str(r.get("purity_code") or "").strip().upper()] = float(r.get("rate_per_gram") or 0)
+    rate_22k = rate_map.get("916") or rate_map.get("22CT") or 7200.0
+    rate_24k = rate_map.get("24K") or rate_map.get("999") or round(rate_22k * (24.0 / 22.0), 2)
+
+    def _gram_val(wt: float, purity_str: str) -> float:
+        p = str(purity_str or "916").strip().upper()
+        if p in rate_map and rate_map[p] > 0:
+            return wt * rate_map[p]
+        if "24" in p or "999" in p:
+            return wt * rate_24k
+        if "18" in p or "750" in p:
+            return wt * (rate_map.get("18CT") or rate_22k * 0.75)
+        return wt * rate_22k
+
+    # ஆரம்ப இருப்பு (Opening Balance) எடுத்தல்
+    ob_row = next(
+        (o for o in openings if str(o.get("scope_type") or "").upper() == scope_up and int(o.get("branch_id") or 0) == b_id),
+        {}
+    )
+    dep_rate_pct = float(ob_row.get("depreciation_rate_pct") if ob_row.get("depreciation_rate_pct") is not None else 10.0)
+
+    # உதவி வரைபடங்கள்
+    gp_branch_map = {g["id"]: g.get("branch_id") for g in gps if g.get("id")}
+    gss_branch_map = {a["id"]: a.get("branch_id") for a in gss_accs if a.get("id")}
+    si_branch_map = {a["id"]: a.get("branch_id") for a in si_accs if a.get("id")}
+    lead_branch_map = {l["id"]: l.get("branch_id") for l in ag_leads if l.get("id")}
+    pkt_branch_map = {p["id"]: p.get("branch_id") for p in packets if p.get("id")}
+    sch_map = {s.get("scheme_name"): s for s in schemes}
+
+    def _in_period(d_val: Any) -> bool:
+        ds = str(d_val or "").strip()[:10]
+        if not ds:
+            return False
+        return f_date <= ds <= t_date
+
+    def _on_or_before_to(d_val: Any) -> bool:
+        ds = str(d_val or "").strip()[:10]
+        if not ds:
+            return True
+        return ds <= t_date
+
+    def _match_branch(row_bid: Any) -> bool:
+        if scope_up == "CONSOLIDATED":
+            return True
+        if scope_up == "HEAD_OFFICE":
+            return int(row_bid or 0) == 0
+        return int(row_bid or 0) == b_id
+
+    # --------------------------------------------------------------------------
+    # 1. வியாபார கணக்கு (TRADING ACCOUNT)
+    # --------------------------------------------------------------------------
+    opening_gold_stock_val = float(ob_row.get("opening_gold_stock_value") or 0.0)
+
+    gold_purchases_amt = sum(
+        float(g.get("total_purchase_amount") or 0)
+        for g in gps
+        if str(g.get("status") or "").upper() != "CANCELLED"
+        and _in_period(g.get("transaction_date"))
+        and _match_branch(g.get("branch_id"))
+    )
+
+    bullion_ornament_purchase_amt = 0.0
+    bullion_making_charges = 0.0
+    bullion_bar_sales_amt = 0.0
+    if scope_up in ("CONSOLIDATED", "HEAD_OFFICE"):
+        for vt in vendor_txns:
+            if not _in_period(vt.get("txn_date")):
+                continue
+            tt = str(vt.get("txn_type") or "").upper()
+            if tt == "ORNAMENT_PURCHASE_CASH":
+                bullion_ornament_purchase_amt += float(vt.get("total_amount_inr") or 0)
+            elif tt == "ORNAMENT_PURCHASE_GOLD":
+                bullion_making_charges += float(vt.get("making_charges_inr") or 0)
+            elif tt == "MELTED_GOLD_SALE":
+                bullion_bar_sales_amt += float(vt.get("total_amount_inr") or 0)
+
+    refining_charges = sum(
+        float(rb.get("refining_charge_inr") or 0)
+        for rb in ref_batches
+        if _in_period(rb.get("refine_date"))
+    ) if scope_up in ("CONSOLIDATED", "HEAD_OFFICE") else 0.0
+
+    gold_sales_value = sum(
+        float(s.get("gold_value") or 0)
+        for s in gss_sales
+        if _in_period(s.get("transaction_date")) and _match_branch(s.get("branch_id"))
+    )
+    gold_sales_making_charge = sum(
+        float(s.get("making_charge") or 0)
+        for s in gss_sales
+        if _in_period(s.get("transaction_date")) and _match_branch(s.get("branch_id"))
+    )
+
+    # இறுதித் தங்க இருப்பு (Closing Gold Stock Valuation)
+    closing_gold_grams = 0.0
+    closing_gold_value = 0.0
+    for it in gp_items:
+        st = str(it.get("stock_status") or "").upper()
+        n_wt = float(it.get("net_weight") or 0)
+        pur = str(it.get("purity") or "916")
+        if st == "AT_BRANCH":
+            br_owner = gp_branch_map.get(it.get("purchase_id"))
+            if _match_branch(br_owner):
+                closing_gold_grams += n_wt
+                closing_gold_value += _gram_val(n_wt, pur)
+        elif st == "ALLOCATED_FOR_SALE":
+            alloc_br = it.get("allocated_branch_id")
+            if _match_branch(alloc_br):
+                closing_gold_grams += n_wt
+                closing_gold_value += _gram_val(n_wt, pur)
+        elif st == "SENT_TO_HQ" and scope_up in ("CONSOLIDATED", "HEAD_OFFICE"):
+            closing_gold_grams += n_wt
+            closing_gold_value += _gram_val(n_wt, pur)
+
+    if scope_up in ("CONSOLIDATED", "HEAD_OFFICE"):
+        for mb in melt_batches:
+            if mb.get("status") == "MELTED_BAR":
+                t_wt = float(mb.get("trade_bar_weight") or 0)
+                f_wt = float(mb.get("fine_gold_grams") or 0)
+                closing_gold_grams += t_wt
+                closing_gold_value += (f_wt * rate_24k) if f_wt > 0 else (t_wt * rate_22k)
+            if mb.get("testing_bit_status") == "AVAILABLE" and float(mb.get("testing_bit_weight") or 0) > 0:
+                tb_wt = float(mb.get("testing_bit_weight") or 0)
+                closing_gold_grams += tb_wt
+                closing_gold_value += tb_wt * rate_22k
+        for rb in ref_batches:
+            if rb.get("status") == "AVAILABLE":
+                p_wt = float(rb.get("refined_pure_grams") or 0)
+                closing_gold_grams += p_wt
+                closing_gold_value += p_wt * rate_24k
+        for rs in retail_stock:
+            if rs.get("stock_status") == "AT_HQ_STOCK":
+                r_wt = float(rs.get("net_weight") or 0)
+                closing_gold_grams += r_wt
+                closing_gold_value += _gram_val(r_wt, rs.get("purity") or "916")
+
+    trading_debit_total = round(opening_gold_stock_val + gold_purchases_amt + bullion_ornament_purchase_amt + bullion_making_charges + refining_charges, 2)
+    trading_credit_total = round(gold_sales_value + gold_sales_making_charge + bullion_bar_sales_amt + closing_gold_value, 2)
+    gross_profit = round(trading_credit_total - trading_debit_total, 2)
+
+    # --------------------------------------------------------------------------
+    # 2. லாப-நஷ்ட கணக்கு (PROFIT & LOSS ACCOUNT)
+    # --------------------------------------------------------------------------
+    # A. வருமானங்கள் (Incomes)
+    interest_collected_net = 0.0
+    loan_repay_charges_collected = 0.0
+    for rp in reps:
+        if not _in_period(rp.get("transaction_date")) or not _match_branch(rp.get("branch_id")):
+            continue
+        interest_collected_net += max(0.0, float(rp.get("interest_paid") or 0) - float(rp.get("discount_amount") or 0))
+        loan_repay_charges_collected += float(rp.get("other_charges") or 0) + float(rp.get("auction_notice_charges") or 0)
+
+    pledge_processing_charges = sum(
+        float(ln.get("charges_amount") or 0)
+        for ln in loans
+        if str(ln.get("status") or "").upper() != "CANCELLED"
+        and _in_period(ln.get("transaction_date"))
+        and _match_branch(ln.get("branch_id"))
+    )
+
+    gss_penalty_income = sum(
+        float(st.get("penalty_amount") or 0)
+        for st in gss_txns
+        if _in_period(st.get("transaction_date"))
+        and _match_branch(gss_branch_map.get(st.get("account_id")))
+    )
+
+    approved_other_incomes = sum(
+        float(oi.get("amount") or 0)
+        for oi in other_incomes
+        if str(oi.get("status") or "").upper() == "APPROVED"
+        and _in_period(oi.get("txn_date"))
+        and _match_branch(oi.get("branch_id"))
+    )
+
+    # நிலுவை வட்டி கணக்கீடு (Accrual Basis-க்கும், Balance Sheet தகவல் காட்டவும்)
+    to_dt_obj = datetime.strptime(t_date, "%Y-%m-%d").date()
+    accrued_interest_receivable = 0.0
+    for ln in loans:
+        if str(ln.get("status") or "").upper() != "ACTIVE" or not _match_branch(ln.get("branch_id")):
+            continue
+        prin = float(ln.get("outstanding_principal") if ln.get("outstanding_principal") is not None else ln.get("loan_amount") or 0)
+        if prin <= 0:
+            continue
+        ref_s = str(ln.get("last_interest_paid_date") or ln.get("transaction_date") or t_date)[:10]
+        try:
+            ref_d = datetime.strptime(ref_s, "%Y-%m-%d").date()
+        except Exception:
+            ref_d = to_dt_obj
+        days_due = max(0, (to_dt_obj - ref_d).days)
+        if days_due <= 0:
+            continue
+        sch = sch_map.get(ln.get("scheme_name"), {})
+        slabs = sch.get("interest_slabs") or []
+        rate_ann = 24.0
+        for sl in slabs:
+            df = int(sl.get("from_days") or 0)
+            dt = int(sl.get("to_days") or 9999)
+            rv = float(sl.get("rate_percent") or 24.0)
+            if df <= days_due <= dt:
+                rate_ann = rv
+                break
+            if days_due > dt:
+                rate_ann = rv
+        accrued_interest_receivable += round((prin * (rate_ann / 100.0) * days_due) / 365.0, 2)
+
+    accrued_int_in_pl = round(accrued_interest_receivable, 2) if basis_up == "ACCRUAL" else 0.0
+
+    # B. செலவுகள் (Expenses)
+    expense_by_category = {}
+    total_operating_expenses = 0.0
+    for ex_row in expenses:
+        if str(ex_row.get("status") or "").upper() != "APPROVED":
+            continue
+        if not _in_period(ex_row.get("transaction_date")) or not _match_branch(ex_row.get("branch_id")):
+            continue
+        cat = str(ex_row.get("category") or "இதர அலுவலகச் செலவு").strip()
+        amt = float(ex_row.get("amount") or 0)
+        expense_by_category[cat] = round(expense_by_category.get(cat, 0.0) + amt, 2)
+        total_operating_expenses += amt
+
+    staff_incentive_exp = sum(
+        float(si.get("incentive_amount") or 0)
+        for si in staff_incs
+        if _in_period(si.get("txn_date")) and _match_branch(si.get("branch_id"))
+    )
+
+    agent_commission_exp = 0.0
+    for ac in ag_comms:
+        if not _in_period(ac.get("created_at")):
+            continue
+        l_bid = lead_branch_map.get(ac.get("lead_id"))
+        if scope_up == "CONSOLIDATED" or (scope_up == "HEAD_OFFICE" and not l_bid) or (scope_up == "BRANCH" and int(l_bid or 0) == b_id):
+            agent_commission_exp += float(ac.get("gross_commission") or 0)
+
+    bank_locker_finance_cost = 0.0
+    for pm in pkt_movs:
+        if not _in_period(pm.get("created_at")):
+            continue
+        act = str(pm.get("action_type") or "").upper()
+        if act in ("BANK_LOCKER_PLEDGE_VERIFIED", "PARTIAL_BANK_LOCKER_PLEDGE_VERIFIED", "BANK_LOCKER_REDEEM_VERIFIED"):
+            p_bid = pkt_branch_map.get(pm.get("packet_id"))
+            if scope_up == "CONSOLIDATED" or scope_up == "HEAD_OFFICE":
+                bank_locker_finance_cost += float(pm.get("charges_or_interest") or 0)
+
+    si_returns_exp = sum(
+        float(sp.get("return_amount") or 0)
+        for sp in si_payouts
+        if _in_period(sp.get("payout_date"))
+        and _match_branch(si_branch_map.get(sp.get("si_account_id")))
+    )
+
+    # நிலைச் சொத்துக்களின் மதிப்பு & தேய்மானம் (Fixed Assets & Depreciation)
+    gross_fixed_assets = float(ob_row.get("opening_fixed_assets") or 0.0)
+    for fa in fixed_assets:
+        if str(fa.get("asset_condition") or "").upper() == "SCRAPPED":
+            continue
+        if not _on_or_before_to(fa.get("purchase_date")) or not _match_branch(fa.get("branch_id")):
+            continue
+        gross_fixed_assets += float(fa.get("purchase_cost") or 0)
+
+    from_dt_obj = datetime.strptime(f_date, "%Y-%m-%d").date()
+    period_days = max(1, (to_dt_obj - from_dt_obj).days + 1)
+    depreciation_expense = round(gross_fixed_assets * (dep_rate_pct / 100.0) * (period_days / 365.0), 2)
+    net_fixed_assets = round(max(0.0, gross_fixed_assets - depreciation_expense), 2)
+
+    total_pl_income = round(
+        max(0.0, gross_profit)
+        + interest_collected_net
+        + accrued_int_in_pl
+        + pledge_processing_charges
+        + loan_repay_charges_collected
+        + gss_penalty_income
+        + approved_other_incomes,
+        2
+    )
+    total_pl_expense = round(
+        max(0.0, -gross_profit)
+        + total_operating_expenses
+        + staff_incentive_exp
+        + agent_commission_exp
+        + bank_locker_finance_cost
+        + si_returns_exp
+        + depreciation_expense,
+        2
+    )
+    net_profit = round(total_pl_income - total_pl_expense, 2)
+
+    # --------------------------------------------------------------------------
+    # 3. ஐந்தொகை (BALANCE SHEET AS ON to_date)
+    # --------------------------------------------------------------------------
+    # A. சொத்துக்கள் (Assets)
+    active_loan_principal = sum(
+        float(ln.get("outstanding_principal") if ln.get("outstanding_principal") is not None else ln.get("loan_amount") or 0)
+        for ln in loans
+        if str(ln.get("status") or "").upper() == "ACTIVE"
+        and _on_or_before_to(ln.get("transaction_date"))
+        and _match_branch(ln.get("branch_id"))
+    )
+
+    # கிளை ரொக்க இருப்பு (Branch Cash Balance)
+    branch_cash_total = 0.0
+    target_branch_ids = [b["id"] for b in branches] if scope_up == "CONSOLIDATED" else ([b_id] if scope_up == "BRANCH" else [])
+    for bid_item in target_branch_ids:
+        b_days = [
+            cd for cd in cash_days
+            if int(cd.get("branch_id") or 0) == bid_item and _on_or_before_to(cd.get("business_date"))
+        ]
+        b_days.sort(key=lambda x: str(x.get("business_date") or ""))
+        if b_days:
+            last_cd = b_days[-1]
+            bal = last_cd.get("closing_balance") if last_cd.get("status") == "CLOSED" and last_cd.get("closing_balance") is not None else last_cd.get("opening_balance")
+            branch_cash_total += float(bal or 0)
+    if scope_up in ("BRANCH", "HEAD_OFFICE") and branch_cash_total == 0.0:
+        branch_cash_total = float(ob_row.get("opening_cash_balance") or 0.0)
+
+    # நிறுவன வங்கி இருப்பு (Company Bank Balances - HQ / Consolidated)
+    company_bank_total = 0.0
+    if scope_up in ("CONSOLIDATED", "HEAD_OFFICE"):
+        company_bank_total = sum(
+            float(bk.get("current_balance") or 0)
+            for bk in banks
+            if bk.get("is_active") is not False
+        )
+
+    # வியாபாரிகள் முன்பணம் / தங்கம் வரவேண்டியது (Vendor Receivables)
+    vendor_receivable_val = 0.0
+    if scope_up in ("CONSOLIDATED", "HEAD_OFFICE"):
+        for v in vendors:
+            if v.get("is_active") is False:
+                continue
+            c_bal = float(v.get("cash_balance") or 0)
+            g_bal = float(v.get("gold_balance_grams") or 0)
+            if c_bal > 0:
+                vendor_receivable_val += c_bal
+            if g_bal > 0:
+                vendor_receivable_val += g_bal * rate_24k
+
+    total_assets = round(
+        net_fixed_assets
+        + active_loan_principal
+        + accrued_int_in_pl
+        + closing_gold_value
+        + branch_cash_total
+        + company_bank_total
+        + vendor_receivable_val,
+        2
+    )
+
+    # B. பொறுப்புகள் & மூலதனம் (Liabilities & Capital)
+    opening_capital = float(ob_row.get("opening_capital") or 0.0) + float(ob_row.get("opening_reserves_surplus") or 0.0)
+
+    director_net_capital = 0.0
+    for dt_row in dir_txns:
+        if str(dt_row.get("status") or "").upper() != "APPROVED" or not _on_or_before_to(dt_row.get("txn_date")):
+            continue
+        tt = str(dt_row.get("txn_type") or "").upper()
+        amt = float(dt_row.get("amount") or 0)
+        if scope_up == "CONSOLIDATED":
+            director_net_capital += amt if tt in ("OWNER_CASH_IN", "OWNER_BANK_IN") else -amt
+        elif scope_up == "HEAD_OFFICE":
+            if tt in ("OWNER_BANK_IN", "OWNER_BANK_OUT"):
+                director_net_capital += amt if tt == "OWNER_BANK_IN" else -amt
+        elif scope_up == "BRANCH":
+            if tt in ("OWNER_CASH_IN", "OWNER_CASH_OUT") and int(dt_row.get("branch_id") or 0) == b_id:
+                director_net_capital += amt if tt == "OWNER_CASH_IN" else -amt
+
+    # வங்கி லாக்கர் அடகுக் கடன் பொறுப்பு (Bank Locker Borrowings)
+    bank_locker_liability = 0.0
+    if scope_up in ("CONSOLIDATED", "HEAD_OFFICE"):
+        bank_locker_liability = sum(
+            float(pk.get("bank_pledge_amount") or 0)
+            for pk in packets
+            if not pk.get("is_loan_closed")
+            and str(pk.get("packet_status") or "").upper() in ("PLEDGED_IN_BANK", "PARTIAL_BANK_PLEDGED")
+        )
+
+    # வாடிக்கையாளர் சேமிப்புப் பொறுப்புகள் (GSS + RD + SI/FD Active Deposits)
+    gss_deposit_liability = sum(
+        float(a.get("total_amount_paid") or 0)
+        for a in gss_accs
+        if str(a.get("status") or "").upper() == "ACTIVE" and _match_branch(a.get("branch_id"))
+    )
+    rd_deposit_liability = sum(
+        float(a.get("total_amount_paid") or 0)
+        for a in rd_accs
+        if str(a.get("status") or "").upper() == "ACTIVE" and _match_branch(a.get("branch_id"))
+    )
+    si_deposit_liability = sum(
+        float(a.get("principal_amount") or 0)
+        for a in si_accs
+        if str(a.get("status") or "").upper() == "ACTIVE" and _match_branch(a.get("branch_id"))
+    )
+    customer_deposits_total = round(gss_deposit_liability + rd_deposit_liability + si_deposit_liability, 2)
+
+    # ஏஜென்ட் நிலுவை கமிஷன் (Unpaid Agent Commission Liability)
+    unpaid_agent_comm = 0.0
+    if scope_up in ("CONSOLIDATED", "HEAD_OFFICE"):
+        for ac in ag_comms:
+            if not ac.get("half_1_paid"):
+                unpaid_agent_comm += float(ac.get("half_1_amount") or 0)
+            if not ac.get("half_2_paid"):
+                unpaid_agent_comm += float(ac.get("half_2_amount") or 0)
+
+    # தனி கிளைக்கான தலைமை அலுவலக நடப்புக் கணக்கு (Inter-Branch / HO Current Account)
+    ho_current_account_net = 0.0
+    ho_current_breakdown = {"cash_sent_to_hq": 0.0, "hq_funded_to_branch": 0.0, "gold_sent_to_hq_val": 0.0}
+    if scope_up == "BRANCH":
+        for tr in treasury_trs:
+            if str(tr.get("status") or "").upper() != "APPROVED" or int(tr.get("branch_id") or 0) != b_id:
+                continue
+            if not _on_or_before_to(tr.get("transaction_date")):
+                continue
+            tt = str(tr.get("transfer_type") or "").upper()
+            amt = float(tr.get("amount") or 0)
+            if tt in ("BRANCH_TO_HQ", "CASH_TO_BANK"):
+                ho_current_breakdown["cash_sent_to_hq"] += amt
+            elif tt in ("HQ_TO_BRANCH", "BANK_TO_CASH"):
+                ho_current_breakdown["hq_funded_to_branch"] += amt
+        ho_current_account_net = round(
+            ho_current_breakdown["hq_funded_to_branch"] - ho_current_breakdown["cash_sent_to_hq"],
+            2
+        )
+
+    liabilities_before_recon = round(
+        opening_capital
+        + director_net_capital
+        + net_profit
+        + bank_locker_liability
+        + customer_deposits_total
+        + unpaid_agent_comm
+        + (ho_current_account_net if scope_up == "BRANCH" else 0.0),
+        2
+    )
+
+    # Migration Opening / Inter-Branch Balancing Difference
+    balancing_adjustment = round(total_assets - liabilities_before_recon, 2)
+    total_liabilities = round(liabilities_before_recon + balancing_adjustment, 2)
+
+    # --------------------------------------------------------------------------
+    # 4. அனைத்து கிளைகளின் ஒப்பீட்டு அட்டவணை (Branch-wise Comparison Matrix)
+    # --------------------------------------------------------------------------
+    branch_matrix = []
+    for br in branches:
+        bid_i = br["id"]
+        b_sales = sum(float(s.get("total_sale_amount") or 0) for s in gss_sales if _in_period(s.get("transaction_date")) and int(s.get("branch_id") or 0) == bid_i)
+        b_new_loans = sum(float(l.get("loan_amount") or 0) for l in loans if str(l.get("status") or "").upper() != "CANCELLED" and _in_period(l.get("transaction_date")) and int(l.get("branch_id") or 0) == bid_i)
+        b_active_prin = sum(float(l.get("outstanding_principal") if l.get("outstanding_principal") is not None else l.get("loan_amount") or 0) for l in loans if str(l.get("status") or "").upper() == "ACTIVE" and int(l.get("branch_id") or 0) == bid_i)
+        b_int_inc = sum(max(0.0, float(r.get("interest_paid") or 0) - float(r.get("discount_amount") or 0)) for r in reps if _in_period(r.get("transaction_date")) and int(r.get("branch_id") or 0) == bid_i)
+        b_fee_inc = (
+            sum(float(l.get("charges_amount") or 0) for l in loans if str(l.get("status") or "").upper() != "CANCELLED" and _in_period(l.get("transaction_date")) and int(l.get("branch_id") or 0) == bid_i)
+            + sum(float(r.get("other_charges") or 0) + float(r.get("auction_notice_charges") or 0) for r in reps if _in_period(r.get("transaction_date")) and int(r.get("branch_id") or 0) == bid_i)
+            + sum(float(oi.get("amount") or 0) for oi in other_incomes if str(oi.get("status") or "").upper() == "APPROVED" and _in_period(oi.get("txn_date")) and int(oi.get("branch_id") or 0) == bid_i)
+        )
+        b_exp = (
+            sum(float(e.get("amount") or 0) for e in expenses if str(e.get("status") or "").upper() == "APPROVED" and _in_period(e.get("transaction_date")) and int(e.get("branch_id") or 0) == bid_i)
+            + sum(float(si.get("incentive_amount") or 0) for si in staff_incs if _in_period(si.get("txn_date")) and int(si.get("branch_id") or 0) == bid_i)
+        )
+        b_days = [cd for cd in cash_days if int(cd.get("branch_id") or 0) == bid_i and _on_or_before_to(cd.get("business_date"))]
+        b_days.sort(key=lambda x: str(x.get("business_date") or ""))
+        b_cash = float((b_days[-1].get("closing_balance") if b_days[-1].get("status") == "CLOSED" and b_days[-1].get("closing_balance") is not None else b_days[-1].get("opening_balance")) or 0) if b_days else 0.0
+
+        b_net = round((b_int_inc + b_fee_inc) - b_exp, 2)
+        branch_matrix.append({
+            "branch_id": bid_i,
+            "branch_code": br.get("branch_code") or "BR",
+            "branch_name": br.get("branch_name") or f"Branch #{bid_i}",
+            "new_loan_disbursed": round(b_new_loans, 2),
+            "gold_sales": round(b_sales, 2),
+            "active_loan_portfolio": round(b_active_prin, 2),
+            "interest_income": round(b_int_inc, 2),
+            "fee_other_income": round(b_fee_inc, 2),
+            "total_expenses": round(b_exp, 2),
+            "net_profit": b_net,
+            "closing_cash": round(b_cash, 2),
+        })
+
+    result = {
+        "status": "success",
+        "meta": {
+            "scope": scope_up,
+            "branch_id": b_id,
+            "from_date": f_date,
+            "to_date": t_date,
+            "basis": basis_up,
+            "rate_22k": rate_22k,
+            "rate_24k": rate_24k,
+            "depreciation_rate_pct": dep_rate_pct,
+        },
+        "branches": branches,
+        "opening_balance": ob_row,
+        "kpis": {
+            "total_turnover": round(gold_sales_value + gold_sales_making_charge + bullion_bar_sales_amt + sum(x["new_loan_disbursed"] for x in branch_matrix if scope_up == "CONSOLIDATED" or x["branch_id"] == b_id), 2),
+            "gross_profit": gross_profit,
+            "total_income": total_pl_income,
+            "total_expense": total_pl_expense,
+            "net_profit": net_profit,
+            "total_assets": total_assets,
+            "total_liabilities": total_liabilities,
+        },
+        "trading_account": {
+            "debit": {
+                "opening_gold_stock": round(opening_gold_stock_val, 2),
+                "old_gold_purchases": round(gold_purchases_amt, 2),
+                "bullion_ornament_purchases": round(bullion_ornament_purchase_amt, 2),
+                "bullion_making_charges": round(bullion_making_charges, 2),
+                "refining_charges": round(refining_charges, 2),
+                "gross_profit_cd": round(max(0.0, gross_profit), 2),
+                "total": round(max(trading_debit_total, trading_credit_total), 2),
+            },
+            "credit": {
+                "gold_sales_value": round(gold_sales_value, 2),
+                "making_charges_collected": round(gold_sales_making_charge, 2),
+                "bullion_bar_sales": round(bullion_bar_sales_amt, 2),
+                "closing_gold_stock_grams": round(closing_gold_grams, 3),
+                "closing_gold_stock_value": round(closing_gold_value, 2),
+                "gross_loss_cd": round(max(0.0, -gross_profit), 2),
+                "total": round(max(trading_debit_total, trading_credit_total), 2),
+            },
+        },
+        "profit_and_loss": {
+            "expenses": {
+                "gross_loss_bd": round(max(0.0, -gross_profit), 2),
+                "category_breakdown": expense_by_category,
+                "total_operating_expenses": round(total_operating_expenses, 2),
+                "staff_incentives": round(staff_incentive_exp, 2),
+                "agent_commissions": round(agent_commission_exp, 2),
+                "bank_locker_finance_cost": round(bank_locker_finance_cost, 2),
+                "si_fd_returns_paid": round(si_returns_exp, 2),
+                "depreciation": round(depreciation_expense, 2),
+                "net_profit": round(max(0.0, net_profit), 2),
+                "total": round(max(total_pl_income, total_pl_expense), 2),
+            },
+            "incomes": {
+                "gross_profit_bd": round(max(0.0, gross_profit), 2),
+                "loan_interest_collected": round(interest_collected_net, 2),
+                "accrued_interest_included": round(accrued_int_in_pl, 2),
+                "accrued_interest_memo": round(accrued_interest_receivable, 2),
+                "pledge_processing_charges": round(pledge_processing_charges, 2),
+                "notice_and_other_loan_charges": round(loan_repay_charges_collected, 2),
+                "gss_penalty_income": round(gss_penalty_income, 2),
+                "other_approved_incomes": round(approved_other_incomes, 2),
+                "net_loss": round(max(0.0, -net_profit), 2),
+                "total": round(max(total_pl_income, total_pl_expense), 2),
+            },
+        },
+        "balance_sheet": {
+            "liabilities": {
+                "opening_capital": round(opening_capital, 2),
+                "director_net_capital": round(director_net_capital, 2),
+                "current_period_net_profit": round(net_profit, 2),
+                "bank_locker_borrowings": round(bank_locker_liability, 2),
+                "gss_deposits": round(gss_deposit_liability, 2),
+                "rd_deposits": round(rd_deposit_liability, 2),
+                "si_fd_deposits": round(si_deposit_liability, 2),
+                "unpaid_agent_commissions": round(unpaid_agent_comm, 2),
+                "ho_current_account": round(ho_current_account_net, 2),
+                "ho_current_breakdown": ho_current_breakdown,
+                "migration_or_interbranch_diff": round(balancing_adjustment, 2),
+                "total": total_liabilities,
+            },
+            "assets": {
+                "gross_fixed_assets": round(gross_fixed_assets, 2),
+                "less_depreciation": round(depreciation_expense, 2),
+                "net_fixed_assets": round(net_fixed_assets, 2),
+                "active_gold_loan_principal": round(active_loan_principal, 2),
+                "accrued_interest_receivable": round(accrued_int_in_pl, 2),
+                "closing_gold_stock_grams": round(closing_gold_grams, 3),
+                "closing_gold_stock_value": round(closing_gold_value, 2),
+                "branch_cash_in_hand": round(branch_cash_total, 2),
+                "company_bank_balances": round(company_bank_total, 2),
+                "vendor_advances_receivable": round(vendor_receivable_val, 2),
+                "total": total_assets,
+            },
+        },
+        "branch_matrix": branch_matrix,
+    }
+
+    _ACCOUNTS_REPORT_CACHE[cache_k] = (now_ts, result)
+    return result

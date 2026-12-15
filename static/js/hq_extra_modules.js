@@ -10938,7 +10938,7 @@ window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanN
   };
 })();
 
-// ===== 📊 ADMIN-ONLY FINANCIAL ACCOUNTS (/accounts) LAUNCHER BUTTON =====
+// ===== 📊 ADMIN-ONLY "Accounts" MENU BUTTON NEXT TO RMS =====
 (function initAdminOnlyAccountsButton() {
   if (window._mgAdminAccountsBtnInit) return;
   window._mgAdminAccountsBtnInit = true;
@@ -10984,20 +10984,28 @@ window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanN
       return;
     }
 
-    // உள்நுழைவுப் பெட்டி (Login Screen) திறந்திருந்தால் பொத்தானைக் காட்ட வேண்டாம்
     const passInp = document.querySelector('input[type="password"]');
     if (passInp && passInp.offsetParent !== null) {
       if (btn) btn.remove();
       return;
     }
 
+    // மேல் மெனுவில் உள்ள RMS பொத்தானைக் கண்டறிதல்
+    const rmsBtn = Array.from(document.querySelectorAll('a, button')).find(el => {
+      if (el.offsetParent === null) return false;
+      const href = (el.getAttribute('href') || '').trim();
+      const txt = (el.innerText || '').trim();
+      return href.includes('/rms') || txt === 'RMS' || txt.endsWith(' RMS');
+    });
+
     if (!btn) {
       btn = document.createElement('button');
       btn.id = 'mgAdminAccountsNavBtn';
       btn.type = 'button';
-      btn.innerHTML = '📊 நிதி &amp; கணக்கியல் (Accounts)';
+      btn.innerHTML = '📊 Accounts';
       btn.title = 'Admin Only: Trading, P&L & Balance Sheet';
-      btn.style.cssText = 'padding:6px 12px;border-radius:10px;background:linear-gradient(135deg,#facc15,#d4af37);color:#3b0764;font-weight:900;font-size:12px;border:1.5px solid #fef08a;box-shadow:0 2px 8px rgba(0,0,0,0.25);cursor:pointer;white-space:nowrap;';
+      btn.className = 'px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer whitespace-nowrap';
+      btn.style.cssText = 'background:linear-gradient(135deg,#facc15,#d4af37);color:#3b0764;border:1px solid #fef08a;box-shadow:0 2px 6px rgba(0,0,0,0.2);';
       btn.onclick = function() {
         const latestU = getActiveStaffUser();
         if (!isStrictAdmin(latestU)) {
@@ -11010,30 +11018,19 @@ window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanN
         } catch (e) {}
         window.open('/accounts', '_blank');
       };
+    }
 
-      // மேல் தலைப்புப் பட்டையில் உள்ள வெளியேறு (Logout) அல்லது ESM/RMS பொத்தானுக்கு அருகில் இணைத்தல்
-      const headerBar = document.querySelector('header');
-      const logoutBtn = Array.from(document.querySelectorAll('button, a')).find(el => {
-        if (el.offsetParent === null) return false;
-        const txt = (el.innerText || '').trim();
-        return txt.includes('வெளியேறு') || txt.includes('Logout') || (el.getAttribute('href') || '').includes('/esm');
-      });
-
-      if (logoutBtn && logoutBtn.parentElement) {
-        logoutBtn.parentElement.insertBefore(btn, logoutBtn);
-      } else if (headerBar) {
-        btn.style.marginLeft = '8px';
-        headerBar.appendChild(btn);
-      } else {
-        btn.style.position = 'fixed';
-        btn.style.bottom = '16px';
-        btn.style.left = '16px';
-        btn.style.zIndex = '9999';
-        document.body.appendChild(btn);
+    // RMS பொத்தானுக்கு நேர் அருகில் (வலதுபுறம்) பொருத்துதல்
+    if (rmsBtn && rmsBtn.parentElement) {
+      if (rmsBtn.nextElementSibling !== btn) {
+        rmsBtn.insertAdjacentElement('afterend', btn);
       }
+    } else if (!btn.parentElement) {
+      const headerBar = document.querySelector('header');
+      if (headerBar) headerBar.appendChild(btn);
     }
   }
 
   setInterval(syncAccountsButtonVisibility, 2500);
-  setTimeout(syncAccountsButtonVisibility, 800);
+  setTimeout(syncAccountsButtonVisibility, 600);
 })();

@@ -10391,14 +10391,14 @@
 
       let docLinksHtml = '';
       if (currentPacketViewRole === 'HQ') {
-        if (p.bank_token_photo) {
-          docLinksHtml += `<button type="button" onclick="previewDocImage('${p.bank_token_photo}')" class="mt-1 mr-1 px-2 py-0.5 bg-amber-100 text-amber-900 rounded text-[10px] font-bold underline cursor-pointer">🎫 வங்கி டோக்கன்</button>`;
+        const safeLno = String(p.loan_no || '').replace(/'/g, "\\'");
+        if (p.has_token_photo || p.bank_token_photo) {
+          docLinksHtml += `<button type="button" onclick="viewPacketPhotoLazy(${p.id}, 'TOKEN', '${safeLno}')" class="mt-1 mr-1 px-2 py-0.5 bg-amber-100 text-amber-900 rounded text-[10px] font-bold underline cursor-pointer">🎫 வங்கி டோக்கன்</button>`;
         }
-        if (p.bank_redeem_receipt_photo) {
-          docLinksHtml += `<button type="button" onclick="previewDocImage('${p.bank_redeem_receipt_photo}')" class="mt-1 px-2 py-0.5 bg-teal-100 text-teal-900 rounded text-[10px] font-bold underline cursor-pointer">📄 மீட்பு ரசீது</button>`;
+        if (p.has_redeem_photo || p.bank_redeem_receipt_photo) {
+          docLinksHtml += `<button type="button" onclick="viewPacketPhotoLazy(${p.id}, 'REDEEM', '${safeLno}')" class="mt-1 px-2 py-0.5 bg-teal-100 text-teal-900 rounded text-[10px] font-bold underline cursor-pointer">📄 மீட்பு ரசீது</button>`;
         }
       }
-
       let specBadge = '';
       if (st === 'REQUESTED_BY_BRANCH') {
         specBadge += `<span class="block mt-1 px-2 py-0.5 bg-indigo-100 text-indigo-950 border border-indigo-300 rounded font-black text-[10px]">📥 கிளை பாக்கெட் கேட்டுள்ளது!</span>`;
@@ -12116,6 +12116,19 @@
       // 4. பாக்கெட் நகர்வு வரலாறு (Packet Movement Trail)
       let packetHtml = '';
       if (pkt) {
+        const safePktLno = String(pkt.loan_no || '').replace(/'/g, "\\'");
+        const showTokenBtn = Boolean(
+          pkt.bank_token_photo ||
+          pkt.bank_name ||
+          pkt.bank_loan_ref ||
+          ['PENDING_PLEDGE_VERIFY', 'VERIFIED', 'PENDING_REDEEM_VERIFY'].includes(pkt.bank_verify_status)
+        );
+        const showRedeemBtn = Boolean(
+          pkt.bank_redeem_receipt_photo ||
+          pkt.bank_verify_status === 'PENDING_REDEEM_VERIFY' ||
+          (pkt.audit_notes && String(pkt.audit_notes).includes('மீட்க'))
+        );
+
         packetHtml = `
           <div class="bg-indigo-50/60 p-4 rounded-2xl border-2 border-indigo-200 space-y-2.5">
             <div class="flex flex-wrap justify-between items-center border-b border-indigo-200 pb-1.5">
@@ -12126,8 +12139,8 @@
               <span>கடன் முடிந்ததா: <b>${pkt.is_loan_closed ? 'ஆம் (Closed)' : 'இல்லை'}</b></span>
               <span>வாடிக்கையாளரிடம் ஒப்படைக்கப்பட்டதா: <b>${pkt.is_handed_over ? '✅ ஆம் (' + (pkt.handed_over_at || '').slice(0,16) + ')' : 'இல்லை'}</b></span>
               ${pkt.bank_name ? `<span>🏦 வங்கி லாக்கர்: <b>${pkt.bank_name} (${pkt.bank_loan_ref})</b></span>` : ''}
-              ${pkt.bank_token_photo ? `<button type="button" onclick="previewDocImage('${pkt.bank_token_photo}')" class="text-amber-800 font-bold underline cursor-pointer">🎫 வங்கி டோக்கன்</button>` : ''}
-              ${pkt.bank_redeem_receipt_photo ? `<button type="button" onclick="previewDocImage('${pkt.bank_redeem_receipt_photo}')" class="text-teal-800 font-bold underline cursor-pointer">📄 மீட்பு ரசீது</button>` : ''}
+              ${showTokenBtn ? `<button type="button" onclick="viewPacketPhotoLazy(${pkt.id}, 'TOKEN', '${safePktLno}')" class="text-amber-800 font-bold underline cursor-pointer">🎫 வங்கி டோக்கன்</button>` : ''}
+              ${showRedeemBtn ? `<button type="button" onclick="viewPacketPhotoLazy(${pkt.id}, 'REDEEM', '${safePktLno}')" class="text-teal-800 font-bold underline cursor-pointer">📄 மீட்பு ரசீது</button>` : ''}
             </div>
             <div class="overflow-x-auto bg-white rounded-xl border border-indigo-200">
               <table class="w-full text-[11px] text-left">
@@ -12855,5 +12868,5 @@
 </div>
 
 </body>
-  <script src="/static/js/hq_extra_modules.js?v=9"></script>
+  <script src="/static/js/hq_extra_modules.js?v=10"></script>
 </html>

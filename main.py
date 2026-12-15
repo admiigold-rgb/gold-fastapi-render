@@ -2961,7 +2961,7 @@ PACKET_SAFE_COLS = (
 def get_single_gold_packet_photos(packet_id: int, loan_no: str = ""):
     try:
         q = supabase.table("mg_gold_packets").select(
-            "id, loan_no, bank_name, bank_locker_name, bank_loan_ref, bank_token_photo, bank_redeem_receipt_photo"
+            "id, loan_id, loan_no, bank_name, bank_locker_name, bank_loan_ref, bank_token_photo, bank_redeem_receipt_photo"
         )
         if packet_id and int(packet_id) > 0:
             q = q.eq("id", int(packet_id))
@@ -2973,7 +2973,50 @@ def get_single_gold_packet_photos(packet_id: int, loan_no: str = ""):
         res = q.limit(1).execute()
         if not res.data:
             raise HTTPException(status_code=404, detail="பாக்கெட் புகைப்பட விபரம் கிடைக்கவில்லை.")
-        return {"status": "success", "data": res.data[0]}
+
+        pkt_data = dict(res.data[0])
+        loan_details = {}
+        ornament_items = []
+
+        try:
+            l_id = pkt_data.get("loan_id")
+            l_no = str(pkt_data.get("loan_no") or loan_no or "").strip()
+            l_rows = []
+            if l_id:
+                l_rows = (
+                    supabase.table("mg_gold_loans")
+                    .select("id, loan_no, scheme_name, total_gross_weight, total_net_weight, loan_amount, transaction_date, status")
+                    .eq("id", int(l_id))
+                    .limit(1)
+                    .execute()
+                    .data or []
+                )
+            if not l_rows and l_no:
+                l_rows = (
+                    supabase.table("mg_gold_loans")
+                    .select("id, loan_no, scheme_name, total_gross_weight, total_net_weight, loan_amount, transaction_date, status")
+                    .ilike("loan_no", l_no)
+                    .limit(1)
+                    .execute()
+                    .data or []
+                )
+
+            if l_rows:
+                loan_details = l_rows[0]
+                ornament_items = (
+                    supabase.table("mg_gold_loan_items")
+                    .select("id, item_type, item_count, gross_weight, net_weight, purity")
+                    .eq("loan_id", loan_details["id"])
+                    .order("id", desc=False)
+                    .execute()
+                    .data or []
+                )
+        except Exception as loan_fetch_err:
+            print("Packet loan ornament fetch note:", loan_fetch_err)
+
+        pkt_data["loan_details"] = loan_details
+        pkt_data["ornament_items"] = ornament_items
+        return {"status": "success", "data": pkt_data}
     except HTTPException:
         raise
     except Exception as e:

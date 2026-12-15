@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Muthusise Gold — நிதி & கணக்கியல் அறிக்கைகள் (Trading, P&L & Balance Sheet)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;600;700;800;900&display=swap');
+    body { font-family: 'Noto Sans Tamil', sans-serif; background: #f8fafc; color: #0f172a; }
+    .brand-header { background: linear-gradient(135deg, #3b0764 0%, #581c87 60%, #723a91 100%); }
+    .gold-badge { background: linear-gradient(135deg, #facc15 0%, #d4af37 100%); color: #3b0764; }
+    .tab-active { background: #581c87; color: #fde047; border-color: #581c87; }
+    .tab-inactive { background: #ffffff; color: #475569; border-color: #e2e8f0; }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff !important; }
+      .print-full { box-shadow: none !important; border: 1px solid #cbd5e1 !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen">
+
+  <!-- மேல் தலைப்புப் பட்டை -->
+  <header class="brand-header text-white px-4 py-3.5 shadow-lg no-print">
+    <div class="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl gold-badge flex items-center justify-center font-black text-xl shadow">📊</div>
+        <div>
+          <h1 class="text-base sm:text-lg font-black tracking-wide text-amber-300">MUTHUSISE GOLD PRODUCT PVT LTD</h1>
+          <p class="text-[11px] text-purple-200 font-semibold">ஒருங்கிணைந்த & கிளை வாரியான வியாபார கணக்கு, லாப-நஷ்ட கணக்கு (P&amp;L) &amp; ஐந்தொகை (Balance Sheet)</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="accStaffBadge" class="px-3 py-1.5 rounded-xl bg-white/10 text-xs font-bold text-amber-200 border border-white/20">HQ Admin</span>
+        <a href="/" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold text-white border border-white/20">⬅ முகப்பு</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- வடிகட்டி & கட்டுப்பாட்டுப் பட்டை -->
+  <section class="max-w-7xl mx-auto px-4 pt-4 no-print">
+    <div class="bg-white rounded-2xl shadow-sm border border-purple-200 p-4 space-y-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div>
+          <label class="block text-[11px] font-extrabold text-purple-900 mb-1">🏢 கணக்குப் பிரிவு / கிளை தேர்வு</label>
+          <select id="filterScopeBranch" onchange="loadFinancialStatements(false)" class="w-full border-2 border-purple-200 rounded-xl p-2 text-xs font-extrabold text-purple-950 bg-purple-50/40">
+            <option value="CONSOLIDATED:0">🌐 அனைத்து கிளைகள் (Consolidated Total)</option>
+            <option value="HEAD_OFFICE:0">🏛️ தலைமை அலுவலகம் மட்டும் (Head Office)</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-extrabold text-slate-700 mb-1">📅 தொடக்கத் தேதி (From Date)</label>
+          <input type="date" id="filterFromDate" class="w-full border-2 border-slate-200 rounded-xl p-2 text-xs font-bold font-mono" />
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-extrabold text-slate-700 mb-1">📅 முடிவுத் தேதி (To Date)</label>
+          <input type="date" id="filterToDate" class="w-full border-2 border-slate-200 rounded-xl p-2 text-xs font-bold font-mono" />
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-extrabold text-slate-700 mb-1">⚖️ கணக்கியல் முறை (Basis)</label>
+          <select id="filterBasis" onchange="loadFinancialStatements(false)" class="w-full border-2 border-slate-200 rounded-xl p-2 text-xs font-extrabold text-slate-800 bg-slate-50">
+            <option value="CASH">💵 ரொக்க முறை (Cash Basis - வசூலான வட்டி)</option>
+            <option value="ACCRUAL">📊 நிலுவை வட்டி முறை (Accrual Basis)</option>
+          </select>
+        </div>
+
+        <div class="flex items-end gap-2">
+          <button type="button" onclick="loadFinancialStatements(true)" class="flex-1 py-2.5 px-3 rounded-xl bg-purple-900 hover:bg-purple-800 text-amber-300 font-black text-xs shadow cursor-pointer">🔄 கணக்கிடு</button>
+          <button type="button" onclick="window.print()" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs cursor-pointer" title="A4 Print">🖨️</button>
+          <button type="button" onclick="exportAccountsCSV()" class="py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs cursor-pointer" title="Excel CSV">📥</button>
+        </div>
+      </div>
+
+      <!-- விரைவுத் தேதி பொத்தான்கள் -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 text-[11px]">
+        <div class="flex flex-wrap gap-1.5">
+          <span class="font-bold text-slate-500 py-1">விரைவுத் தேர்வு:</span>
+          <button type="button" onclick="setQuickRange('TODAY')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-purple-100 font-bold text-slate-700 cursor-pointer">இன்று</button>
+          <button type="button" onclick="setQuickRange('THIS_MONTH')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-purple-100 font-bold text-slate-700 cursor-pointer">இந்த மாதம்</button>
+          <button type="button" onclick="setQuickRange('LAST_MONTH')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-purple-100 font-bold text-slate-700 cursor-pointer">கடந்த மாதம்</button>
+          <button type="button" onclick="setQuickRange('FY')" class="px-2.5 py-1 rounded-lg bg-purple-100 hover:bg-purple-200 font-extrabold text-purple-900 cursor-pointer">இந்த நிதியாண்டு (FY)</button>
+        </div>
+        <div id="liveRateInfo" class="font-bold text-slate-600">தங்க விலை: -</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- முதன்மைச் சுருக்க அட்டைகள் (5 KPI Cards) -->
+  <main class="max-w-7xl mx-auto px-4 py-4 space-y-4">
+    <div id="printTitleBanner" class="hidden print:block text-center border-b-2 border-slate-800 pb-2 mb-3">
+      <h2 class="text-lg font-black">MUTHUSISE GOLD PRODUCT PRIVATE LIMITED</h2>
+      <p id="printSubTitle" class="text-xs font-bold"></p>
+    </div>
+
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+        <div class="text-[11px] font-bold text-slate-500">1. மொத்த வியாபாரம் (Turnover)</div>
+        <div id="kpiTurnover" class="text-base sm:text-lg font-black text-purple-950 font-mono mt-1">₹ 0.00</div>
+      </div>
+      <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+        <div class="text-[11px] font-bold text-slate-500">2. மொத்த லாபம் (Gross Profit)</div>
+        <div id="kpiGrossProfit" class="text-base sm:text-lg font-black text-indigo-700 font-mono mt-1">₹ 0.00</div>
+      </div>
+      <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+        <div class="text-[11px] font-bold text-slate-500">3. மொத்த வருமானம் (Total Income)</div>
+        <div id="kpiTotalIncome" class="text-base sm:text-lg font-black text-emerald-700 font-mono mt-1">₹ 0.00</div>
+      </div>
+      <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+        <div class="text-[11px] font-bold text-slate-500">4. மொத்த செலவுகள் (Expenses)</div>
+        <div id="kpiTotalExpense" class="text-base sm:text-lg font-black text-rose-600 font-mono mt-1">₹ 0.00</div>
+      </div>
+      <div class="bg-gradient-to-br from-purple-900 to-indigo-950 text-white p-3.5 rounded-2xl shadow-md col-span-2 lg:col-span-1">
+        <div class="text-[11px] font-bold text-amber-300">5. நிகர லாபம் / நஷ்டம் (Net Profit)</div>
+        <div id="kpiNetProfit" class="text-base sm:text-lg font-black text-white font-mono mt-1">₹ 0.00</div>
+      </div>
+    </div>
+
+    <!-- 4 தாவல்கள் (Navigation Tabs) -->
+    <div class="flex flex-wrap gap-2 no-print">
+      <button type="button" id="tabBtn_MATRIX" onclick="switchAccountsTab('MATRIX')" class="px-4 py-2 rounded-xl border-2 text-xs font-black tab-active cursor-pointer">🏢 1. கிளை வாரியான ஒப்பீடு</button>
+      <button type="button" id="tabBtn_PL" onclick="switchAccountsTab('PL')" class="px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">📈 2. வியாபார &amp; லாப-நஷ்ட கணக்கு (P&amp;L)</button>
+      <button type="button" id="tabBtn_BS" onclick="switchAccountsTab('BS')" class="px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">⚖️ 3. ஐந்தொகை (Balance Sheet)</button>
+      <button type="button" id="tabBtn_OPENING" onclick="switchAccountsTab('OPENING')" class="px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">⚙️ 4. ஆரம்ப இருப்பு &amp; தேய்மானம்</button>
+    </div>
+
+    <div id="loadingBanner" class="hidden bg-amber-50 border border-amber-300 text-amber-900 p-4 rounded-2xl text-center font-bold text-xs">
+      ⏳ அனைத்துக் கிளைகளின் கணக்குகளும் ஒருங்கிணைக்கப்படுகின்றன...
+    </div>
+
+    <!-- தாவல் 1: கிளை வாரியான ஒப்பீட்டு அட்டவணை -->
+    <section id="tabPanel_MATRIX" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden print-full">
+      <div class="px-4 py-3 bg-purple-50 border-b border-purple-100 flex justify-between items-center">
+        <h3 class="font-black text-purple-950 text-sm">🏢 அனைத்து கிளைகளின் வியாபாரம், வருமானம், செலவு &amp; நிகர லாப ஒப்பீடு</h3>
+        <span class="text-[11px] font-bold text-purple-700">குறிப்பிட்ட கிளையை கிளிக் செய்தால் அதன் முழு P&amp;L மற்றும் Balance Sheet திறக்கும்</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-slate-800 text-white text-[11px]">
+            <tr>
+              <th class="p-2.5">கிளை (Branch)</th>
+              <th class="p-2.5 text-right">புதிய கடன் பட்டுவாடா</th>
+              <th class="p-2.5 text-right">நகை விற்பனை (GS)</th>
+              <th class="p-2.5 text-right">நடப்புக் கடன் நிலுவை</th>
+              <th class="p-2.5 text-right">வட்டி வருமானம்</th>
+              <th class="p-2.5 text-right">கட்டணம் &amp; இதர வரவு</th>
+              <th class="p-2.5 text-right">கிளை செலவுகள்</th>
+              <th class="p-2.5 text-right">நிகர லாபம் / நஷ்டம்</th>
+              <th class="p-2.5 text-right">கல்லா ரொக்கம்</th>
+            </tr>
+          </thead>
+          <tbody id="branchMatrixBody" class="divide-y divide-slate-200 font-mono"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- தாவல் 2: வியாபார & லாப-நஷ்ட கணக்கு (Trading & P&L T-Format) -->
+    <section id="tabPanel_PL" class="hidden space-y-4">
+      <!-- A. வியாபார கணக்கு (Trading Account) -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden print-full">
+        <div class="px-4 py-3 bg-amber-50 border-b border-amber-200">
+          <h3 class="font-black text-amber-950 text-sm">🪙 பகுதி A: வியாபார கணக்கு (Trading Account — Gold Purchase &amp; Sales)</h3>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200 text-xs">
+          <!-- பற்று (Debit) -->
+          <div class="p-4 space-y-2">
+            <div class="font-black text-rose-800 border-b pb-1 flex justify-between"><span>பற்று விவரம் (Debit / Particulars)</span><span>தொகை (₹)</span></div>
+            <div class="flex justify-between"><span>ஆரம்பத் தங்க இருப்பு (Opening Gold Stock)</span><span id="tr_open_stock" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between"><span>பழைய தங்கம் கொள்முதல் (Old Gold GP Purchases)</span><span id="tr_gp_buy" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between"><span>புதிய நகை கொள்முதல் (Bullion Ornament Purchases)</span><span id="tr_orn_buy" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between"><span>ஆசாரி செய்கூலி (Goldsmith Making Charges)</span><span id="tr_mc_paid" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between"><span>தங்க சுத்திகரிப்புக் கட்டணம் (Refining Charges)</span><span id="tr_ref_chg" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between text-emerald-700 font-black pt-1 border-t border-dashed"><span>மொத்த லாபம் (Gross Profit c/d)</span><span id="tr_gp_cd" class="font-mono">0.00</span></div>
+            <div class="flex justify-between font-black text-sm bg-slate-100 p-2 rounded-lg"><span>மொத்தம் (Total)</span><span id="tr_dr_tot" class="font-mono">0.00</span></div>
+          </div>
+          <!-- வரவு (Credit) -->
+          <div class="p-4 space-y-2">
+            <div class="font-black text-emerald-800 border-b pb-1 flex justify-between"><span>வரவு விவரம் (Credit / Particulars)</span><span>தொகை (₹)</span></div>
+            <div class="flex justify-between"><span>நகை விற்பனை மதிப்பு (Gold Sales Value)</span><span id="tr_gs_val" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between"><span>விற்பனை செய்கூலி வரவு (Making Charges Collected)</span><span id="tr_gs_mc" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between"><span>கட்டித் தங்க விற்பனை (Bullion Bar Sales)</span><span id="tr_bar_sale" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between"><span>இறுதித் தங்க இருப்பு (<span id="tr_close_g">0.000</span> g Closing Stock)</span><span id="tr_close_stock" class="font-mono font-bold text-indigo-800">0.00</span></div>
+            <div class="flex justify-between text-rose-600 font-black pt-1 border-t border-dashed"><span>மொத்த நஷ்டம் (Gross Loss c/d)</span><span id="tr_gl_cd" class="font-mono">0.00</span></div>
+            <div class="flex justify-between font-black text-sm bg-slate-100 p-2 rounded-lg"><span>மொத்தம் (Total)</span><span id="tr_cr_tot" class="font-mono">0.00</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- B. லாப-நஷ்ட கணக்கு (Profit & Loss Account) -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden print-full">
+        <div class="px-4 py-3 bg-purple-50 border-b border-purple-200">
+          <h3 class="font-black text-purple-950 text-sm">📈 பகுதி B: லாப-நஷ்ட கணக்கு (Profit &amp; Loss Account)</h3>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200 text-xs">
+          <!-- செலவுகள் (Debit) -->
+          <div class="p-4 space-y-2">
+            <div class="font-black text-rose-800 border-b pb-1 flex justify-between"><span>செலவுகள் (Expenses - Debit)</span><span>தொகை (₹)</span></div>
+            <div class="flex justify-between text-rose-700 font-bold"><span>மொத்த நஷ்டம் (Gross Loss b/d)</span><span id="pl_gl_bd" class="font-mono">0.00</span></div>
+            <div id="plExpenseCategoriesBox" class="space-y-1.5"></div>
+            <div class="flex justify-between"><span>பணியாளர் இன்சென்டிவ் (Staff Incentives)</span><span id="pl_staff_inc" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between"><span>ஏஜென்ட் கமிஷன் (Agent Commissions)</span><span id="pl_agent_comm" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between"><span>வங்கி லாக்கர் வட்டி &amp; கட்டணம் (Bank Finance Cost)</span><span id="pl_bank_cost" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between"><span>SI / FD முதலீட்டு வருமானப் பட்டுவாடா (FD Returns Paid)</span><span id="pl_si_ret" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between"><span>நிலைச் சொத்து தேய்மானம் (Depreciation)</span><span id="pl_dep" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between text-emerald-700 font-black pt-1.5 border-t-2 border-emerald-200 text-sm"><span>நிகர லாபம் (Net Profit)</span><span id="pl_net_profit" class="font-mono">0.00</span></div>
+            <div class="flex justify-between font-black text-sm bg-slate-100 p-2 rounded-lg"><span>மொத்தம் (Total)</span><span id="pl_dr_tot" class="font-mono">0.00</span></div>
+          </div>
+          <!-- வருமானங்கள் (Credit) -->
+          <div class="p-4 space-y-2">
+            <div class="font-black text-emerald-800 border-b pb-1 flex justify-between"><span>வருமானங்கள் (Incomes - Credit)</span><span>தொகை (₹)</span></div>
+            <div class="flex justify-between text-emerald-700 font-bold"><span>மொத்த லாபம் (Gross Profit b/d)</span><span id="pl_gp_bd" class="font-mono">0.00</span></div>
+            <div class="flex justify-between"><span>நகைக்கடன் வட்டி வசூல் (Net Loan Interest Collected)</span><span id="pl_loan_int" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between text-indigo-700"><span>நிலுவை வட்டி வரவு (Accrued Interest - <span id="pl_acc_tag">Excluded</span>)</span><span id="pl_acc_int" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between"><span>அடகு Processing கட்டணம் (Processing Fees)</span><span id="pl_proc_chg" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between"><span>நோட்டீஸ் &amp; இதர கடன் கட்டணங்கள் (Notice/Other Charges)</span><span id="pl_not_chg" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between"><span>GSS / RD தாமத அபராதம் (Penalty Income)</span><span id="pl_pen_inc" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between"><span>இதர அங்கீகரிக்கப்பட்ட வரவுகள் (Other Approved Incomes)</span><span id="pl_oth_inc" class="font-mono font-bold">0.00</span></div>
+            <div class="flex justify-between text-rose-600 font-black pt-1.5 border-t-2 border-rose-200 text-sm"><span>நிகர நஷ்டம் (Net Loss)</span><span id="pl_net_loss" class="font-mono">0.00</span></div>
+            <div class="flex justify-between font-black text-sm bg-slate-100 p-2 rounded-lg"><span>மொத்தம் (Total)</span><span id="pl_cr_tot" class="font-mono">0.00</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- தாவல் 3: ஐந்தொகை (Balance Sheet) -->
+    <section id="tabPanel_BS" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden print-full">
+      <div class="px-4 py-3 bg-indigo-950 text-white flex flex-wrap justify-between items-center gap-2">
+        <h3 class="font-black text-amber-300 text-sm">⚖️ ஐந்தொகை அறிக்கை (Balance Sheet)</h3>
+        <span id="bsDateBadge" class="text-xs font-bold text-indigo-200">As on Date: -</span>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200 text-xs">
+        <!-- பொறுப்புகள் & மூலதனம் (Liabilities) -->
+        <div class="p-4 space-y-2.5">
+          <div class="font-black text-purple-950 border-b-2 border-purple-200 pb-1.5 flex justify-between text-sm">
+            <span>மூலதனம் &amp; பொறுப்புகள் (Liabilities)</span><span>தொகை (₹)</span>
+          </div>
+          <div class="flex justify-between"><span>ஆரம்ப மூலதனம் &amp; இருப்பு (Opening Capital &amp; Reserves)</span><span id="bs_open_cap" class="font-mono font-bold">0.00</span></div>
+          <div class="flex justify-between"><span>இயக்குநர் நிகர முதலீடு (Director Net Capital In/Out)</span><span id="bs_dir_cap" class="font-mono font-bold">0.00</span></div>
+          <div class="flex justify-between text-emerald-700 font-bold"><span>நடப்புக் கால நிகர லாபம் / நஷ்டம் (Net Profit/Loss)</span><span id="bs_net_pl" class="font-mono">0.00</span></div>
+          <div class="flex justify-between"><span>வங்கி லாக்கர் அடகுக் கடன் (Bank Locker Borrowings)</span><span id="bs_bank_loan" class="font-mono font-bold text-rose-700">0.00</span></div>
+          <div class="flex justify-between"><span>GSS நகைச் சேமிப்புப் பொறுப்பு (GSS Active Deposits)</span><span id="bs_gss_dep" class="font-mono font-bold">0.00</span></div>
+          <div class="flex justify-between"><span>RD தொடர்வைப்புப் பொறுப்பு (RD Active Deposits)</span><span id="bs_rd_dep" class="font-mono font-bold">0.00</span></div>
+          <div class="flex justify-between"><span>SI / FD வைப்புப் பொறுப்பு (SI/FD Active Deposits)</span><span id="bs_si_dep" class="font-mono font-bold">0.00</span></div>
+          <div class="flex justify-between"><span>ஏஜென்ட் நிலுவை கமிஷன் (Unpaid Agent Commissions)</span><span id="bs_ag_unpaid" class="font-mono font-bold">0.00</span></div>
+          <div id="bsHoCurrentRow" class="hidden flex justify-between text-indigo-800 font-bold bg-indigo-50 p-1.5 rounded">
+            <span>தலைமை அலுவலக நடப்புக் கணக்கு (HO Inter-Branch A/c)</span><span id="bs_ho_curr" class="font-mono">0.00</span>
+          </div>
+          <div class="flex justify-between text-slate-500 italic">
+            <span>ஆரம்ப கணக்கு சமன் வித்தியாசம் (Migration Opening Diff)</span><span id="bs_recon_diff" class="font-mono">0.00</span>
+          </div>
+          <div class="flex justify-between font-black text-sm bg-purple-900 text-amber-300 p-2.5 rounded-xl mt-2">
+            <span>மொத்த பொறுப்புகள் (Total Liabilities)</span><span id="bs_tot_liab" class="font-mono">0.00</span>
+          </div>
+        </div>
+
+        <!-- சொத்துக்கள் (Assets) -->
+        <div class="p-4 space-y-2.5">
+          <div class="font-black text-emerald-950 border-b-2 border-emerald-200 pb-1.5 flex justify-between text-sm">
+            <span>சொத்துக்கள் (Assets)</span><span>தொகை (₹)</span>
+          </div>
+          <div class="flex justify-between"><span>நிலைச் சொத்துக்கள் (Gross Fixed Assets: ₹<span id="bs_gross_fa">0</span> - Dep)</span><span id="bs_net_fa" class="font-mono font-bold">0.00</span></div>
+          <div class="flex justify-between"><span>நடப்பு நகைக்கடன் நிலுவை அசல் (Active Gold Loan Principal)</span><span id="bs_loan_prin" class="font-mono font-bold text-purple-900">0.00</span></div>
+          <div class="flex justify-between"><span>வரவேண்டிய நிலுவை வட்டி (Accrued Interest Receivable)</span><span id="bs_acc_int" class="font-mono font-bold">0.00</span></div>
+          <div class="flex justify-between"><span>கையிருப்புத் தங்கம் (<span id="bs_gold_g">0.000</span> g Gold Stock)</span><span id="bs_gold_val" class="font-mono font-bold text-amber-800">0.00</span></div>
+          <div class="flex justify-between"><span>கிளை கல்லா ரொக்கம் (Branch Cash in Hand)</span><span id="bs_cash_hand" class="font-mono font-bold text-emerald-700">0.00</span></div>
+          <div class="flex justify-between"><span>நிறுவன வங்கி இருப்பு (Company Bank Balances)</span><span id="bs_bank_bal" class="font-mono font-bold text-indigo-700">0.00</span></div>
+          <div class="flex justify-between"><span>வியாபாரிகள் முன்பணம் / தங்கம் வரவு (Vendor Receivables)</span><span id="bs_vnd_rec" class="font-mono font-bold">0.00</span></div>
+          <div class="flex justify-between font-black text-sm bg-emerald-900 text-white p-2.5 rounded-xl mt-2">
+            <span>மொத்த சொத்துக்கள் (Total Assets)</span><span id="bs_tot_assets" class="font-mono">0.00</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- தாவல் 4: ஆரம்ப இருப்பு & தேய்மான அமைப்பு -->
+    <section id="tabPanel_OPENING" class="hidden bg-white rounded-2xl border border-purple-200 shadow-sm p-5 max-w-3xl mx-auto">
+      <h3 class="font-black text-purple-950 text-base mb-1">⚙️ ஆரம்ப இருப்பு (Migration Opening Balance) &amp; தேய்மான அமைப்பு</h3>
+      <p class="text-xs text-slate-600 mb-4">பழைய மென்பொருளிலிருந்து மாறிய தேதியில் இருந்த ஆரம்ப மூலதனம் மற்றும் நிலைச் சொத்து தேய்மான சதவீதத்தை இங்கே பதிவு செய்யலாம்.</p>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div>
+          <label class="font-bold text-slate-700 block mb-1">தொடக்கத் தேதி (Cut-off Date)</label>
+          <input type="date" id="ob_cutoff_date" value="2026-04-01" class="w-full border-2 border-slate-200 rounded-xl p-2 font-mono font-bold" />
+        </div>
+        <div>
+          <label class="font-bold text-slate-700 block mb-1">நிலைச் சொத்து தேய்மானம் (Depreciation % p.a.)</label>
+          <input type="number" step="0.1" id="ob_dep_pct" value="10" class="w-full border-2 border-slate-200 rounded-xl p-2 font-mono font-bold" />
+        </div>
+        <div>
+          <label class="font-bold text-slate-700 block mb-1">ஆரம்ப மூலதனம் (Opening Capital ₹)</label>
+          <input type="number" step="0.01" id="ob_capital" value="0" class="w-full border-2 border-purple-200 rounded-xl p-2 font-mono font-bold" />
+        </div>
+        <div>
+          <label class="font-bold text-slate-700 block mb-1">கையிருப்பு லாபம் / இருப்பு (Reserves &amp; Surplus ₹)</label>
+          <input type="number" step="0.01" id="ob_reserves" value="0" class="w-full border-2 border-purple-200 rounded-xl p-2 font-mono font-bold" />
+        </div>
+        <div>
+          <label class="font-bold text-slate-700 block mb-1">ஆரம்பத் தங்க இருப்பு மதிப்பு (Opening Gold Stock ₹)</label>
+          <input type="number" step="0.01" id="ob_gold_val" value="0" class="w-full border-2 border-amber-200 rounded-xl p-2 font-mono font-bold" />
+        </div>
+        <div>
+          <label class="font-bold text-slate-700 block mb-1">பழைய நிலைச் சொத்து மதிப்பு (Opening Fixed Assets ₹)</label>
+          <input type="number" step="0.01" id="ob_fixed_assets" value="0" class="w-full border-2 border-slate-200 rounded-xl p-2 font-mono font-bold" />
+        </div>
+        <div>
+          <label class="font-bold text-slate-700 block mb-1">ஆரம்ப ரொக்க இருப்பு (Opening Cash ₹ - Branch Only)</label>
+          <input type="number" step="0.01" id="ob_cash" value="0" class="w-full border-2 border-slate-200 rounded-xl p-2 font-mono font-bold" />
+        </div>
+        <div>
+          <label class="font-bold text-slate-700 block mb-1">குறிப்பு (Notes)</label>
+          <input type="text" id="ob_notes" placeholder="Migration Opening Entry" class="w-full border-2 border-slate-200 rounded-xl p-2 font-bold" />
+        </div>
+      </div>
+
+      <div class="mt-4 flex justify-end">
+        <button type="button" onclick="saveOpeningBalanceForm()" class="px-6 py-2.5 rounded-xl bg-purple-900 hover:bg-purple-800 text-amber-300 font-black text-xs shadow cursor-pointer">
+          💾 ஆரம்ப இருப்பைச் சேமி (Save Opening Balance)
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let latestReportData = null;
+    let activeUser = null;
+
+    function detectLoggedUser() {
+      const keys = ['currentUser', 'mg_user', 'gold_user', 'staff_user', 'user'];
+      for (const k of keys) {
+        try {
+          const raw = localStorage.getItem(k) || sessionStorage.getItem(k);
+          if (raw) {
+            const obj = JSON.parse(raw);
+            if (obj && (obj.id || obj.username)) return obj;
+          }
+        } catch (e) {}
+      }
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('staff_id')) return { id: Number(sp.get('staff_id')), full_name: 'HQ User' };
+      return null;
+    }
+
+    function fmtINR(val) {
+      const n = Number(val || 0);
+      return '₹ ' + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function setQuickRange(mode) {
+      const now = new Date(Date.now() + 5.5 * 3600 * 1000);
+      const todayStr = now.toISOString().slice(0, 10);
+      const y = now.getUTCFullYear();
+      const m = now.getUTCMonth();
+
+      let f = todayStr, t = todayStr;
+      if (mode === 'THIS_MONTH') {
+        f = `${y}-${String(m + 1).padStart(2, '0')}-01`;
+      } else if (mode === 'LAST_MONTH') {
+        const prevEnd = new Date(Date.UTC(y, m, 0));
+        const prevStart = new Date(Date.UTC(prevEnd.getUTCFullYear(), prevEnd.getUTCMonth(), 1));
+        f = prevStart.toISOString().slice(0, 10);
+        t = prevEnd.toISOString().slice(0, 10);
+      } else if (mode === 'FY') {
+        const fyYear = (m + 1) >= 4 ? y : (y - 1);
+        f = `${fyYear}-04-01`;
+      }
+
+      document.getElementById('filterFromDate').value = f;
+      document.getElementById('filterToDate').value = t;
+      loadFinancialStatements(false);
+    }
+
+    function switchAccountsTab(tabKey) {
+      ['MATRIX', 'PL', 'BS', 'OPENING'].forEach(k => {
+        const btn = document.getElementById('tabBtn_' + k);
+        const panel = document.getElementById('tabPanel_' + k);
+        if (btn) btn.className = (k === tabKey)
+          ? 'px-4 py-2 rounded-xl border-2 text-xs font-black tab-active cursor-pointer'
+          : 'px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer';
+        if (panel) panel.classList.toggle('hidden', k !== tabKey);
+      });
+    }
+
+    function drillDownBranch(branchId) {
+      const sel = document.getElementById('filterScopeBranch');
+      sel.value = `BRANCH:${branchId}`;
+      switchAccountsTab('PL');
+      loadFinancialStatements(false);
+    }
+
+    async function loadFinancialStatements(forceRefresh = false) {
+      const banner = document.getElementById('loadingBanner');
+      banner.classList.remove('hidden');
+
+      const sbVal = document.getElementById('filterScopeBranch').value || 'CONSOLIDATED:0';
+      const [scope, branchIdStr] = sbVal.split(':');
+      const branchId = Number(branchIdStr || 0);
+      const fromDate = document.getElementById('filterFromDate').value;
+      const toDate = document.getElementById('filterToDate').value;
+      const basis = document.getElementById('filterBasis').value;
+      const staffId = activeUser?.id || 0;
+
+      try {
+        const qs = new URLSearchParams({
+          scope,
+          branch_id: String(branchId),
+          from_date: fromDate,
+          to_date: toDate,
+          basis,
+          staff_id: String(staffId),
+          force_refresh: forceRefresh ? '1' : '0',
+          t: String(Date.now())
+        });
+
+        const res = await fetch('/api/accounts/financial-statements?' + qs.toString());
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'அறிக்கை ஏற்றுவதில் பிழை');
+
+        latestReportData = data;
+        renderFinancialReport(data);
+      } catch (err) {
+        alert('❌ பிழை: ' + err.message);
+      } finally {
+        banner.classList.add('hidden');
+      }
+    }
+
+    function renderFinancialReport(d) {
+      // கிளை Dropdown-ஐ முதல் முறை நிரப்புதல்
+      const sel = document.getElementById('filterScopeBranch');
+      if (sel.options.length <= 2 && Array.isArray(d.branches)) {
+        d.branches.forEach(b => {
+          const opt = document.createElement('option');
+          opt.value = `BRANCH:${b.id}`;
+          opt.innerText = `🏪 ${b.branch_name} (${b.branch_code})`;
+          sel.appendChild(opt);
+        });
+      }
+
+      const meta = d.meta || {};
+      document.getElementById('liveRateInfo').innerText = `22K: ₹${meta.rate_22k}/g | 24K: ₹${meta.rate_24k}/g | தேய்மானம்: ${meta.depreciation_rate_pct}%`;
+      document.getElementById('bsDateBadge').innerText = `As on Date: ${meta.to_date}`;
+      document.getElementById('printSubTitle').innerText = `${sel.options[sel.selectedIndex]?.text || ''} | Period: ${meta.from_date} to ${meta.to_date} (${meta.basis})`;
+
+      // KPIs
+      const k = d.kpis || {};
+      document.getElementById('kpiTurnover').innerText = fmtINR(k.total_turnover);
+      document.getElementById('kpiGrossProfit').innerText = fmtINR(k.gross_profit);
+      document.getElementById('kpiTotalIncome').innerText = fmtINR(k.total_income);
+      document.getElementById('kpiTotalExpense').innerText = fmtINR(k.total_expense);
+      const npEl = document.getElementById('kpiNetProfit');
+      npEl.innerText = fmtINR(k.net_profit);
+      npEl.className = Number(k.net_profit) >= 0
+        ? 'text-base sm:text-lg font-black text-emerald-300 font-mono mt-1'
+        : 'text-base sm:text-lg font-black text-rose-300 font-mono mt-1';
+
+      // 1. Branch Matrix
+      const tbody = document.getElementById('branchMatrixBody');
+      tbody.innerHTML = '';
+      let totNewL = 0, totSales = 0, totAct = 0, totInt = 0, totFee = 0, totExp = 0, totNet = 0, totCash = 0;
+
+      (d.branch_matrix || []).forEach(r => {
+        totNewL += r.new_loan_disbursed;
+        totSales += r.gold_sales;
+        totAct += r.active_loan_portfolio;
+        totInt += r.interest_income;
+        totFee += r.fee_other_income;
+        totExp += r.total_expenses;
+        totNet += r.net_profit;
+        totCash += r.closing_cash;
+
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-purple-50/70 cursor-pointer';
+        tr.onclick = () => drillDownBranch(r.branch_id);
+        tr.innerHTML = `
+          <td class="p-2.5 font-sans font-extrabold text-purple-950">${r.branch_name} <span class="text-[10px] text-slate-400">(${r.branch_code})</span></td>
+          <td class="p-2.5 text-right">${Number(r.new_loan_disbursed).toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-right">${Number(r.gold_sales).toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-right font-bold text-indigo-800">${Number(r.active_loan_portfolio).toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-right text-emerald-700 font-bold">${Number(r.interest_income).toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-right text-emerald-700">${Number(r.fee_other_income).toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-right text-rose-600">${Number(r.total_expenses).toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-right font-black ${r.net_profit >= 0 ? 'text-emerald-700' : 'text-rose-600'}">${Number(r.net_profit).toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-right font-bold">${Number(r.closing_cash).toLocaleString('en-IN')}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      const totTr = document.createElement('tr');
+      totTr.className = 'bg-purple-900 text-amber-300 font-black';
+      totTr.innerHTML = `
+        <td class="p-2.5 font-sans">மொத்தம் (All Branches Total)</td>
+        <td class="p-2.5 text-right">${totNewL.toLocaleString('en-IN')}</td>
+        <td class="p-2.5 text-right">${totSales.toLocaleString('en-IN')}</td>
+        <td class="p-2.5 text-right">${totAct.toLocaleString('en-IN')}</td>
+        <td class="p-2.5 text-right">${totInt.toLocaleString('en-IN')}</td>
+        <td class="p-2.5 text-right">${totFee.toLocaleString('en-IN')}</td>
+        <td class="p-2.5 text-right">${totExp.toLocaleString('en-IN')}</td>
+        <td class="p-2.5 text-right">${totNet.toLocaleString('en-IN')}</td>
+        <td class="p-2.5 text-right">${totCash.toLocaleString('en-IN')}</td>
+      `;
+      tbody.appendChild(totTr);
+
+      // 2. Trading Account
+      const td = d.trading_account.debit;
+      const tc = d.trading_account.credit;
+      document.getElementById('tr_open_stock').innerText = fmtINR(td.opening_gold_stock);
+      document.getElementById('tr_gp_buy').innerText = fmtINR(td.old_gold_purchases);
+      document.getElementById('tr_orn_buy').innerText = fmtINR(td.bullion_ornament_purchases);
+      document.getElementById('tr_mc_paid').innerText = fmtINR(td.bullion_making_charges);
+      document.getElementById('tr_ref_chg').innerText = fmtINR(td.refining_charges);
+      document.getElementById('tr_gp_cd').innerText = fmtINR(td.gross_profit_cd);
+      document.getElementById('tr_dr_tot').innerText = fmtINR(td.total);
+
+      document.getElementById('tr_gs_val').innerText = fmtINR(tc.gold_sales_value);
+      document.getElementById('tr_gs_mc').innerText = fmtINR(tc.making_charges_collected);
+      document.getElementById('tr_bar_sale').innerText = fmtINR(tc.bullion_bar_sales);
+      document.getElementById('tr_close_g').innerText = Number(tc.closing_gold_stock_grams || 0).toFixed(3);
+      document.getElementById('tr_close_stock').innerText = fmtINR(tc.closing_gold_stock_value);
+      document.getElementById('tr_gl_cd').innerText = fmtINR(tc.gross_loss_cd);
+      document.getElementById('tr_cr_tot').innerText = fmtINR(tc.total);
+
+      // 3. P&L Account
+      const pe = d.profit_and_loss.expenses;
+      const pi = d.profit_and_loss.incomes;
+      document.getElementById('pl_gl_bd').innerText = fmtINR(pe.gross_loss_bd);
+      const catBox = document.getElementById('plExpenseCategoriesBox');
+      catBox.innerHTML = Object.entries(pe.category_breakdown || {}).map(([cat, amt]) =>
+        `<div class="flex justify-between text-slate-700"><span>• ${cat}</span><span class="font-mono font-bold">${fmtINR(amt)}</span></div>`
+      ).join('') || '<div class="text-slate-400 italic">கிளை செலவுகள் இல்லை</div>';
+
+      document.getElementById('pl_staff_inc').innerText = fmtINR(pe.staff_incentives);
+      document.getElementById('pl_agent_comm').innerText = fmtINR(pe.agent_commissions);
+      document.getElementById('pl_bank_cost').innerText = fmtINR(pe.bank_locker_finance_cost);
+      document.getElementById('pl_si_ret').innerText = fmtINR(pe.si_fd_returns_paid);
+      document.getElementById('pl_dep').innerText = fmtINR(pe.depreciation);
+      document.getElementById('pl_net_profit').innerText = fmtINR(pe.net_profit);
+      document.getElementById('pl_dr_tot').innerText = fmtINR(pe.total);
+
+      document.getElementById('pl_gp_bd').innerText = fmtINR(pi.gross_profit_bd);
+      document.getElementById('pl_loan_int').innerText = fmtINR(pi.loan_interest_collected);
+      document.getElementById('pl_acc_tag').innerText = meta.basis === 'ACCRUAL' ? 'Included' : `Memo: ${fmtINR(pi.accrued_interest_memo)}`;
+      document.getElementById('pl_acc_int').innerText = fmtINR(pi.accrued_interest_included);
+      document.getElementById('pl_proc_chg').innerText = fmtINR(pi.pledge_processing_charges);
+      document.getElementById('pl_not_chg').innerText = fmtINR(pi.notice_and_other_loan_charges);
+      document.getElementById('pl_pen_inc').innerText = fmtINR(pi.gss_penalty_income);
+      document.getElementById('pl_oth_inc').innerText = fmtINR(pi.other_approved_incomes);
+      document.getElementById('pl_net_loss').innerText = fmtINR(pi.net_loss);
+      document.getElementById('pl_cr_tot').innerText = fmtINR(pi.total);
+
+      // 4. Balance Sheet
+      const bl = d.balance_sheet.liabilities;
+      const ba = d.balance_sheet.assets;
+      document.getElementById('bs_open_cap').innerText = fmtINR(bl.opening_capital);
+      document.getElementById('bs_dir_cap').innerText = fmtINR(bl.director_net_capital);
+      document.getElementById('bs_net_pl').innerText = fmtINR(bl.current_period_net_profit);
+      document.getElementById('bs_bank_loan').innerText = fmtINR(bl.bank_locker_borrowings);
+      document.getElementById('bs_gss_dep').innerText = fmtINR(bl.gss_deposits);
+      document.getElementById('bs_rd_dep').innerText = fmtINR(bl.rd_deposits);
+      document.getElementById('bs_si_dep').innerText = fmtINR(bl.si_fd_deposits);
+      document.getElementById('bs_ag_unpaid').innerText = fmtINR(bl.unpaid_agent_commissions);
+
+      const hoRow = document.getElementById('bsHoCurrentRow');
+      if (meta.scope === 'BRANCH') {
+        hoRow.classList.remove('hidden');
+        document.getElementById('bs_ho_curr').innerText = fmtINR(bl.ho_current_account);
+      } else {
+        hoRow.classList.add('hidden');
+      }
+      document.getElementById('bs_recon_diff').innerText = fmtINR(bl.migration_or_interbranch_diff);
+      document.getElementById('bs_tot_liab').innerText = fmtINR(bl.total);
+
+      document.getElementById('bs_gross_fa').innerText = Number(ba.gross_fixed_assets || 0).toLocaleString('en-IN');
+      document.getElementById('bs_net_fa').innerText = fmtINR(ba.net_fixed_assets);
+      document.getElementById('bs_loan_prin').innerText = fmtINR(ba.active_gold_loan_principal);
+      document.getElementById('bs_acc_int').innerText = fmtINR(ba.accrued_interest_receivable);
+      document.getElementById('bs_gold_g').innerText = Number(ba.closing_gold_stock_grams || 0).toFixed(3);
+      document.getElementById('bs_gold_val').innerText = fmtINR(ba.closing_gold_stock_value);
+      document.getElementById('bs_cash_hand').innerText = fmtINR(ba.branch_cash_in_hand);
+      document.getElementById('bs_bank_bal').innerText = fmtINR(ba.company_bank_balances);
+      document.getElementById('bs_vnd_rec').innerText = fmtINR(ba.vendor_advances_receivable);
+      document.getElementById('bs_tot_assets').innerText = fmtINR(ba.total);
+
+      // 5. Opening Balance Form Sync
+      const ob = d.opening_balance || {};
+      document.getElementById('ob_cutoff_date').value = ob.cutoff_date || '2026-04-01';
+      document.getElementById('ob_dep_pct').value = ob.depreciation_rate_pct ?? 10;
+      document.getElementById('ob_capital').value = ob.opening_capital || 0;
+      document.getElementById('ob_reserves').value = ob.opening_reserves_surplus || 0;
+      document.getElementById('ob_gold_val').value = ob.opening_gold_stock_value || 0;
+      document.getElementById('ob_fixed_assets').value = ob.opening_fixed_assets || 0;
+      document.getElementById('ob_cash').value = ob.opening_cash_balance || 0;
+      document.getElementById('ob_notes').value = ob.notes || '';
+    }
+
+    async function saveOpeningBalanceForm() {
+      const sbVal = document.getElementById('filterScopeBranch').value || 'CONSOLIDATED:0';
+      const [scope, branchIdStr] = sbVal.split(':');
+
+      const payload = {
+        staff_id: activeUser?.id || 1,
+        scope_type: scope,
+        branch_id: Number(branchIdStr || 0),
+        cutoff_date: document.getElementById('ob_cutoff_date').value,
+        depreciation_rate_pct: Number(document.getElementById('ob_dep_pct').value || 10),
+        opening_capital: Number(document.getElementById('ob_capital').value || 0),
+        opening_reserves_surplus: Number(document.getElementById('ob_reserves').value || 0),
+        opening_gold_stock_value: Number(document.getElementById('ob_gold_val').value || 0),
+        opening_fixed_assets: Number(document.getElementById('ob_fixed_assets').value || 0),
+        opening_cash_balance: Number(document.getElementById('ob_cash').value || 0),
+        notes: document.getElementById('ob_notes').value
+      };
+
+      try {
+        const res = await fetch('/api/accounts/opening-balance/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const out = await res.json();
+        if (!res.ok) throw new Error(out.detail || 'சேமிப்புப் பிழை');
+        alert(out.message);
+        loadFinancialStatements(true);
+      } catch (err) {
+        alert('❌ பிழை: ' + err.message);
+      }
+    }
+
+    function exportAccountsCSV() {
+      if (!latestReportData) return;
+      const rows = [['Branch Code', 'Branch Name', 'New Loans', 'Gold Sales', 'Active Loan Principal', 'Interest Income', 'Fee/Other Income', 'Total Expenses', 'Net Profit', 'Closing Cash']];
+      (latestReportData.branch_matrix || []).forEach(r => {
+        rows.push([r.branch_code, r.branch_name, r.new_loan_disbursed, r.gold_sales, r.active_loan_portfolio, r.interest_income, r.fee_other_income, r.total_expenses, r.net_profit, r.closing_cash]);
+      });
+      const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `Muthusise_Accounts_${latestReportData.meta?.from_date}_to_${latestReportData.meta?.to_date}.csv`;
+      a.click();
+    }
+
+    (function initAccountsPage() {
+      activeUser = detectLoggedUser();
+      if (activeUser && activeUser.full_name) {
+        document.getElementById('accStaffBadge').innerText = `${activeUser.full_name} (${activeUser.role_key || 'HQ'})`;
+      }
+      setQuickRange('FY');
+    })();
+  </script>
+</body>
+</html>

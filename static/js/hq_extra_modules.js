@@ -10937,3 +10937,103 @@ window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanN
     return _origSetInterval.call(window, fn, delay, ...args);
   };
 })();
+
+// ===== 📊 ADMIN-ONLY FINANCIAL ACCOUNTS (/accounts) LAUNCHER BUTTON =====
+(function initAdminOnlyAccountsButton() {
+  if (window._mgAdminAccountsBtnInit) return;
+  window._mgAdminAccountsBtnInit = true;
+
+  function isStrictAdmin(u) {
+    if (!u || typeof u !== 'object') return false;
+    const role = String(u.role_key || '').trim().toUpperCase();
+    const perms = u.permissions || {};
+    return (
+      ['HQ_ADMIN', 'ADMIN', 'SUPER_ADMIN', 'MD', 'CEO'].includes(role) ||
+      u.can_manage_users === true ||
+      perms.can_manage_users === true
+    );
+  }
+
+  function getActiveStaffUser() {
+    if (typeof currentUser !== 'undefined' && currentUser && (currentUser.id || currentUser.username)) {
+      return currentUser;
+    }
+    if (window.currentUser && (window.currentUser.id || window.currentUser.username)) {
+      return window.currentUser;
+    }
+    const keys = ['currentUser', 'mg_user', 'gold_user', 'staff_user', 'user'];
+    for (const k of keys) {
+      try {
+        const raw = localStorage.getItem(k) || sessionStorage.getItem(k);
+        if (raw) {
+          const obj = JSON.parse(raw);
+          if (obj && (obj.id || obj.username)) return obj;
+        }
+      } catch (e) {}
+    }
+    return null;
+  }
+
+  function syncAccountsButtonVisibility() {
+    const u = getActiveStaffUser();
+    const allowed = isStrictAdmin(u);
+    let btn = document.getElementById('mgAdminAccountsNavBtn');
+
+    if (!allowed) {
+      if (btn) btn.remove();
+      return;
+    }
+
+    // உள்நுழைவுப் பெட்டி (Login Screen) திறந்திருந்தால் பொத்தானைக் காட்ட வேண்டாம்
+    const passInp = document.querySelector('input[type="password"]');
+    if (passInp && passInp.offsetParent !== null) {
+      if (btn) btn.remove();
+      return;
+    }
+
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.id = 'mgAdminAccountsNavBtn';
+      btn.type = 'button';
+      btn.innerHTML = '📊 நிதி &amp; கணக்கியல் (Accounts)';
+      btn.title = 'Admin Only: Trading, P&L & Balance Sheet';
+      btn.style.cssText = 'padding:6px 12px;border-radius:10px;background:linear-gradient(135deg,#facc15,#d4af37);color:#3b0764;font-weight:900;font-size:12px;border:1.5px solid #fef08a;box-shadow:0 2px 8px rgba(0,0,0,0.25);cursor:pointer;white-space:nowrap;';
+      btn.onclick = function() {
+        const latestU = getActiveStaffUser();
+        if (!isStrictAdmin(latestU)) {
+          alert('⛔ அட்மின் (HQ Admin) மட்டுமே இந்தப் பக்கத்தைப் பார்க்க முடியும்!');
+          return;
+        }
+        try {
+          sessionStorage.setItem('mg_accounts_user', JSON.stringify(latestU));
+          localStorage.setItem('mg_accounts_user', JSON.stringify(latestU));
+        } catch (e) {}
+        window.open('/accounts', '_blank');
+      };
+
+      // மேல் தலைப்புப் பட்டையில் உள்ள வெளியேறு (Logout) அல்லது ESM/RMS பொத்தானுக்கு அருகில் இணைத்தல்
+      const headerBar = document.querySelector('header');
+      const logoutBtn = Array.from(document.querySelectorAll('button, a')).find(el => {
+        if (el.offsetParent === null) return false;
+        const txt = (el.innerText || '').trim();
+        return txt.includes('வெளியேறு') || txt.includes('Logout') || (el.getAttribute('href') || '').includes('/esm');
+      });
+
+      if (logoutBtn && logoutBtn.parentElement) {
+        logoutBtn.parentElement.insertBefore(btn, logoutBtn);
+      } else if (headerBar) {
+        btn.style.marginLeft = '8px';
+        headerBar.appendChild(btn);
+      } else {
+        btn.style.position = 'fixed';
+        btn.style.bottom = '16px';
+        btn.style.left = '16px';
+        btn.style.zIndex = '9999';
+        document.body.appendChild(btn);
+      }
+    }
+  }
+
+  setInterval(syncAccountsButtonVisibility, 2500);
+  setTimeout(syncAccountsButtonVisibility, 800);
+})();

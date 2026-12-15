@@ -10762,3 +10762,158 @@ setInterval(_refreshDirectorPendingBadge, 20000);
   }
   setInterval(upgradeSelect, 1000);
 })();
+
+// ===== 🖼️ AUTO IMAGE COMPRESSOR (MAX 1024px & <= 150 KB) & LAZY PACKET PHOTO VIEWER =====
+window.compressImageMax150KB = function(file, maxDim = 1024, maxBytes = 150 * 1024) {
+  return new Promise((resolve) => {
+    if (!file || !file.type || !file.type.startsWith('image/')) {
+      return resolve(file);
+    }
+    if (file.size <= maxBytes) {
+      return resolve(file);
+    }
+
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+      const img = new Image();
+      img.onload = function() {
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+
+        const qualities = [0.82, 0.72, 0.62, 0.52, 0.42, 0.32, 0.25];
+        let stepIdx = 0;
+
+        function tryNextQuality() {
+          const q = qualities[stepIdx] || 0.25;
+          canvas.toBlob((blob) => {
+            if (!blob) return resolve(file);
+            if (blob.size <= maxBytes || stepIdx >= qualities.length - 1) {
+              const outName = (file.name || 'photo.jpg').replace(/\.[^.]+$/, '') + '.jpg';
+              const compressedFile = new File([blob], outName, {
+                type: 'image/jpeg',
+                lastModified: Date.now()
+              });
+              resolve(compressedFile);
+            } else {
+              stepIdx++;
+              tryNextQuality();
+            }
+          }, 'image/jpeg', q);
+        }
+
+        tryNextQuality();
+      };
+      img.onerror = () => resolve(file);
+      img.src = ev.target.result;
+    };
+    reader.onerror = () => resolve(file);
+    reader.readAsDataURL(file);
+  });
+};
+
+// Token Photo, Receipt Photo உட்பட அனைத்து <input type="file"> படங்களையும் தானாக 150 KB-க்குள் சுருக்குதல்
+(function attachGlobalImageCompressionInterceptor() {
+  document.addEventListener('change', async function(e) {
+    if (!e.isTrusted) return;
+    const input = e.target;
+    if (!input || input.tagName !== 'INPUT' || input.type !== 'file') return;
+    if (!input.files || input.files.length === 0) return;
+
+    const origFiles = Array.from(input.files);
+    const needsCompress = origFiles.some(f => f.type && f.type.startsWith('image/') && f.size > 150 * 1024);
+    if (!needsCompress) return;
+
+    e.stopImmediatePropagation();
+    try {
+      const dt = new DataTransfer();
+      for (const f of origFiles) {
+        if (f.type && f.type.startsWith('image/') && f.size > 150 * 1024) {
+          const smallFile = await window.compressImageMax150KB(f, 1024, 150 * 1024);
+          dt.items.add(smallFile);
+        } else {
+          dt.items.add(f);
+        }
+      }
+      input.files = dt.files;
+    } catch (err) {
+      console.warn('Image compress fallback:', err);
+    }
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }, true);
+})();
+
+// குறிப்பிட்ட ஒரு பாக்கெட்டின் Token / Receipt படத்தை மட்டும் Lazy-Load செய்து காட்டும் சாளரம்
+window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanNo = '') {
+  let modal = document.getElementById('lazyPacketPhotoModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'lazyPacketPhotoModal';
+    modal.className = 'fixed inset-0 bg-slate-900/80 backdrop-blur-sm hidden items-center justify-center z-[9999] p-4';
+    modal.innerHTML = `
+      <div class="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border-2 border-purple-700 overflow-hidden">
+        <div class="bg-purple-900 text-white px-4 py-3 flex justify-between items-center">
+          <h4 id="lazyPktPhotoTitle" class="font-black text-sm text-amber-300">📸 பாக்கெட் ஆவணப் படம்</h4>
+          <button type="button" onclick="document.getElementById('lazyPacketPhotoModal').classList.add('hidden')" class="bg-white/20 hover:bg-white/30 px-2.5 py-1 rounded-lg font-bold cursor-pointer">✕</button>
+        </div>
+        <div id="lazyPktPhotoBody" class="p-4 text-center max-h-[80vh] overflow-y-auto bg-slate-50"></div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
+
+  const titleEl = document.getElementById('lazyPktPhotoTitle');
+  const bodyEl = document.getElementById('lazyPktPhotoBody');
+  const isRedeem = String(photoType || '').toUpperCase().includes('REDEEM');
+  titleEl.innerText = isRedeem
+    ? `📄 வங்கி மீட்பு ரசீதுப் படம் (Redeem Receipt) — ${loanNo || '#' + packetId}`
+    : `🎟️ வங்கி லாக்கர் டோக்கன் படம் (Token Photo) — ${loanNo || '#' + packetId}`;
+
+  bodyEl.innerHTML = '<div class="py-10 font-bold text-purple-800">⏳ படம் பதிவிறக்கப்படுகிறது...</div>';
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+
+  try {
+    const pid = Number(packetId) || 0;
+    const res = await fetch(`/api/hq/packets/${pid}/photos?loan_no=${encodeURIComponent(loanNo || '')}&t=${Date.now()}`);
+    const out = await res.json();
+    if (!res.ok) throw new Error(out.detail || 'படம் கிடைக்கவில்லை');
+
+    const d = out.data || {};
+    const imgSrc = isRedeem
+      ? (d.bank_redeem_receipt_photo || d.bank_token_photo)
+      : (d.bank_token_photo || d.bank_redeem_receipt_photo);
+
+    if (!imgSrc) {
+      bodyEl.innerHTML = '<div class="py-8 text-rose-600 font-bold">இந்தப் பாக்கெட்டிற்குப் படம் பதிவேற்றப்படவில்லை.</div>';
+      return;
+    }
+
+    bodyEl.innerHTML = `
+      <div class="text-xs text-slate-600 font-bold mb-2">
+        கடன் எண்: <span class="text-purple-900">${d.loan_no || '-'}</span> |
+        வங்கி: <span class="text-purple-900">${d.bank_name || '-'}</span> |
+        லாக்கர்: <span class="text-purple-900">${d.bank_locker_name || '-'}</span>
+      </div>
+      <img src="${imgSrc}" alt="Packet Document" class="max-w-full max-h-[65vh] mx-auto rounded-xl border border-slate-300 shadow" />
+    `;
+  } catch (err) {
+    bodyEl.innerHTML = `<div class="py-8 text-rose-600 font-bold">❌ பிழை: ${err.message}</div>`;
+  }
+};

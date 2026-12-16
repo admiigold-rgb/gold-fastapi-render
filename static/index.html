@@ -3392,17 +3392,61 @@
       }
     }
 
-    function handleLogout() {
-      localStorage.removeItem('gold_app_user');
+    function _wipeAllLoginSessions() {
+      const keysToClear = [
+        'gold_app_user', 'currentUser', 'mg_user', 'gold_user',
+        'staff_user', 'user', 'mg_audit_user', 'mg_sales_user',
+        'active_counter_session', 'counter_held_drafts'
+      ];
+      keysToClear.forEach(k => {
+        try { localStorage.removeItem(k); } catch (e) {}
+        try { sessionStorage.removeItem(k); } catch (e) {}
+      });
+      try { window.name = ''; } catch (e) {}
+      try { localStorage.setItem('mg_force_logout_ts', String(Date.now())); } catch (e) {}
       currentUser = null;
-      location.reload();
+      activeCustomer = null;
     }
+
+    function _enforceStrictLoginView() {
+      const saved = localStorage.getItem('gold_app_user') || sessionStorage.getItem('gold_app_user');
+      if (!saved) {
+        const dash = document.getElementById('mainDashboard');
+        const login = document.getElementById('loginScreen');
+        if (dash) dash.classList.add('hidden');
+        if (login) login.classList.remove('hidden');
+        return false;
+      }
+      return true;
+    }
+
+    function handleLogout() {
+      _wipeAllLoginSessions();
+      const dash = document.getElementById('mainDashboard');
+      const login = document.getElementById('loginScreen');
+      if (dash) dash.classList.add('hidden');
+      if (login) login.classList.remove('hidden');
+      window.location.replace('/');
+    }
+
+    // Back button (bfcache) வழியாகத் திரும்பினாலும் உடனடியாக லாகின் திரைக்கு மாற்றுதல்
+    window.addEventListener('pageshow', function(event) {
+      if (!_enforceStrictLoginView()) {
+        _wipeAllLoginSessions();
+        if (event.persisted) {
+          window.location.replace('/');
+        }
+      }
+    });
+
+    window.addEventListener('popstate', function() {
+      if (!_enforceStrictLoginView()) {
+        window.location.replace('/');
+      }
+    });
 
     window.onload = function() {
       let saved = localStorage.getItem('gold_app_user') || sessionStorage.getItem('gold_app_user');
-      if (!saved && window.name && window.name.startsWith('MSG_RMS_USER:')) {
-        saved = window.name.slice('MSG_RMS_USER:'.length);
-      }
       if (saved) {
         try {
           currentUser = JSON.parse(saved);
@@ -3411,11 +3455,14 @@
             localStorage.setItem('gold_app_user', JSON.stringify(currentUser));
             sessionStorage.setItem('gold_app_user', JSON.stringify(currentUser));
             showDashboard(currentUser);
+            return;
           }
         } catch (e) {}
       }
+      _wipeAllLoginSessions();
+      _enforceStrictLoginView();
     };
-
+    
     function switchTab(tabId) {
       ['counterTab', 'hqApprovalTab', 'adminPanelTab', 'internalAuditTab'].forEach(id => {
         const el = document.getElementById(id);

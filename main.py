@@ -89,7 +89,7 @@ async def prevent_duplicate_post_middleware(request: Request, call_next):
                     return JSONResponse(content=cached["response_body"], status_code=cached.get("status_code", 200))
                 raise HTTPException(
                     status_code=409,
-                    detail="⏳ உங்கள் முந்தைய கோரிக்கை ஏற்கனவே செயலாக்கப்படுகிறது. சற்றுப் பொறுத்திருக்கவும்!"
+                    detail="⏳ உங்கள் முந்தைய கோரிக்கை ஏற்கனவே செயலாக்கப்படு கிறது. சற்றுப் பொறுத்திருக்கவும்!"
                 )
 
             _RECENT_POST_LOCKS[sig_hash] = {"ts": now_t, "response_body": None, "status_code": 200}

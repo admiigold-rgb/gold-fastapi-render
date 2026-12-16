@@ -3331,8 +3331,8 @@
       ) {
         activeTabs.push({ id: 'hqApprovalTab', label: 'தலைமையக ஒப்புதல்கள் 🔔' });
       }
-      if (p.can_audit_documents === true) {
-        activeTabs.push({ id: 'internalAuditTab', label: '🔍 அகத்தணிக்கை (Audit)' });
+      if (p.can_audit_documents === true || p.can_view_internal_audit_tab === true) {
+        activeTabs.push({ id: 'internalAuditTab', label: '🔍 அகத்தணிக்கை (Audit)', directUrl: '/audit' });
       }
       if (p.can_manage_users === true) activeTabs.push({ id: 'adminPanelTab', label: 'நிர்வாகம் ⚙️' });
       
@@ -3340,7 +3340,13 @@
         const btn = document.createElement('button');
         btn.id = `btn_${tab.id}`;
         btn.innerText = tab.label;
-        btn.onclick = () => switchTab(tab.id);
+        btn.onclick = () => {
+          if (tab.directUrl) {
+            openAuditCommandCenter();
+          } else {
+            switchTab(tab.id);
+          }
+         };
         btn.className = index === 0 
           ? "px-3.5 py-1.5 text-xs font-black rounded-xl brand-gradient-gold-btn border border-yellow-400 shadow" 
           : "px-3.5 py-1.5 text-xs font-bold rounded-xl bg-purple-900 bg-opacity-40 text-purple-100 hover:bg-opacity-60 border border-purple-400";
@@ -12866,7 +12872,22 @@
     <img id="hqAgentDocImg" src="" alt="Agent Document" style="max-width:100%;max-height:72vh;border-radius:12px;border:1px solid #cbd5e1;" />
   </div>
 </div>
-
+<script>
+  function openAuditCommandCenter() {
+    try {
+      const keys = ['gold_app_user', 'currentUser', 'mg_user', 'gold_user', 'staff_user', 'user'];
+      for (const k of keys) {
+        const raw = sessionStorage.getItem(k) || localStorage.getItem(k);
+        if (raw) {
+          sessionStorage.setItem('mg_audit_user', raw);
+          localStorage.setItem('mg_audit_user', raw);
+          break;
+        }
+      }
+    } catch (e) {}
+    window.location.href = '/audit';
+  }
+</script>
 </body>
   <script src="/static/js/hq_extra_modules.js?v=16"></script>
 </html>

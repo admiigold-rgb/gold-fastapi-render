@@ -5850,10 +5850,76 @@ def get_audit_visits_list(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+# 🛡️ ஆவண அளவு வரம்பு சரிபார்ப்பு (Max 1.5 MB Server Memory Guard)
+MAX_AUDIT_DOC_BYTES = 1_572_864  # 1.5 MB
+
+
+def _validate_doc_memory_limit(file_str: Optional[str], label: str = "ஆவணம்"):
+    if not file_str:
+        return
+    s = str(file_str).strip()
+    if len(s) > int(MAX_AUDIT_DOC_BYTES * 1.38):
+        raise HTTPException(
+            status_code=413,
+            detail=f"⚠️ '{label}' அளவு மிக அதிகமாக உள்ளது (அதிகபட்ச வரம்பு: 1.5 MB). படத்தைச் சுருக்கி மீண்டும் பதிவேற்றவும்!"
+        )
+
+
+@app.get("/api/audit/single-doc/{source}/{record_id}")
+def get_single_audit_document_on_demand(source: str, record_id: int, field: str = "main"):
+    """
+    🔗 லிங்க் மூலம் தேவையான ஒரு ஆவணத்தை மட்டும் எடுத்து வரும் On-Demand API (RAM பாதுகாப்பு)
+    source: VISIT_DOC | LOAN_PHOTO | EXPENSE_BILL | KYC_PHOTO | KYC_ID | GP_ITEM_PHOTO
+    """
+    src = str(source or "").strip().upper()
+    try:
+        file_data = None
+        title = "ஆவணம்"
+
+        if src == "VISIT_DOC":
+            r = supabase.table("mg_visit_audit_documents").select("document_name, ref_no, doc_file_url").eq("id", record_id).limit(1).execute().data or []
+            if r:
+                file_data = r[0].get("doc_file_url")
+                title = f"{r[0].get('document_name')} ({r[0].get('ref_no') or '-'})"
+        elif src == "LOAN_PHOTO":
+            r = supabase.table("mg_gold_loans").select("loan_no, ornament_photo, photo_url").eq("id", record_id).limit(1).execute().data or []
+            if r:
+                file_data = r[0].get("ornament_photo") or r[0].get("photo_url")
+                title = f"நகைப் படம் — {r[0].get('loan_no')}"
+        elif src == "EXPENSE_BILL":
+            r = supabase.table("mg_branch_expenses").select("category, bill_photo").eq("id", record_id).limit(1).execute().data or []
+            if r:
+                file_data = r[0].get("bill_photo")
+                title = f"செலவு பில் — {r[0].get('category')}"
+        elif src == "KYC_PHOTO":
+            r = supabase.table("mg_customers").select("name, customer_photo").eq("id", record_id).limit(1).execute().data or []
+            if r:
+                file_data = r[0].get("customer_photo")
+                title = f"வாடிக்கையாளர் புகைப்படம் — {r[0].get('name')}"
+        elif src == "KYC_ID":
+            r = supabase.table("mg_customers").select("name, id_proof_type, id_proof_photo").eq("id", record_id).limit(1).execute().data or []
+            if r:
+                file_data = r[0].get("id_proof_photo")
+                title = f"{r[0].get('id_proof_type') or 'ID Proof'} — {r[0].get('name')}"
+        elif src == "GP_ITEM_PHOTO":
+            r = supabase.table("mg_gold_purchase_items").select("item_tag_no, item_type, item_photo_url").eq("id", record_id).limit(1).execute().data or []
+            if r:
+                file_data = r[0].get("item_photo_url")
+                title = f"GP நகைப் படம் — {r[0].get('item_tag_no')} ({r[0].get('item_type')})"
+
+        if not file_data:
+            raise HTTPException(status_code=404, detail="இந்தப் பதிவிற்கு ஆவணப் படம் இணைக்கப்படவில்லை.")
+
+        return {"status": "success", "title": title, "file_url": file_data}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"ஆவணம் பெறும் பிழை: {str(e)}")
+
 @app.get("/api/audit/visit/{visit_id}/documents")
 def get_single_visit_audit_documents(visit_id: int):
     """
-    குறிப்பிட்ட ஒரு வருகையைத் திறக்கும்போது மட்டுமே அதன் ஆவணப் படங்களை லோடு செய்தல் (Lazy Load)
+    ⚡ வேகத்திற்காக ஆவணப் படங்களைத் தவிர்த்து லிங்க் குறிப்பை மட்டும் தரும் API
     """
     try:
         v_res = supabase.table("mg_customer_visits").select("*").eq("id", visit_id).execute()
@@ -5867,7 +5933,21 @@ def get_single_visit_audit_documents(visit_id: int):
         b_res = supabase.table("mg_branches").select("branch_name").eq("id", visit["branch_id"]).execute()
         br = b_res.data[0] if b_res.data else {}
 
-        docs = supabase.table("mg_visit_audit_documents").select("*").eq("visit_id", visit_id).order("id").execute().data or []
+        raw_docs = (
+            supabase.table("mg_visit_audit_documents")
+            .select("id, visit_id, branch_id, customer_id, transaction_date, activity_type, ref_no, document_name, doc_status, auditor_query, branch_reply, uploaded_by, audited_by, updated_at, doc_file_url")
+            .eq("visit_id", visit_id)
+            .order("id")
+            .execute()
+            .data or []
+        )
+        docs = []
+        for d in raw_docs:
+            has_f = bool(d.get("doc_file_url"))
+            d.pop("doc_file_url", None)
+            d["has_file"] = has_f
+            d["doc_view_link"] = f"/api/audit/single-doc/VISIT_DOC/{d['id']}" if has_f else None
+            docs.append(d)
 
         return {
             "status": "success",
@@ -5879,6 +5959,76 @@ def get_single_visit_audit_documents(visit_id: int):
             },
             "documents": docs
         }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/audit/branch-upload-docs")
+def branch_upload_audit_docs(data: dict):
+    try:
+        visit_id = int(data.get("visit_id"))
+        updates = data.get("docs") or []
+        staff_id = int(data.get("staff_id") or 1)
+        now_t = datetime.now(IST).isoformat()
+
+        # சேமிக்கும் முன்பே அனைத்து கோப்புகளின் Memory Limit சரிபார்த்தல்
+        for item in updates:
+            if item.get("doc_file_url"):
+                _validate_doc_memory_limit(item.get("doc_file_url"), f"ஆவணம் #{item.get('id')}")
+
+        for item in updates:
+            upd = {"updated_at": now_t, "uploaded_by": staff_id}
+            if item.get("doc_file_url"):
+                upd["doc_file_url"] = item["doc_file_url"]
+                upd["doc_status"] = "UPLOADED"
+            if item.get("branch_reply") is not None:
+                upd["branch_reply"] = item["branch_reply"]
+                if not item.get("doc_file_url"):
+                    upd["doc_status"] = "UPLOADED"
+            supabase.table("mg_visit_audit_documents").update(upd).eq("id", item["id"]).execute()
+
+        chk = supabase.table("mg_visit_audit_documents").select("doc_status").eq("visit_id", visit_id).execute()
+        all_docs = chk.data or []
+        if all(d.get("doc_status") in ["UPLOADED", "APPROVED"] for d in all_docs):
+            supabase.table("mg_customer_visits").update({"audit_status": "AUDIT_PENDING"}).eq("id", visit_id).execute()
+            return {"status": "success", "message": "✅ அனைத்து ஆவணங்களும் அகத்தணிக்கையருக்கு அனுப்பப்பட்டன!"}
+
+        return {"status": "success", "message": "பதிவேற்றிய ஆவணங்கள் சேமிக்கப்பட்டன. மீதமுள்ள ஆவணங்களையும் இணைக்கவும்."}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/audit/auditor-review")
+def auditor_review_visit_docs(data: dict):
+    try:
+        visit_id = int(data.get("visit_id"))
+        reviews = data.get("reviews") or []
+        auditor_id = int(data.get("auditor_id") or 1)
+        now_t = datetime.now(IST).isoformat()
+
+        has_query = False
+        for r in reviews:
+            if r.get("action") == "QUERY":
+                has_query = True
+                supabase.table("mg_visit_audit_documents").update({
+                    "doc_status": "QUERY",
+                    "auditor_query": r.get("query_text") or "ஆவணம் தெளிவாக இல்லை / சரிபார்க்கவும்",
+                    "audited_by": auditor_id,
+                    "updated_at": now_t
+                }).eq("id", r["id"]).execute()
+            else:
+                supabase.table("mg_visit_audit_documents").update({
+                    "doc_status": "APPROVED",
+                    "audited_by": auditor_id,
+                    "updated_at": now_t
+                }).eq("id", r["id"]).execute()
+
+        new_status = "QUERY_RAISED" if has_query else "AUDITED"
+        supabase.table("mg_customer_visits").update({"audit_status": new_status}).eq("id", visit_id).execute()
+        msg = "❓ தணிக்கை கேள்வி (Query) கிளைக்கு அனுப்பப்பட்டது!" if has_query else "✅ தணிக்கை அனுமதி வழங்கப்பட்டு நடவடிக்கை முடிவு செய்யப்பட்டது!"
+        return {"status": "success", "message": msg}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -8666,14 +8816,17 @@ def hq_decide_branch_audit_permission(audit_id: int, data: dict):
 # 4. தணிக்கை காலத்திற்கான கிளை பாக்கெட்டுகள், நடவடிக்கைகள், KYC, சொத்துக்கள் & பணியாளர்கள் தொகுப்பு
 @app.get("/api/audit/branch/{branch_id}/workspace-data")
 def get_branch_audit_workspace_data(branch_id: int, period_from: str, period_to: str):
+    """
+    ⚡ RAM-Safe Workspace Data: படங்களை ஒரே நேரத்தில் இழுக்காமல், View Link மட்டும் கொடுக்கும் API
+    """
     try:
         p_from = period_from[:10]
         p_to = period_to[:10]
 
-        # A. கிளை கையில் உள்ள நடப்பு (GL) பாக்கெட்டுகள்
+        # A. கிளை கையில் உள்ள நடப்பு (GL) பாக்கெட்டுகள் (படம் தவிர்த்து)
         gl_packets = (
             supabase.table("mg_gold_loans")
-            .select("id, loan_no, customer_id, total_net_weight, total_gross_weight, loan_amount, ornament_photo, status")
+            .select("id, loan_no, customer_id, total_net_weight, total_gross_weight, loan_amount, status")
             .eq("branch_id", branch_id)
             .in_("status", ["ACTIVE", "OVERDUE", "NPA"])
             .order("id", desc=False)
@@ -8683,9 +8836,9 @@ def get_branch_audit_workspace_data(branch_id: int, period_from: str, period_to:
         for g in gl_packets:
             g["net_weight"] = g.get("total_net_weight") or 0
             g["gross_weight"] = g.get("total_gross_weight") or 0
-            g["ornament_photo_url"] = g.get("ornament_photo")
+            g["doc_view_link"] = f"/api/audit/single-doc/LOAN_PHOTO/{g['id']}"
 
-        # B. கிளை கையில் உள்ள GP பாக்கெட்டுகள்
+        # B. கிளை கையில் உள்ள GP பாக்கெட்டுகள் (படம் தவிர்த்து)
         gp_purchases = (
             supabase.table("mg_gold_purchases")
             .select("id, gp_no, transaction_date, customer_id, total_net_weight, total_purchase_amount, status")
@@ -8698,18 +8851,20 @@ def get_branch_audit_workspace_data(branch_id: int, period_from: str, period_to:
         if gp_ids:
             gp_packets = (
                 supabase.table("mg_gold_purchase_items")
-                .select("id, purchase_id, item_tag_no, item_type, quantity, gross_weight, net_weight, purity, item_photo_url, stock_status")
+                .select("id, purchase_id, item_tag_no, item_type, quantity, gross_weight, net_weight, purity, stock_status")
                 .in_("purchase_id", gp_ids)
                 .eq("stock_status", "AT_BRANCH")
                 .execute()
                 .data or []
             )
+            for gp_it in gp_packets:
+                gp_it["doc_view_link"] = f"/api/audit/single-doc/GP_ITEM_PHOTO/{gp_it['id']}"
 
-        # C. தேர்வு செய்த நாட்களில் நடந்த அனைத்து கிளை நடவடிக்கைகள் (GL + GP + Expenses)
+        # C. தேர்வு செய்த நாட்களில் நடந்த அனைத்து கிளை நடவடிக்கைகள் (படம் தவிர்த்து லிங்க் மட்டும்)
         txns = []
         gl_period = (
             supabase.table("mg_gold_loans")
-            .select("id, loan_no, transaction_date, loan_amount, total_net_weight, ornament_photo, status")
+            .select("id, loan_no, transaction_date, loan_amount, total_net_weight, status")
             .eq("branch_id", branch_id)
             .gte("transaction_date", p_from)
             .lte("transaction_date", p_to)
@@ -8723,7 +8878,7 @@ def get_branch_audit_workspace_data(branch_id: int, period_from: str, period_to:
                 "ref_no": g.get("loan_no"),
                 "amount": g.get("loan_amount"),
                 "details": f"Net Wt: {g.get('total_net_weight')}g | Status: {g.get('status')}",
-                "doc_url": g.get("ornament_photo")
+                "doc_view_link": f"/api/audit/single-doc/LOAN_PHOTO/{g['id']}"
             })
 
         c_map = get_cached_customer_map()
@@ -8736,12 +8891,12 @@ def get_branch_audit_workspace_data(branch_id: int, period_from: str, period_to:
                 "ref_no": p.get("gp_no"),
                 "amount": p.get("total_purchase_amount"),
                 "details": f"{c_name} | Net Wt: {p.get('total_net_weight')}g",
-                "doc_url": None
+                "doc_view_link": None
             })
 
         exp_period = (
             supabase.table("mg_branch_expenses")
-            .select("id, transaction_date, category, amount, reason, bill_photo, status")
+            .select("id, transaction_date, category, amount, reason, status")
             .eq("branch_id", branch_id)
             .gte("transaction_date", p_from)
             .lte("transaction_date", p_to)
@@ -8755,15 +8910,15 @@ def get_branch_audit_workspace_data(branch_id: int, period_from: str, period_to:
                 "ref_no": f"EXP-{ex.get('id')}",
                 "amount": ex.get("amount"),
                 "details": f"{ex.get('category')} - {ex.get('reason') or ''}",
-                "doc_url": ex.get("bill_photo")
+                "doc_view_link": f"/api/audit/single-doc/EXPENSE_BILL/{ex['id']}"
             })
 
         txns.sort(key=lambda x: str(x.get("date") or ""))
 
-        # D. தேர்வு செய்த நாட்களில் பதிவான புதிய வாடிக்கையாளர் KYC ஆவணங்கள்
+        # D. தேர்வு செய்த நாட்களில் பதிவான புதிய வாடிக்கையாளர் KYC (படம் தவிர்த்து லிங்க் மட்டும்)
         kyc_list = (
             supabase.table("mg_customers")
-            .select("id, name, mobile, id_proof_type, id_proof_no, customer_photo, id_proof_photo, created_at")
+            .select("id, name, mobile, id_proof_type, id_proof_no, created_at")
             .eq("branch_id", branch_id)
             .gte("created_at", f"{p_from}T00:00:00")
             .lte("created_at", f"{p_to}T23:59:59")
@@ -8774,8 +8929,8 @@ def get_branch_audit_workspace_data(branch_id: int, period_from: str, period_to:
         for k in kyc_list:
             k["full_name"] = k.get("name") or "-"
             k["customer_code"] = f"CUST-{k.get('id')}"
-            k["photo_url"] = k.get("customer_photo")
-            k["kyc_doc_url"] = k.get("id_proof_photo")
+            k["photo_view_link"] = f"/api/audit/single-doc/KYC_PHOTO/{k['id']}"
+            k["kyc_doc_view_link"] = f"/api/audit/single-doc/KYC_ID/{k['id']}"
 
         # E. கிளை பணியாளர்கள் பட்டியல்
         staff_list = (
@@ -8797,8 +8952,7 @@ def get_branch_audit_workspace_data(branch_id: int, period_from: str, period_to:
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"தணிக்கைத் தரவு தொகுப்புப் பிழை: {str(e)}")
-
-
+        
 # 5. கிளை தணிக்கை முழுப் படிவத்தையும் சமர்ப்பித்தல் (Submit Audit -> Blink on Branch Desk)
 @app.post("/api/audit/branch/{audit_id}/submit")
 def submit_branch_audit_report(audit_id: int, data: dict):

@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Muthusise Gold — Internal Audit Command Center</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;600;700;800;900&display=swap');
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Noto Sans Tamil', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      line-height: 1.45;
+    }
+
+    .hidden { display: none !important; }
+    .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .text-right { text-align: right; }
+    .text-center { text-align: center; }
+
+    /* மேல் தலைப்புப் பட்டை */
+    .brand-header {
+      background: linear-gradient(135deg, #3b0764 0%, #581c87 60%, #723a91 100%);
+      color: #ffffff;
+      padding: 14px 18px;
+      box-shadow: 0 4px 14px rgba(59, 7, 100, 0.25);
+    }
+    .header-inner {
+      max-width: 1340px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-left { display: flex; align-items: center; gap: 12px; }
+    .gold-badge {
+      background: linear-gradient(135deg, #facc15 0%, #d4af37 100%);
+      color: #3b0764;
+      font-weight: 900;
+    }
+    .logo-box {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+    }
+    .brand-title { margin: 0; font-size: 17px; font-weight: 900; color: #fde047; }
+    .brand-sub { margin: 2px 0 0; font-size: 11.5px; color: #e9d5ff; font-weight: 600; }
+
+    .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .staff-pill {
+      padding: 6px 12px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #fde68a;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .btn-home {
+      padding: 6px 12px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .btn-logout {
+      padding: 6px 12px;
+      border-radius: 10px;
+      background: #e11d48;
+      border: 1px solid #fb7185;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 900;
+      cursor: pointer;
+    }
+
+    .container { max-width: 1340px; margin: 0 auto; padding: 16px; }
+
+    /* தாவல்கள் (Tabs) */
+    .tabs-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .tab-btn {
+      padding: 9px 15px;
+      border-radius: 12px;
+      border: 2px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .tab-btn.tab-active {
+      background: #581c87;
+      color: #fde047;
+      border-color: #581c87;
+      box-shadow: 0 3px 10px rgba(88, 28, 135, 0.25);
+    }
+
+    /* அட்டைகள் & படிவங்கள் */
+    .card-box {
+      background: #ffffff;
+      border-radius: 16px;
+      border: 1px solid #cbd5e1;
+      padding: 16px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+      margin-bottom: 16px;
+    }
+    .card-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .card-title { margin: 0; font-size: 15px; font-weight: 900; color: #3b0764; }
+
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+    .kpi-card {
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+      cursor: pointer;
+    }
+    .kpi-card:hover { border-color: #7e22ce; background: #faf5ff; }
+    .kpi-lbl { font-size: 11px; font-weight: 800; color: #475569; }
+    .kpi-val { font-size: 20px; font-weight: 900; color: #3b0764; margin-top: 3px; }
+
+    .inp-ctrl {
+      width: 100%;
+      padding: 8px 10px;
+      border: 2px solid #ddd6fe;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 700;
+      background: #faf5ff;
+      outline: none;
+    }
+    .inp-ctrl:focus { border-color: #6b21a8; background: #ffffff; }
+    .lbl { display: block; font-size: 11px; font-weight: 800; color: #3b0764; margin-bottom: 4px; }
+
+    .btn-primary {
+      padding: 9px 15px;
+      border-radius: 10px;
+      border: none;
+      background: #581c87;
+      color: #fde047;
+      font-size: 12px;
+      font-weight: 900;
+      cursor: pointer;
+    }
+    .btn-green {
+      padding: 7px 12px;
+      border-radius: 9px;
+      border: none;
+      background: #15803d;
+      color: #ffffff;
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .btn-red {
+      padding: 7px 12px;
+      border-radius: 9px;
+      border: none;
+      background: #dc2626;
+      color: #ffffff;
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .btn-link {
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid #93c5fd;
+      background: #eff6ff;
+      color: #1d4ed8;
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    /* அட்டவணைகள் */
+    .table-wrap { width: 100%; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    thead th {
+      background: #1e293b;
+      color: #ffffff;
+      padding: 10px 8px;
+      text-align: left;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    tbody td { padding: 9px 8px; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
+    tbody tr:hover { background: #faf5ff; }
+
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 10.5px; font-weight: 800; }
+    .b-amber { background: #fef3c7; color: #92400e; }
+    .b-blue { background: #dbeafe; color: #1e40af; }
+    .b-red { background: #fee2e2; color: #991b1b; }
+    .b-green { background: #dcfce7; color: #166534; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.8);
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-card {
+      background: #ffffff;
+      border-radius: 16px;
+      max-width: 900px;
+      width: 100%;
+      max-height: 92vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.4);
+    }
+    .modal-head {
+      background: #3b0764;
+      color: #fde047;
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 900;
+      font-size: 14px;
+    }
+    .modal-body { padding: 16px; overflow-y: auto; }
+  </style>
+</head>
+<body>
+
+  <!-- மேல் தலைப்புப் பட்டை -->
+  <header class="brand-header">
+    <div class="header-inner">
+      <div class="brand-left">
+        <div class="logo-box gold-badge">🔍</div>
+        <div>
+          <h1 class="brand-title">MUTHUSISE GOLD — INTERNAL AUDIT COMMAND CENTER</h1>
+          <p class="brand-sub">அகத்தணிக்கையர் ஆவணச் சரிபார்ப்பு மையம், கிளை நேரடித் தணிக்கை &amp; HQ கண்காணிப்பு</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="auditStaffBadge" class="staff-pill">Auditor</span>
+        <a href="/" class="btn-home">⬅ முகப்பு</a>
+        <button type="button" onclick="logoutAudit()" class="btn-logout">🚪 Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+    <!-- 4 தாவல்கள் -->
+    <div class="tabs-bar">
+      <button type="button" id="aTabBtn_DOC_HUB" onclick="switchAuditTab('DOC_HUB')" class="tab-btn tab-active">📑 1. ஆவணச் சரிபார்ப்பு மையம் (Doc Hub)</button>
+      <button type="button" id="aTabBtn_BRANCH_AUDIT" onclick="switchAuditTab('BRANCH_AUDIT')" class="tab-btn">🏪 2. கிளை நேரடித் தணிக்கை (Branch Audit)</button>
+      <button type="button" id="aTabBtn_HQ_MONITOR" onclick="switchAuditTab('HQ_MONITOR')" class="tab-btn">🛡️ 3. HQ தணிக்கை அனுமதி &amp; Flags</button>
+      <button type="button" id="aTabBtn_RULES" onclick="switchAuditTab('RULES')" class="tab-btn">⚙️ 4. ஆவண விதிகள் (Doc Rules)</button>
+    </div>
+
+    <!-- தாவல் 1: ஆவணச் சரிபார்ப்பு மையம் (Audit Document Hub) -->
+    <section id="aTabPanel_DOC_HUB">
+      <div class="grid-4" style="margin-bottom:14px;">
+        <div class="kpi-card" onclick="filterAuditByStatus('DOCS_PENDING')">
+          <div class="kpi-lbl">⏳ கிளை பதிவேற்ற நிலுவை</div>
+          <div class="kpi-val" id="cntDocsPending">0</div>
+        </div>
+        <div class="kpi-card" onclick="filterAuditByStatus('AUDIT_PENDING')">
+          <div class="kpi-lbl">🔍 ஆடிட்டர் சரிபார்ப்பு நிலுவை</div>
+          <div class="kpi-val" id="cntAuditPending">0</div>
+        </div>
+        <div class="kpi-card" onclick="filterAuditByStatus('QUERY_RAISED')">
+          <div class="kpi-lbl">❓ கேள்வி எழுப்பப்பட்டவை (Query)</div>
+          <div class="kpi-val" id="cntQueryRaised">0</div>
+        </div>
+        <div class="kpi-card" onclick="filterAuditByStatus('AUDITED')">
+          <div class="kpi-lbl">✅ தணிக்கை முடிந்தவை (Audited)</div>
+          <div class="kpi-val" id="cntAudited">0</div>
+        </div>
+      </div>
+
+      <div class="card-box">
+        <div class="grid-4" style="align-items:end;margin-bottom:14px;">
+          <div>
+            <label class="lbl">🏪 கிளை தேர்வு</label>
+            <select id="hubBranchFilter" onchange="loadAuditVisits(1)" class="inp-ctrl">
+              <option value="0">🌐 அனைத்து கிளைகள்</option>
+            </select>
+          </div>
+          <div>
+            <label class="lbl">📅 பரிவர்த்தனை தேதி</label>
+            <input type="date" id="hubDateFilter" onchange="loadAuditVisits(1)" class="inp-ctrl font-mono" />
+          </div>
+          <div>
+            <label class="lbl">📌 தணிக்கை நிலை</label>
+            <select id="hubStatusFilter" onchange="loadAuditVisits(1)" class="inp-ctrl">
+              <option value="ALL">அனைத்து நிலைகள்</option>
+              <option value="AUDIT_PENDING">🔍 ஆடிட்டர் சரிபார்ப்பு நிலுவை</option>
+              <option value="DOCS_PENDING">⏳ கிளை பதிவேற்ற நிலுவை</option>
+              <option value="QUERY_RAISED">❓ Query நிலுவை</option>
+              <option value="AUDITED">✅ தணிக்கை முடிந்தவை</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <input type="text" id="hubSearchInput" placeholder="Visit ID / கடன் எண்..." class="inp-ctrl" />
+            <button type="button" onclick="loadAuditVisits(1)" class="btn-primary">🔄 தேடு</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Visit ID</th>
+                <th>தேதி</th>
+                <th>கிளை</th>
+                <th>வாடிக்கையாளர்</th>
+                <th>நடவடிக்கைகள்</th>
+                <th>ஆவணங்கள்</th>
+                <th>நிலை</th>
+                <th class="text-right">சரிபார்</th>
+              </tr>
+            </thead>
+            <tbody id="auditVisitsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- தாவல் 2: கிளை நேரடித் தணிக்கை (Branch Physical Audit Workspace) -->
+    <section id="aTabPanel_BRANCH_AUDIT" class="hidden">
+      <div class="card-box">
+        <div class="card-head">
+          <h3 class="card-title">🏪 கிளை நேரடித் தணிக்கை அனுமதி &amp; தரவுத் தொகுப்பு</h3>
+        </div>
+        <div class="grid-4" style="align-items:end;">
+          <div>
+            <label class="lbl">கிளை தேர்வு</label>
+            <select id="baBranchSelect" onchange="loadBranchAuditInit()" class="inp-ctrl"></select>
+          </div>
+          <div>
+            <label class="lbl">தொடக்கத் தேதி (From Date)</label>
+            <input type="date" id="baFromDate" class="inp-ctrl font-mono" />
+          </div>
+          <div>
+            <label class="lbl">முடிவுத் தேதி (To Date)</label>
+            <input type="date" id="baToDate" class="inp-ctrl font-mono" />
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" onclick="requestBranchAuditPerm()" class="btn-primary">🔐 HQ அனுமதி கேள்</button>
+            <button type="button" onclick="loadBranchAuditWorkspace()" class="btn-green">📂 தரவு ஏற்று</button>
+          </div>
+        </div>
+        <div id="baSessionStatusBar" style="margin-top:12px;font-size:12px;font-weight:800;color:#4338ca;"></div>
+      </div>
+
+      <div id="baWorkspaceArea" class="hidden">
+        <div class="card-box">
+          <div class="card-head"><h3 class="card-title">🪙 1. நடப்பு நகைக்கடன் &amp; GP பாக்கெட்டுகள் (லிங்க் வழி புகைப்படம்)</h3></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>வகை</th>
+                  <th>கடன் / GP எண்</th>
+                  <th>நிகர எடை (g)</th>
+                  <th>தொகை (₹)</th>
+                  <th>ஆவணப் படம் (Link)</th>
+                </tr>
+              </thead>
+              <tbody id="baPacketsBody" class="font-mono"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card-box">
+          <div class="card-head"><h3 class="card-title">🧾 2. தணிக்கை காலப் பரிவர்த்தனைகள் &amp; செலவு பில்கள்</h3></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>தேதி</th>
+                  <th>வகை</th>
+                  <th>குறிப்பு எண்</th>
+                  <th>விவரம்</th>
+                  <th>தொகை (₹)</th>
+                  <th>பில் / படம் (Link)</th>
+                </tr>
+              </thead>
+              <tbody id="baTxnsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card-box">
+          <div class="card-head"><h3 class="card-title">🪪 3. புதிய வாடிக்கையாளர் KYC ஆவணங்கள்</h3></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>வாடிக்கையாளர்</th>
+                  <th>மொபைல்</th>
+                  <th>ஆதாரம்</th>
+                  <th>புகைப்படம் (Link)</th>
+                  <th>ID ஆவணம் (Link)</th>
+                </tr>
+              </thead>
+              <tbody id="baKycBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- தாவல் 3: HQ தணிக்கை அனுமதி & திறந்த குறைகள் -->
+    <section id="aTabPanel_HQ_MONITOR" class="hidden">
+      <div class="card-box">
+        <div class="card-head">
+          <h3 class="card-title">🔐 நிலுவையில் உள்ள கிளைத் தணிக்கை Check-In அனுமதிகள்</h3>
+          <button type="button" onclick="loadAdminAuditOverview()" class="btn-primary">🔄 புதுப்பி</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Audit No</th>
+                <th>கிளை</th>
+                <th>ஆடிட்டர்</th>
+                <th>தணிக்கை காலம்</th>
+                <th>நிலை</th>
+                <th class="text-right">நடவடிக்கை</th>
+              </tr>
+            </thead>
+            <tbody id="hqAuditApprovalsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card-box">
+        <div class="card-head"><h3 class="card-title">🚩 தணிக்கையில் கண்டறியப்பட்ட குறைகள் (Audit Flags)</h3></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Audit No</th>
+                <th>கிளை</th>
+                <th>பிரிவு</th>
+                <th>எண்</th>
+                <th>விவரம்</th>
+                <th>காரணம்</th>
+              </tr>
+            </thead>
+            <tbody id="hqAuditFlagsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- தாவல் 4: திட்ட வாரியான ஆவண விதிகள் -->
+    <section id="aTabPanel_RULES" class="hidden">
+      <div class="card-box">
+        <div class="card-head"><h3 class="card-title">➕ புதிய ஆவண சரிபார்ப்பு விதி சேர்த்தல்</h3></div>
+        <div class="grid-4" style="align-items:end;">
+          <div>
+            <label class="lbl">நடவடிக்கை வகை</label>
+            <select id="ruleActType" class="inp-ctrl">
+              <option value="GL_NEW">புதிய நகைக்கடன் (GL_NEW)</option>
+              <option value="GL_CLOSE">கடன் முடிப்பு (GL_CLOSE)</option>
+              <option value="OLD_GOLD">நகை வாங்குதல் (OLD_GOLD)</option>
+              <option value="GOLD_SALE">நகை விற்பனை (GOLD_SALE)</option>
+              <option value="GSS">GSS சேமிப்பு</option>
+              <option value="RD">RD சேமிப்பு</option>
+              <option value="SI">SI / FD வைப்பு</option>
+            </select>
+          </div>
+          <div>
+            <label class="lbl">திட்டக் குறியீடு (Scheme Code)</label>
+            <input type="text" id="ruleSchemeCode" value="ALL" class="inp-ctrl font-mono" />
+          </div>
+          <div>
+            <label class="lbl">ஆவணத்தின் பெயர்</label>
+            <input type="text" id="ruleDocName" placeholder="எ.கா: கையொப்பமிட்ட அடகு ரசீது" class="inp-ctrl" />
+          </div>
+          <div>
+            <button type="button" onclick="createAuditDocRule()" class="btn-primary" style="width:100%;">💾 விதி சேமி</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-box">
+        <div class="card-head"><h3 class="card-title">📋 நடைமுறையில் உள்ள ஆவண விதிகள்</h3></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>நடவடிக்கை</th>
+                <th>திட்டம்</th>
+                <th>ஆவணத்தின் பெயர்</th>
+                <th class="text-right">நீக்கு</th>
+              </tr>
+            </thead>
+            <tbody id="auditRulesBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- வருகை ஆவணங்கள் சரிபார்ப்பு Modal -->
+  <div id="visitDocsModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <span id="visitModalHeaderTitle">📑 வருகை ஆவணங்கள் சரிபார்ப்பு</span>
+        <button type="button" onclick="closeVisitDocsModal()" class="btn-red">✕ மூடு</button>
+      </div>
+      <div class="modal-body">
+        <div id="visitModalMeta" style="margin-bottom:12px;font-size:12px;font-weight:700;background:#f8fafc;padding:10px;border-radius:10px;"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>நடவடிக்கை / எண்</th>
+                <th>ஆவணம்</th>
+                <th>நிலை</th>
+                <th>ஆவணம் பார் (Link)</th>
+                <th>தணிக்கை முடிவு</th>
+                <th>கேள்வி (Query குறிப்பு)</th>
+              </tr>
+            </thead>
+            <tbody id="visitDocsModalBody"></tbody>
+          </table>
+        </div>
+        <div style="margin-top:14px;text-align:right;">
+          <button type="button" onclick="submitAuditorVisitReview()" class="btn-primary">✅ தணிக்கை முடிவைச் சேமி</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ஒற்றை ஆவணம் On-Demand Viewer Modal -->
+  <div id="singleDocViewerModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <span id="singleDocTitle">📄 ஆவணம்</span>
+        <div style="display:flex;gap:8px;">
+          <a id="singleDocDownload" href="#" download="Audit_Document" class="btn-green" style="text-decoration:none;">⬇️ பதிவிறக்கு</a>
+          <button type="button" onclick="closeSingleDocModal()" class="btn-red">✕ மூடு</button>
+        </div>
+      </div>
+      <div id="singleDocBody" class="modal-body text-center" style="background:#f8fafc;min-height:260px;"></div>
+    </div>
+  </div>
+
+  <script>
+    let currentAuditUser = null;
+    let currentReviewVisitId = null;
+
+    function detectAuditUser() {
+      const keys = ['currentUser', 'mg_user', 'gold_user', 'staff_user', 'user'];
+      for (const k of keys) {
+        try {
+          const raw = sessionStorage.getItem(k) || localStorage.getItem(k);
+          if (raw) {
+            const u = JSON.parse(raw);
+            if (u && u.id) return u;
+          }
+        } catch (e) {}
+      }
+      return null;
+    }
+
+    function logoutAudit() {
+      window.location.replace('/');
+    }
+
+    function switchAuditTab(tabKey) {
+      ['DOC_HUB', 'BRANCH_AUDIT', 'HQ_MONITOR', 'RULES'].forEach(k => {
+        document.getElementById('aTabBtn_' + k).className = (k === tabKey) ? 'tab-btn tab-active' : 'tab-btn';
+        document.getElementById('aTabPanel_' + k).classList.toggle('hidden', k !== tabKey);
+      });
+      if (tabKey === 'DOC_HUB') loadAuditVisits(1);
+      if (tabKey === 'BRANCH_AUDIT') loadBranchAuditInit();
+      if (tabKey === 'HQ_MONITOR') loadAdminAuditOverview();
+      if (tabKey === 'RULES') loadAuditDocRules();
+    }
+
+    // 🔗 லிங்க் மூலம் ஒரு ஆவணத்தை மட்டும் On-Demand எடுத்தல்
+    async function openAuditDocByLink(apiLink, title = 'ஆவணம்') {
+      if (!apiLink) return alert('⚠️ ஆவண இணைப்பு இல்லை.');
+      const modal = document.getElementById('singleDocViewerModal');
+      const titleEl = document.getElementById('singleDocTitle');
+      const bodyEl = document.getElementById('singleDocBody');
+      const dlEl = document.getElementById('singleDocDownload');
+
+      titleEl.innerText = '⏳ ' + title + ' ஏற்றப்படுகிறது...';
+      bodyEl.innerHTML = '<div style="padding:30px;font-weight:800;color:#581c87;">⏳ சர்வரிலிருந்து இந்த ஒரு ஆவணம் மட்டும் எடுக்கப்படுகிறது...</div>';
+      dlEl.classList.add('hidden');
+      modal.classList.remove('hidden');
+
+      try {
+        const sep = apiLink.includes('?') ? '&' : '?';
+        const res = await fetch(`${apiLink}${sep}t=${Date.now()}`);
+        const out = await res.json();
+        if (!res.ok) throw new Error(out.detail || 'ஆவணம் கிடைக்கவில்லை');
+
+        const fileUrl = out.file_url || '';
+        titleEl.innerText = '📄 ' + (out.title || title);
+        if (fileUrl.startsWith('data:application/pdf') || fileUrl.toLowerCase().endsWith('.pdf')) {
+          bodyEl.innerHTML = `<iframe src="${fileUrl}" style="width:100%;height:70vh;border:none;border-radius:10px;"></iframe>`;
+        } else {
+          bodyEl.innerHTML = `<img src="${fileUrl}" alt="Doc" style="max-width:100%;max-height:72vh;border-radius:10px;" />`;
+        }
+        dlEl.href = fileUrl;
+        dlEl.classList.remove('hidden');
+      } catch (err) {
+        bodyEl.innerHTML = `<div style="padding:30px;color:#dc2626;font-weight:800;">❌ ${err.message}</div>`;
+      }
+    }
+
+    function closeSingleDocModal() {
+      document.getElementById('singleDocViewerModal').classList.add('hidden');
+      document.getElementById('singleDocBody').innerHTML = '';
+    }
+
+    function filterAuditByStatus(st) {
+      document.getElementById('hubStatusFilter').value = st;
+      loadAuditVisits(1);
+    }
+
+    async function loadBranchesDropdowns() {
+      try {
+        const res = await fetch('/api/admin/branches');
+        const out = await res.json();
+        const branches = out.data || [];
+        const hubSel = document.getElementById('hubBranchFilter');
+        const baSel = document.getElementById('baBranchSelect');
+        hubSel.innerHTML = '<option value="0">🌐 அனைத்து கிளைகள்</option>';
+        baSel.innerHTML = '';
+        branches.forEach(b => {
+          hubSel.innerHTML += `<option value="${b.id}">${b.branch_name} (${b.branch_code})</option>`;
+          baSel.innerHTML += `<option value="${b.id}">${b.branch_name} (${b.branch_code})</option>`;
+        });
+      } catch (e) {}
+    }
+
+    async function loadAuditVisits(page = 1) {
+      const bid = document.getElementById('hubBranchFilter').value || '0';
+      const dt = document.getElementById('hubDateFilter').value || '';
+      const st = document.getElementById('hubStatusFilter').value || 'ALL';
+      const q = document.getElementById('hubSearchInput').value || '';
+
+      const qs = new URLSearchParams({ branch_id: bid, txn_date: dt, audit_status: st, search: q, page: String(page), page_size: '50' });
+      const res = await fetch('/api/audit/visits?' + qs.toString());
+      const out = await res.json();
+
+      const c = out.counts || {};
+      document.getElementById('cntDocsPending').innerText = c.DOCS_PENDING || 0;
+      document.getElementById('cntAuditPending').innerText = c.AUDIT_PENDING || 0;
+      document.getElementById('cntQueryRaised').innerText = c.QUERY_RAISED || 0;
+      document.getElementById('cntAudited').innerText = c.AUDITED || 0;
+
+      const statusBadge = (s) => {
+        if (s === 'AUDITED') return '<span class="badge b-green">✅ AUDITED</span>';
+        if (s === 'AUDIT_PENDING') return '<span class="badge b-blue">🔍 சரிபார்ப்பு நிலுவை</span>';
+        if (s === 'QUERY_RAISED') return '<span class="badge b-red">❓ QUERY</span>';
+        return '<span class="badge b-amber">⏳ DOCS PENDING</span>';
+      };
+
+      const tbody = document.getElementById('auditVisitsTableBody');
+      tbody.innerHTML = (out.data || []).map(v => `
+        <tr>
+          <td class="font-mono" style="font-weight:800;">#${v.id}</td>
+          <td class="font-mono">${v.transaction_date || '-'}</td>
+          <td style="font-weight:700;">${v.branch_name}</td>
+          <td><b>${v.customer_name}</b><br><span style="font-size:10.5px;color:#64748b;">${v.customer_mobile}</span></td>
+          <td style="max-width:260px;">${v.actions_summary || '-'}</td>
+          <td class="font-mono">${v.doc_count || 0} ஆவணம்</td>
+          <td>${statusBadge(v.audit_status)}</td>
+          <td class="text-right">
+            <button type="button" onclick="openVisitDocsModal(${v.id})" class="btn-primary">📑 ஆவணங்கள் பார்</button>
+          </td>
+        </tr>
+      `).join('') || '<tr><td colspan="8" class="text-center" style="padding:20px;">பதிவுகள் ஏதுமில்லை</td></tr>';
+    }
+
+    async function openVisitDocsModal(visitId) {
+      currentReviewVisitId = visitId;
+      const modal = document.getElementById('visitDocsModal');
+      const tbody = document.getElementById('visitDocsModalBody');
+      tbody.innerHTML = '<tr><td colspan="6" class="text-center" style="padding:18px;">⏳ ஏற்றப்படுகிறது...</td></tr>';
+      modal.classList.remove('hidden');
+
+      const res = await fetch(`/api/audit/visit/${visitId}/documents?t=${Date.now()}`);
+      const out = await res.json();
+      const v = out.visit || {};
+      document.getElementById('visitModalMeta').innerHTML = `
+        Visit <b>#${v.id}</b> | கிளை: <b>${v.branch_name}</b> | வாடிக்கையாளர்: <b>${v.customer_name}</b> (${v.customer_mobile}) | தேதி: <b class="font-mono">${v.transaction_date}</b>
+      `;
+
+      tbody.innerHTML = (out.documents || []).map(d => {
+        const linkBtn = d.doc_view_link
+          ? `<button type="button" onclick="openAuditDocByLink('${d.doc_view_link}', '${(d.document_name || '').replace(/'/g, '')}')" class="btn-link">👁️ ஆவணம் பார்</button>`
+          : '<span style="color:#94a3b8;font-size:11px;">இணைக்கப்படவில்லை</span>';
+        return `
+          <tr>
+            <td class="font-mono">${d.activity_type}<br><b>${d.ref_no || '-'}</b></td>
+            <td style="font-weight:800;">${d.document_name}</td>
+            <td><span class="badge b-blue">${d.doc_status}</span></td>
+            <td>${linkBtn}</td>
+            <td>
+              <select class="inp-ctrl audit-rev-act" data-doc-id="${d.id}" style="padding:5px;">
+                <option value="APPROVE" ${d.doc_status !== 'QUERY' ? 'selected' : ''}>✅ சரி (Approve)</option>
+                <option value="QUERY" ${d.doc_status === 'QUERY' ? 'selected' : ''}>❓ கேள்வி (Query)</option>
+              </select>
+            </td>
+            <td>
+              <input type="text" class="inp-ctrl audit-rev-q" data-doc-id="${d.id}" value="${d.auditor_query || ''}" placeholder="கேள்வி இருந்தால் எழுதவும்..." style="padding:5px;" />
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function closeVisitDocsModal() {
+      document.getElementById('visitDocsModal').classList.add('hidden');
+    }
+
+    async function submitAuditorVisitReview() {
+      if (!currentReviewVisitId) return;
+      const reviews = [];
+      document.querySelectorAll('.audit-rev-act').forEach(sel => {
+        const id = Number(sel.dataset.docId);
+        const qInp = document.querySelector(`.audit-rev-q[data-doc-id="${id}"]`);
+        reviews.push({ id, action: sel.value, query_text: qInp ? qInp.value : '' });
+      });
+
+      const res = await fetch('/api/audit/auditor-review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          visit_id: currentReviewVisitId,
+          auditor_id: currentAuditUser ? currentAuditUser.id : 1,
+          reviews
+        })
+      });
+      const out = await res.json();
+      alert(out.message || 'சேமிக்கப்பட்டது');
+      closeVisitDocsModal();
+      loadAuditVisits(1);
+    }
+
+    // தாவல் 2: கிளை நேரடித் தணிக்கை
+    async function loadBranchAuditInit() {
+      const bid = document.getElementById('baBranchSelect').value;
+      if (!bid) return;
+      const res = await fetch(`/api/audit/branch/${bid}/init-info?t=${Date.now()}`);
+      const out = await res.json();
+      if (out.suggested_from_date) document.getElementById('baFromDate').value = out.suggested_from_date;
+      const sess = out.active_session;
+      document.getElementById('baSessionStatusBar').innerText = sess
+        ? `📌 நடப்பு தணிக்கை எண்: ${sess.audit_no} | நிலை: ${sess.hq_permission_status}`
+        : 'ℹ️ புதிய தணிக்கை தொடங்க HQ அனுமதி கோரவும் அல்லது தேதியைத் தேர்வு செய்து தரவை ஏற்றவும்.';
+    }
+
+    async function requestBranchAuditPerm() {
+      const bid = Number(document.getElementById('baBranchSelect').value || 0);
+      const res = await fetch('/api/audit/branch/request-permission', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          branch_id: bid,
+          auditor_id: currentAuditUser ? currentAuditUser.id : 1,
+          period_from: document.getElementById('baFromDate').value,
+          period_to: document.getElementById('baToDate').value
+        })
+      });
+      const out = await res.json();
+      alert(out.message || out.detail);
+      loadBranchAuditInit();
+    }
+
+    async function loadBranchAuditWorkspace() {
+      const bid = Number(document.getElementById('baBranchSelect').value || 0);
+      const pf = document.getElementById('baFromDate').value;
+      const pt = document.getElementById('baToDate').value;
+      if (!bid || !pf || !pt) return alert('கிளை, தொடக்கத் தேதி மற்றும் முடிவுத் தேதியை உள்ளிடவும்.');
+
+      const res = await fetch(`/api/audit/branch/${bid}/workspace-data?period_from=${pf}&period_to=${pt}&t=${Date.now()}`);
+      const out = await res.json();
+      document.getElementById('baWorkspaceArea').classList.remove('hidden');
+
+      const glRows = (out.gl_packets || []).map(g => `
+        <tr>
+          <td>GL பாக்கெட்</td>
+          <td><b>${g.loan_no}</b></td>
+          <td>${g.net_weight}g</td>
+          <td>₹ ${Number(g.loan_amount || 0).toLocaleString('en-IN')}</td>
+          <td><button type="button" onclick="openAuditDocByLink('${g.doc_view_link}', '${g.loan_no}')" class="btn-link">👁️ நகைப் படம் பார்</button></td>
+        </tr>
+      `).join('');
+
+      const gpRows = (out.gp_packets || []).map(p => `
+        <tr>
+          <td>GP பாக்கெட்</td>
+          <td><b>${p.item_tag_no}</b> (${p.item_type})</td>
+          <td>${p.net_weight}g</td>
+          <td>-</td>
+          <td><button type="button" onclick="openAuditDocByLink('${p.doc_view_link}', '${p.item_tag_no}')" class="btn-link">👁️ GP படம் பார்</button></td>
+        </tr>
+      `).join('');
+      document.getElementById('baPacketsBody').innerHTML = (glRows + gpRows) || '<tr><td colspan="5" class="text-center">பாக்கெட்டுகள் இல்லை</td></tr>';
+
+      document.getElementById('baTxnsBody').innerHTML = (out.period_transactions || []).map(t => `
+        <tr>
+          <td class="font-mono">${t.date}</td>
+          <td>${t.type}</td>
+          <td class="font-mono"><b>${t.ref_no}</b></td>
+          <td>${t.details}</td>
+          <td class="font-mono">₹ ${Number(t.amount || 0).toLocaleString('en-IN')}</td>
+          <td>${t.doc_view_link ? `<button type="button" onclick="openAuditDocByLink('${t.doc_view_link}', '${t.ref_no}')" class="btn-link">👁️ ஆவணம் பார்</button>` : '-'}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="6" class="text-center">பரிவர்த்தனைகள் இல்லை</td></tr>';
+
+      document.getElementById('baKycBody').innerHTML = (out.period_kycs || []).map(k => `
+        <tr>
+          <td><b>${k.full_name}</b></td>
+          <td class="font-mono">${k.mobile}</td>
+          <td>${k.id_proof_type || '-'}: ${k.id_proof_no || '-'}</td>
+          <td><button type="button" onclick="openAuditDocByLink('${k.photo_view_link}', '${k.full_name}')" class="btn-link">👁️ புகைப்படம்</button></td>
+          <td><button type="button" onclick="openAuditDocByLink('${k.kyc_doc_view_link}', '${k.full_name} ID')" class="btn-link">👁️ ID ஆவணம்</button></td>
+        </tr>
+      `).join('') || '<tr><td colspan="5" class="text-center">புதிய KYC இல்லை</td></tr>';
+    }
+
+    // தாவல் 3: HQ தணிக்கை கண்காணிப்பு
+    async function loadAdminAuditOverview() {
+      const res = await fetch('/api/audit/admin/overview?t=' + Date.now());
+      const out = await res.json();
+
+      document.getElementById('hqAuditApprovalsBody').innerHTML = (out.pending_hq_approvals || []).map(a => `
+        <tr>
+          <td class="font-mono"><b>${a.audit_no}</b></td>
+          <td>${a.branch_name}</td>
+          <td>${a.auditor_name}</td>
+          <td class="font-mono">${a.period_from} ➔ ${a.period_to}</td>
+          <td><span class="badge b-amber">${a.hq_permission_status}</span></td>
+          <td class="text-right">
+            <button type="button" onclick="decideHqAudit(${a.id}, 'APPROVE')" class="btn-green">✅ அனுமதி</button>
+            <button type="button" onclick="decideHqAudit(${a.id}, 'REJECT')" class="btn-red">✕ நிராகரி</button>
+          </td>
+        </tr>
+      `).join('') || '<tr><td colspan="6" class="text-center">நிலுவை அனுமதிகள் இல்லை</td></tr>';
+
+      document.getElementById('hqAuditFlagsBody').innerHTML = (out.open_flags || []).map(f => `
+        <tr>
+          <td class="font-mono">${f.audit_no}</td>
+          <td>${f.branch_name}</td>
+          <td><span class="badge b-red">${f.flag_category}</span></td>
+          <td class="font-mono">${f.ref_code || '-'}</td>
+          <td>${f.issue_type || '-'}</td>
+          <td>${f.remarks || '-'}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="6" class="text-center">திறந்த குறைகள் இல்லை</td></tr>';
+    }
+
+    async function decideHqAudit(auditId, decision) {
+      const res = await fetch(`/api/audit/branch/${auditId}/hq-decision`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, approver_id: currentAuditUser ? currentAuditUser.id : 1 })
+      });
+      const out = await res.json();
+      alert(out.message);
+      loadAdminAuditOverview();
+    }
+
+    // தாவல் 4: ஆவண விதிகள்
+    async function loadAuditDocRules() {
+      const res = await fetch('/api/admin/audit-doc-rules?t=' + Date.now());
+      const out = await res.json();
+      document.getElementById('auditRulesBody').innerHTML = (out.data || []).map(r => `
+        <tr>
+          <td class="font-mono"><b>${r.activity_type}</b></td>
+          <td class="font-mono">${r.scheme_code}</td>
+          <td>${r.document_name}</td>
+          <td class="text-right"><button type="button" onclick="deleteAuditDocRule(${r.id})" class="btn-red">🗑️ நீக்கு</button></td>
+        </tr>
+      `).join('');
+    }
+
+    async function createAuditDocRule() {
+      const res = await fetch('/api/admin/audit-doc-rule/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          activity_type: document.getElementById('ruleActType').value,
+          scheme_code: document.getElementById('ruleSchemeCode').value,
+          document_name: document.getElementById('ruleDocName').value
+        })
+      });
+      const out = await res.json();
+      if (!res.ok) return alert(out.detail);
+      document.getElementById('ruleDocName').value = '';
+      alert(out.message);
+      loadAuditDocRules();
+    }
+
+    async function deleteAuditDocRule(id) {
+      if (!confirm('இந்த ஆவண விதியை நீக்கலாமா?')) return;
+      await fetch(`/api/admin/audit-doc-rule/${id}`, { method: 'DELETE' });
+      loadAuditDocRules();
+    }
+
+    (async function initAuditPage() {
+      currentAuditUser = detectAuditUser();
+      if (!currentAuditUser) {
+        window.location.replace('/');
+        return;
+      }
+      document.getElementById('auditStaffBadge').innerText = `${currentAuditUser.full_name || currentAuditUser.username} (${currentAuditUser.role_key})`;
+      const todayStr = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+      document.getElementById('baFromDate').value = todayStr;
+      document.getElementById('baToDate').value = todayStr;
+      await loadBranchesDropdowns();
+      loadAuditVisits(1);
+    })();
+  </script>
+</body>
+</html>

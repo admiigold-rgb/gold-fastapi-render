@@ -11181,3 +11181,113 @@ window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanN
   setInterval(verifyAndRenderSalesButton, 2500);
   setTimeout(verifyAndRenderSalesButton, 700);
 })();
+
+// ===== 🔗 ON-DEMAND AUDIT DOCUMENT VIEWER (LINK-BASED) & AUTO-COMPRESSOR =====
+(function initOnDemandAuditDocViewer() {
+  if (window._mgOnDemandAuditDocInit) return;
+  window._mgOnDemandAuditDocInit = true;
+
+  // 1. லிங்க் மூலம் குறிப்பிட்ட 1 ஆவணத்தை மட்டும் திறக்கும் பாப்-அப் சாரளம்
+  window.openAuditDocByLink = async function(apiLink, fallbackTitle = 'ஆவணம்') {
+    if (!apiLink) {
+      alert('⚠️ இந்தப் பதிவிற்கு ஆவணம் இணைக்கப்படவில்லை.');
+      return;
+    }
+
+    let modal = document.getElementById('mgAuditOnDemandModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'mgAuditOnDemandModal';
+      modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.82);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;';
+      modal.innerHTML = `
+        <div style="background:#fff;border-radius:18px;max-width:860px;width:100%;max-height:92vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,0.45);">
+          <div style="background:linear-gradient(135deg,#3b0764,#6b21a8);color:#fde047;padding:12px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+            <span id="mgAuditModalTitle" style="font-weight:900;font-size:14px;">📄 ஆவணம்</span>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <a id="mgAuditModalDownload" href="#" download="Audit_Document" style="background:#10b981;color:#fff;padding:5px 12px;border-radius:8px;font-size:12px;font-weight:800;text-decoration:none;">⬇️ பதிவிறக்கு</a>
+              <button type="button" onclick="document.getElementById('mgAuditOnDemandModal').style.display='none';document.getElementById('mgAuditModalBody').innerHTML='';" style="background:#e11d48;color:#fff;border:none;padding:5px 12px;border-radius:8px;font-size:12px;font-weight:900;cursor:pointer;">✕ மூடு</button>
+            </div>
+          </div>
+          <div id="mgAuditModalBody" style="padding:18px;overflow:auto;text-align:center;background:#f8fafc;min-height:260px;display:flex;align-items:center;justify-content:center;"></div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+
+    const titleEl = document.getElementById('mgAuditModalTitle');
+    const bodyEl = document.getElementById('mgAuditModalBody');
+    const dlEl = document.getElementById('mgAuditModalDownload');
+
+    titleEl.innerText = '⏳ ' + fallbackTitle + ' ஏற்றப்படுகிறது...';
+    bodyEl.innerHTML = '<div style="font-weight:800;color:#581c87;font-size:13px;">⏳ சர்வரிலிருந்து இந்த ஆவணம் மட்டும் எடுக்கப்படுகிறது...</div>';
+    dlEl.style.display = 'none';
+    modal.style.display = 'flex';
+
+    try {
+      const sep = apiLink.includes('?') ? '&' : '?';
+      const res = await fetch(`${apiLink}${sep}t=${Date.now()}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'ஆவணம் கிடைக்கவில்லை');
+
+      const fileUrl = data.file_url || '';
+      titleEl.innerText = '📄 ' + (data.title || fallbackTitle);
+
+      if (fileUrl.startsWith('data:application/pdf') || fileUrl.toLowerCase().endsWith('.pdf')) {
+        bodyEl.innerHTML = `<iframe src="${fileUrl}" style="width:100%;height:72vh;border:none;border-radius:10px;"></iframe>`;
+      } else {
+        bodyEl.innerHTML = `<img src="${fileUrl}" alt="Audit Doc" style="max-width:100%;max-height:74vh;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,0.15);" />`;
+      }
+
+      dlEl.href = fileUrl;
+      dlEl.style.display = 'inline-block';
+    } catch (err) {
+      bodyEl.innerHTML = `<div style="color:#dc2626;font-weight:800;font-size:13px;">❌ ${err.message}</div>`;
+    }
+  };
+
+  // 2. பதிவேற்றும் படங்களை 150 KB-க்குள் சுருக்கும் பொது உதவி ஃபங்ஷன்
+  window.compressAuditImageTo150KB = function(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) return resolve(null);
+      if (file.type === 'application/pdf') {
+        if (file.size > 1.4 * 1024 * 1024) {
+          return reject(new Error('PDF கோப்பு 1.4 MB-க்கு குறைவாக இருக்க வேண்டும்.'));
+        }
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = () => reject(new Error('PDF படிப்பதில் பிழை'));
+        r.readAsDataURL(file);
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = function(ev) {
+        const img = new Image();
+        img.onload = function() {
+          const canvas = document.createElement('canvas');
+          const maxDim = 1150;
+          let w = img.width, h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w > h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+            else { w = Math.round((w * maxDim) / h); h = maxDim; }
+          }
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+
+          let quality = 0.72;
+          let dataUrl = canvas.toDataURL('image/jpeg', quality);
+          while (dataUrl.length > 210000 && quality > 0.35) {
+            quality -= 0.1;
+            dataUrl = canvas.toDataURL('image/jpeg', quality);
+          }
+          resolve(dataUrl);
+        };
+        img.onerror = () => reject(new Error('படத்தைச் செயலாக்க முடியவில்லை'));
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+})();

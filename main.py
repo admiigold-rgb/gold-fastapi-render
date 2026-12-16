@@ -12758,6 +12758,19 @@ def serve_sales_page():
         )
     raise HTTPException(status_code=404, detail="Sales page not found.")
 
+@app.get("/audit", include_in_schema=False)
+def serve_audit_page():
+    if os.path.exists("static/audit.html"):
+        return FileResponse(
+            "static/audit.html",
+            headers={
+                "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "Expires": "0",
+            },
+        )
+    raise HTTPException(status_code=404, detail="Audit page not found.")
+
 
 @app.get("/api/sales/my-access")
 def check_my_sales_access(staff_id: int = 0):

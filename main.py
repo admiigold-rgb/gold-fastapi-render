@@ -11613,7 +11613,9 @@ _ACCOUNTS_CACHE_TTL = 60.0
 
 
 def _clear_accounts_cache():
+    import gc
     _ACCOUNTS_REPORT_CACHE.clear()
+    gc.collect()
 
 
 def _verify_accounts_access(staff_id: Optional[int]) -> bool:
@@ -12473,6 +12475,9 @@ def get_financial_statements(
         "branch_matrix": branch_matrix,
     }
 
+    if len(_ACCOUNTS_REPORT_CACHE) >= 4:
+        _ACCOUNTS_REPORT_CACHE.clear()
+
     _ACCOUNTS_REPORT_CACHE[cache_k] = (now_ts, result)
     return result
 
@@ -12485,7 +12490,9 @@ _SALES_CACHE_TTL = 45.0
 
 
 def _clear_sales_cache():
+    import gc
     _SALES_DASHBOARD_CACHE.clear()
+    gc.collect()
 
 
 def _get_sales_user_permissions(staff_id: Optional[int]) -> dict:
@@ -13216,6 +13223,8 @@ def get_sales_dashboard(
             "summary": summary,
             "branch_rows": ranked_branches,
         }
+        if len(_SALES_DASHBOARD_CACHE) >= 4:
+            _SALES_DASHBOARD_CACHE.clear()
         _SALES_DASHBOARD_CACHE[cache_key] = (now_ts, out)
         return out
     except HTTPException:

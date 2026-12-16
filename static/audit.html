@@ -678,10 +678,15 @@
     }
 
     async function handleAuditDirectLogin(ev) {
-      ev.preventDefault();
+      if (ev) ev.preventDefault();
       const btn = document.getElementById('auditLoginBtn');
-      const username = document.getElementById('auditLoginUser').value.trim();
-      const password = document.getElementById('auditLoginPass').value.trim();
+      const username = (document.getElementById('auditLoginUser').value || '').trim();
+      const password = (document.getElementById('auditLoginPass').value || '').trim();
+      if (!username || !password) {
+        alert('பயனர் பெயர் மற்றும் கடவுச்சொல்லை உள்ளிடவும்.');
+        return;
+      }
+
       btn.disabled = true;
       btn.innerText = '⏳ சரிபார்க்கப்படுகிறது...';
 
@@ -707,7 +712,7 @@
         sessionStorage.setItem('mg_audit_user', JSON.stringify(u));
         localStorage.setItem('mg_audit_user', JSON.stringify(u));
         currentAuditUser = u;
-        startAuditWorkspace();
+        await startAuditWorkspace();
       } catch (err) {
         alert('❌ ' + err.message);
       } finally {
@@ -846,7 +851,7 @@
       const out = await res.json();
       const v = out.visit || {};
       document.getElementById('visitModalMeta').innerHTML = `
-        Visit <b>#${v.id}</b> \vert{} கிளை: <b>${v.branch_name}</b> | வாடிக்கையாளர்: <b>${v.customer_name}</b> (${v.customer_mobile}) | தேதி: <b class="font-mono">${v.transaction_date}</b>
+        Visit <b>#${v.id}</b> | கிளை: <b>${v.branch_name}</b> | வாடிக்கையாளர்: <b>${v.customer_name}</b> (${v.customer_mobile}) | தேதி: <b class="font-mono">${v.transaction_date}</b>
       `;
 
       tbody.innerHTML = (out.documents || []).map(d => {
@@ -909,7 +914,7 @@
       if (out.suggested_from_date) document.getElementById('baFromDate').value = out.suggested_from_date;
       const sess = out.active_session;
       document.getElementById('baSessionStatusBar').innerText = sess
-        ? `📌 நடப்பு தணிக்கை எண்: ${sess.audit_no} \vert{} நிலை: ${sess.hq_permission_status}`
+        ? `📌 நடப்பு தணிக்கை எண்: ${sess.audit_no} | நிலை: ${sess.hq_permission_status}`
         : 'ℹ️ புதிய தணிக்கை தொடங்க HQ அனுமதி கோரவும் அல்லது தேதியைத் தேர்வு செய்து தரவை ஏற்றவும்.';
     }
 
@@ -976,7 +981,7 @@
         <tr>
           <td><b>${k.full_name}</b></td>
           <td class="font-mono">${k.mobile}</td>
-          <td>${k.id_proof_type \vert{}\vert{} '-'}:${k.id_proof_no || '-'}</td>
+          <td>${k.id_proof_type || '-'}: ${k.id_proof_no || '-'}</td>
           <td><button type="button" onclick="openAuditDocByLink('${k.photo_view_link}', '${k.full_name}')" class="btn-link">👁️ புகைப்படம்</button></td>
           <td><button type="button" onclick="openAuditDocByLink('${k.kyc_doc_view_link}', '${k.full_name} ID')" class="btn-link">👁️ ID ஆவணம்</button></td>
         </tr>
@@ -992,7 +997,7 @@
           <td class="font-mono"><b>${a.audit_no}</b></td>
           <td>${a.branch_name}</td>
           <td>${a.auditor_name}</td>
-          <td class="font-mono">${a.period_from} ➔${a.period_to}</td>
+          <td class="font-mono">${a.period_from} ➔ ${a.period_to}</td>
           <td><span class="badge b-amber">${a.hq_permission_status}</span></td>
           <td class="text-right">
             <button type="button" onclick="decideHqAudit(${a.id}, 'APPROVE')" class="btn-green">✅ அனுமதி</button>
@@ -1056,4 +1061,27 @@
 
     async function deleteAuditDocRule(id) {
       if (!confirm('இந்த ஆவண விதியை நீக்கலாமா?')) return;
-      await fetch(`/api/
+      await fetch(`/api/admin/audit-doc-rule/${id}`, { method: 'DELETE' });
+      loadAuditDocRules();
+    }
+
+    async function startAuditWorkspace() {
+      document.getElementById('auditLoginScreen').classList.add('hidden');
+      document.getElementById('auditMainApp').classList.remove('hidden');
+      document.getElementById('auditStaffBadge').innerText = `${currentAuditUser.full_name || currentAuditUser.username} (${currentAuditUser.role_key})`;
+      const todayStr = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+      document.getElementById('baFromDate').value = todayStr;
+      document.getElementById('baToDate').value = todayStr;
+      await loadBranchesDropdowns();
+      loadAuditVisits(1);
+    }
+
+    (function initAuditPage() {
+      currentAuditUser = detectAuditUser();
+      if (currentAuditUser) {
+        startAuditWorkspace();
+      }
+    })();
+  </script>
+</body>
+</html>

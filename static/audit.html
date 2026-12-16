@@ -638,11 +638,13 @@
     let currentReviewVisitId = null;
 
     function getOrCreateDeviceToken() {
-      let tok = localStorage.getItem('mg_device_token');
-      if (!tok) {
-        tok = 'DEV-' + Math.random().toString(36).slice(2, 12).toUpperCase() + '-' + Date.now();
-        localStorage.setItem('mg_device_token', tok);
+      const existingKeys = ['mg_device_token', 'device_token', 'mg_pc_token', 'staff_device_token'];
+      for (const k of existingKeys) {
+        const val = localStorage.getItem(k) || sessionStorage.getItem(k);
+        if (val && val.trim()) return val.trim();
       }
+      const tok = 'DEV-' + Math.random().toString(36).slice(2, 12).toUpperCase() + '-' + Date.now();
+      localStorage.setItem('mg_device_token', tok);
       return tok;
     }
 
@@ -652,19 +654,23 @@
       const p = u.permissions || {};
       if (['HQ_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'MD', 'CEO', 'AUDITOR', 'INTERNAL_AUDITOR'].includes(r)) return true;
       return Boolean(
-        p.can_audit_documents || p.can_view_internal_audit_tab ||
+        p.can_manage_users || p.can_audit_documents || p.can_view_internal_audit_tab ||
         p.can_audit_doc_hub || p.can_audit_branch_form || p.can_audit_hq_monitor
       );
     }
 
     function detectAuditUser() {
-      const keys = ['mg_audit_user', 'currentUser', 'mg_user', 'gold_user', 'staff_user', 'user'];
-      for (const k of keys) {
+      const candidateStores = [sessionStorage, localStorage];
+      for (const store of candidateStores) {
         try {
-          const raw = sessionStorage.getItem(k) || localStorage.getItem(k);
-          if (raw) {
-            const u = JSON.parse(raw);
-            if (u && u.id && hasAuditPermission(u)) return u;
+          for (let i = 0; i < store.length; i++) {
+            const k = store.key(i);
+            const raw = store.getItem(k);
+            if (!raw || !raw.startsWith('{')) continue;
+            const obj = JSON.parse(raw);
+            if (obj && obj.id && (obj.username || obj.full_name) && hasAuditPermission(obj)) {
+              return obj;
+            }
           }
         } catch (e) {}
       }
@@ -703,7 +709,7 @@
         currentAuditUser = u;
         startAuditWorkspace();
       } catch (err) {
-        alert(err.message);
+        alert('❌ ' + err.message);
       } finally {
         btn.disabled = false;
         btn.innerText = '🔓 தணிக்கை மையத்தில் உள்நுழை';

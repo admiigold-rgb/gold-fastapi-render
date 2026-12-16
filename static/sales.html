@@ -4,219 +4,609 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Muthusise Gold — Sales Hub &amp; Daily Business</title>
-  <script src="https://cdn.tailwindcss.com"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;600;700;800;900&display=swap');
-    body { font-family: 'Noto Sans Tamil', sans-serif; background: #f8fafc; color: #0f172a; }
-    .brand-header { background: linear-gradient(135deg, #3b0764 0%, #581c87 60%, #723a91 100%); }
-    .gold-badge { background: linear-gradient(135deg, #facc15 0%, #d4af37 100%); color: #3b0764; }
-    .tab-active { background: #581c87; color: #fde047; border-color: #581c87; }
-    .tab-inactive { background: #ffffff; color: #475569; border-color: #e2e8f0; }
-    @media print { .no-print { display: none !important; } }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Noto Sans Tamil', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      line-height: 1.45;
+    }
+
+    .hidden { display: none !important; }
+    .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .font-sans { font-family: 'Noto Sans Tamil', sans-serif; }
+    .text-right { text-align: right; }
+    .text-center { text-align: center; }
+
+    /* மேல் தலைப்புப் பட்டை */
+    .brand-header {
+      background: linear-gradient(135deg, #3b0764 0%, #581c87 60%, #723a91 100%);
+      color: #ffffff;
+      padding: 14px 18px;
+      box-shadow: 0 4px 14px rgba(59, 7, 100, 0.25);
+    }
+    .header-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-left { display: flex; align-items: center; gap: 12px; }
+    .gold-badge {
+      background: linear-gradient(135deg, #facc15 0%, #d4af37 100%);
+      color: #3b0764;
+      font-weight: 900;
+    }
+    .logo-box {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    }
+    .brand-title { margin: 0; font-size: 17px; font-weight: 900; color: #fde047; letter-spacing: 0.3px; }
+    .brand-sub { margin: 2px 0 0; font-size: 11.5px; color: #e9d5ff; font-weight: 600; }
+
+    .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .staff-pill {
+      padding: 6px 12px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #fde68a;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .btn-home {
+      padding: 6px 12px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .btn-home:hover { background: rgba(255, 255, 255, 0.28); }
+    .btn-logout {
+      padding: 6px 12px;
+      border-radius: 10px;
+      background: #e11d48;
+      border: 1px solid #fb7185;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 900;
+      cursor: pointer;
+    }
+    .btn-logout:hover { background: #be123c; }
+
+    /* பொது Container */
+    .container { max-width: 1320px; margin: 0 auto; padding: 16px; }
+
+    /* வடிகட்டி பட்டை */
+    .filter-card {
+      background: #ffffff;
+      border-radius: 16px;
+      border: 1px solid #ddd6fe;
+      padding: 16px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+      margin-bottom: 16px;
+    }
+    .filter-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+    .field-label {
+      display: block;
+      font-size: 11.5px;
+      font-weight: 800;
+      color: #3b0764;
+      margin-bottom: 5px;
+    }
+    .date-row { display: flex; gap: 6px; }
+    .inp-ctrl {
+      width: 100%;
+      padding: 8px 10px;
+      border: 2px solid #ddd6fe;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #1e1b4b;
+      background: #faf5ff;
+      outline: none;
+    }
+    .inp-ctrl:focus { border-color: #6b21a8; background: #ffffff; }
+    .btn-quick {
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid #c7d2fe;
+      background: #eef2ff;
+      color: #1e1b4b;
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-quick:hover { background: #e0e7ff; }
+    .btn-group { display: flex; gap: 8px; }
+    .btn-refresh {
+      flex: 1;
+      padding: 9px 14px;
+      border-radius: 10px;
+      border: none;
+      background: #581c87;
+      color: #fde047;
+      font-size: 12.5px;
+      font-weight: 900;
+      cursor: pointer;
+    }
+    .btn-refresh:hover { background: #6b21a8; }
+    .btn-excel {
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: none;
+      background: #047857;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .btn-print {
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: none;
+      background: #1e293b;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .meta-bar {
+      margin-top: 12px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #475569;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* தாவல்கள் (Tabs) */
+    .tabs-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .tab-btn {
+      padding: 9px 14px;
+      border-radius: 12px;
+      border: 2px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover { border-color: #7e22ce; color: #581c87; }
+    .tab-btn.tab-active {
+      background: #581c87;
+      color: #fde047;
+      border-color: #581c87;
+      box-shadow: 0 3px 10px rgba(88, 28, 135, 0.25);
+    }
+
+    .loading-banner {
+      background: #fef3c7;
+      border: 1px solid #f59e0b;
+      color: #78350f;
+      padding: 12px;
+      border-radius: 12px;
+      text-align: center;
+      font-size: 12.5px;
+      font-weight: 800;
+      margin-bottom: 16px;
+    }
+
+    /* பிரிவு பெட்டிகள் & அட்டைகள் */
+    .panel-box {
+      background: #ffffff;
+      border-radius: 16px;
+      border: 1px solid #e2e8f0;
+      padding: 16px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+      margin-bottom: 16px;
+    }
+    .panel-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .panel-title { margin: 0; font-size: 14.5px; font-weight: 900; color: #3b0764; }
+    .panel-note { font-size: 11px; font-weight: 700; color: #64748b; }
+
+    .cards-grid-5 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
+    }
+    .mini-card {
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+    }
+    .mini-card.purple { border-color: #e9d5ff; background: #faf5ff; }
+    .mini-card-title { font-size: 11.5px; font-weight: 800; color: #475569; }
+    .mini-card-val { font-size: 16px; font-weight: 900; color: #1e1b4b; margin: 4px 0; }
+    .mini-card-sub { font-size: 10px; font-weight: 600; color: #64748b; }
+
+    .cards-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 14px;
+    }
+    .metric-card {
+      background: #ffffff;
+      border-radius: 16px;
+      border: 1px solid #e2e8f0;
+      padding: 16px;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+    .mc-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+    .mc-title { margin: 0; font-size: 14px; font-weight: 900; color: #3b0764; }
+    .mc-sub { margin: 2px 0 0; font-size: 11px; color: #64748b; font-weight: 600; }
+    .pct-pill { padding: 4px 9px; border-radius: 8px; font-size: 12px; font-weight: 900; }
+    .pill-green { background: #dcfce7; color: #166534; }
+    .pill-amber { background: #fef3c7; color: #92400e; }
+    .pill-red { background: #fee2e2; color: #991b1b; }
+
+    .mc-boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .mc-box { padding: 8px 10px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; }
+    .mc-box.ach { background: #faf5ff; border-color: #e9d5ff; }
+    .mc-box-lbl { font-size: 10px; font-weight: 700; color: #64748b; }
+    .mc-box-val { font-size: 13px; font-weight: 900; color: #0f172a; margin-top: 2px; }
+
+    .prog-track { width: 100%; height: 9px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin-bottom: 8px; }
+    .prog-fill { height: 100%; border-radius: 99px; transition: width 0.4s ease; }
+    .bg-green { background: #16a34a; }
+    .bg-amber { background: #f59e0b; }
+    .bg-red { background: #dc2626; }
+
+    .mc-foot { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: #475569; }
+
+    /* அட்டவணைகள் (Tables) */
+    .table-card {
+      background: #ffffff;
+      border-radius: 16px;
+      border: 1px solid #cbd5e1;
+      overflow: hidden;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+    }
+    .table-banner {
+      background: #311042;
+      color: #ffffff;
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .table-banner h3 { margin: 0; font-size: 14px; font-weight: 900; color: #fde047; }
+    .table-banner p { margin: 2px 0 0; font-size: 11px; color: #e9d5ff; }
+    .table-wrap { width: 100%; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+    thead th {
+      background: #1e293b;
+      color: #ffffff;
+      padding: 10px 8px;
+      font-weight: 800;
+      white-space: nowrap;
+      border-bottom: 2px solid #0f172a;
+    }
+    thead th.cash-col { background: #78350f; color: #fde68a; }
+    tbody td {
+      padding: 9px 8px;
+      border-bottom: 1px solid #e2e8f0;
+      vertical-align: top;
+    }
+    tbody tr:hover { background: #faf5ff; }
+    td.cash-cell { background: #fffbeb; }
+    tr.total-row td {
+      background: #311042;
+      color: #fde047;
+      font-weight: 900;
+      padding: 11px 8px;
+    }
+
+    .cc-badge {
+      display: inline-block;
+      padding: 3px 7px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      font-weight: 900;
+      border: 1px solid transparent;
+    }
+    .cc-ok { background: #dcfce7; color: #14532d; border-color: #86efac; }
+    .cc-yest { background: #e0f2fe; color: #0c4a6e; border-color: #7dd3fc; }
+    .cc-warn { background: #fee2e2; color: #7f1d1d; border-color: #fca5a5; }
+    .cc-open { font-size: 9.5px; font-weight: 700; color: #b45309; margin-top: 3px; }
+
+    .target-inp {
+      width: 100%;
+      min-width: 85px;
+      padding: 6px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      text-align: right;
+      font-weight: 800;
+      font-family: monospace;
+    }
+    .target-inp:focus { border-color: #6b21a8; outline: none; background: #faf5ff; }
+
+    .access-card {
+      border: 1px solid #cbd5e1;
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 12px;
+      background: #ffffff;
+    }
+    .access-checks {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      background: #faf5ff;
+      padding: 10px;
+      border-radius: 10px;
+      margin: 10px 0;
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .br-chip-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+    .br-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .text-green { color: #15803d; }
+    .text-red { color: #dc2626; }
+    .text-purple { color: #581c87; }
+    .text-muted { color: #64748b; font-size: 10px; }
+
+    @media print { .no-print { display: none !important; } body { background: #fff; } }
   </style>
 </head>
-<body class="min-h-screen">
+<body>
 
   <!-- மேல் தலைப்புப் பட்டை -->
-  <header class="brand-header text-white px-4 py-3.5 shadow-lg no-print">
-    <div class="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-3">
-      <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl gold-badge flex items-center justify-center font-black text-xl shadow">🎯</div>
+  <header class="brand-header no-print">
+    <div class="header-inner">
+      <div class="brand-left">
+        <div class="logo-box gold-badge">🎯</div>
         <div>
-          <h1 class="text-base sm:text-lg font-black tracking-wide text-amber-300">MUTHUSISE GOLD — SALES &amp; DAILY BUSINESS HUB</h1>
-          <p class="text-[11px] text-purple-200 font-semibold">குறிப்பிட்ட நாள் பிசினஸ், கிளை கல்லா முடித்த தேதி &amp; 9 மாதாந்திர இலக்குகள்</p>
+          <h1 class="brand-title">MUTHUSISE GOLD — SALES &amp; DAILY BUSINESS HUB</h1>
+          <p class="brand-sub">குறிப்பிட்ட நாள் பிசினஸ், கிளை கல்லா முடித்த தேதி &amp; 9 மாதாந்திர இலக்குகள்</p>
         </div>
       </div>
-      <div class="flex items-center gap-2">
-        <span id="salesStaffBadge" class="px-3 py-1.5 rounded-xl bg-white/10 text-xs font-bold text-amber-200 border border-white/20">Sales User</span>
-        <a href="/" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold text-white border border-white/20">⬅ முகப்பு</a>
-        <button type="button" onclick="logoutFromSales()" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs font-black text-white border border-rose-400 cursor-pointer">🚪 Logout</button>
+      <div class="header-actions">
+        <span id="salesStaffBadge" class="staff-pill">Sales User</span>
+        <a href="/" class="btn-home">⬅ முகப்பு</a>
+        <button type="button" onclick="logoutFromSales()" class="btn-logout">🚪 Logout</button>
       </div>
     </div>
   </header>
 
-  <!-- வடிகட்டி பட்டை -->
-  <section class="max-w-7xl mx-auto px-4 pt-4 no-print">
-    <div class="bg-white rounded-2xl shadow-sm border border-purple-200 p-4 space-y-3">
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+  <div class="container">
+    <!-- வடிகட்டி பட்டை -->
+    <section class="filter-card no-print">
+      <div class="filter-grid">
         <div>
-          <label class="block text-[11px] font-extrabold text-indigo-900 mb-1">📆 குறிப்பிட்ட நாள் (Daily Business Date)</label>
-          <div class="flex gap-1.5">
-            <input type="date" id="filterDailyDate" onchange="onDailyDateChange()" class="flex-1 border-2 border-indigo-200 rounded-xl p-2 text-xs font-black font-mono bg-indigo-50/40" />
-            <button type="button" onclick="setDailyQuick('TODAY')" class="px-2.5 py-1.5 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-950 font-extrabold text-[11px] cursor-pointer">இன்று</button>
-            <button type="button" onclick="setDailyQuick('YESTERDAY')" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-[11px] cursor-pointer">நேற்று</button>
+          <label class="field-label">📆 குறிப்பிட்ட நாள் (Daily Business Date)</label>
+          <div class="date-row">
+            <input type="date" id="filterDailyDate" onchange="onDailyDateChange()" class="inp-ctrl font-mono" />
+            <button type="button" onclick="setDailyQuick('TODAY')" class="btn-quick">இன்று</button>
+            <button type="button" onclick="setDailyQuick('YESTERDAY')" class="btn-quick">நேற்று</button>
           </div>
         </div>
 
         <div>
-          <label class="block text-[11px] font-extrabold text-purple-900 mb-1">📅 மாதாந்திர இலக்கு மாதம் (Target Month)</label>
-          <input type="month" id="filterTargetMonth" onchange="onTargetMonthChange()" class="w-full border-2 border-purple-200 rounded-xl p-2 text-xs font-black font-mono bg-purple-50/40" />
+          <label class="field-label">📅 மாதாந்திர இலக்கு மாதம் (Target Month)</label>
+          <input type="month" id="filterTargetMonth" onchange="onTargetMonthChange()" class="inp-ctrl font-mono" />
         </div>
 
         <div>
-          <label class="block text-[11px] font-extrabold text-purple-900 mb-1">🏪 கிளை தேர்வு (Allowed Branches)</label>
-          <select id="filterSalesBranch" onchange="loadSalesDashboard(false)" class="w-full border-2 border-purple-200 rounded-xl p-2 text-xs font-extrabold text-purple-950 bg-purple-50/40">
+          <label class="field-label">🏪 கிளை தேர்வு (Allowed Branches)</label>
+          <select id="filterSalesBranch" onchange="loadSalesDashboard(false)" class="inp-ctrl">
             <option value="0">🌐 அனுமதிக்கப்பட்ட அனைத்து கிளைகள்</option>
           </select>
         </div>
 
-        <div class="flex items-end gap-2">
-          <button type="button" onclick="loadSalesDashboard(true)" class="flex-1 py-2.5 px-3 rounded-xl bg-purple-900 hover:bg-purple-800 text-amber-300 font-black text-xs shadow cursor-pointer">🔄 புதுப்பி</button>
-          <button type="button" onclick="exportSalesCSV()" class="py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs cursor-pointer" title="Excel CSV">📥 Excel</button>
-          <button type="button" onclick="window.print()" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs cursor-pointer" title="Print">🖨️</button>
+        <div class="btn-group">
+          <button type="button" onclick="loadSalesDashboard(true)" class="btn-refresh">🔄 புதுப்பி</button>
+          <button type="button" onclick="exportSalesCSV()" class="btn-excel" title="Excel CSV">📥 Excel</button>
+          <button type="button" onclick="window.print()" class="btn-print" title="Print">🖨️</button>
         </div>
       </div>
 
-      <div id="salesPeriodMeta" class="text-[11px] font-bold text-slate-600 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-100 flex flex-wrap justify-between gap-2"></div>
-    </div>
-  </section>
+      <div id="salesPeriodMeta" class="meta-bar"></div>
+    </section>
 
-  <main class="max-w-7xl mx-auto px-4 py-4 space-y-4">
     <!-- 5 தாவல்கள் -->
-    <div class="flex flex-wrap gap-2 no-print">
-      <button type="button" id="sTabBtn_DAILY" onclick="switchSalesTab('DAILY')" class="px-4 py-2 rounded-xl border-2 text-xs font-black tab-active cursor-pointer">📆 1. அன்றைய பிசினஸ் &amp; கல்லா நிலை</button>
-      <button type="button" id="sTabBtn_OVERVIEW" onclick="switchSalesTab('OVERVIEW')" class="px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">📊 2. மாதாந்திர இலக்கு &amp; சாதனை</button>
-      <button type="button" id="sTabBtn_RANKING" onclick="switchSalesTab('RANKING')" class="px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">🏆 3. கிளை வாரியான தரவரிசை</button>
-      <button type="button" id="sTabBtn_TARGETS" onclick="switchSalesTab('TARGETS')" class="hidden px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">🎯 4. கிளை இலக்கு நிர்ணயம் (Fix Targets)</button>
-      <button type="button" id="sTabBtn_ACCESS" onclick="switchSalesTab('ACCESS')" class="hidden px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer">🔐 5. யூசர் &amp; கிளை அனுமதி</button>
+    <div class="tabs-bar no-print">
+      <button type="button" id="sTabBtn_DAILY" onclick="switchSalesTab('DAILY')" class="tab-btn tab-active">📆 1. அன்றைய பிசினஸ் &amp; கல்லா நிலை</button>
+      <button type="button" id="sTabBtn_OVERVIEW" onclick="switchSalesTab('OVERVIEW')" class="tab-btn">📊 2. மாதாந்திர இலக்கு &amp; சாதனை</button>
+      <button type="button" id="sTabBtn_RANKING" onclick="switchSalesTab('RANKING')" class="tab-btn">🏆 3. கிளை வாரியான தரவரிசை</button>
+      <button type="button" id="sTabBtn_TARGETS" onclick="switchSalesTab('TARGETS')" class="tab-btn hidden">🎯 4. கிளை இலக்கு நிர்ணயம் (Fix Targets)</button>
+      <button type="button" id="sTabBtn_ACCESS" onclick="switchSalesTab('ACCESS')" class="tab-btn hidden">🔐 5. யூசர் &amp; கிளை அனுமதி</button>
     </div>
 
-    <div id="salesLoadingBanner" class="hidden bg-amber-50 border border-amber-300 text-amber-900 p-4 rounded-2xl text-center font-bold text-xs">
+    <div id="salesLoadingBanner" class="loading-banner hidden">
       ⏳ தினசரி பிசினஸ், கல்லா முடிப்பு நிலை &amp; மாதாந்திர இலக்குகள் கணக்கிடப்படுகின்றன...
     </div>
 
     <!-- தாவல் 1: குறிப்பிட்ட நாளின் பிசினஸ் & கல்லா முடித்த தேதி -->
-    <section id="sTabPanel_DAILY" class="space-y-4">
+    <section id="sTabPanel_DAILY">
       <!-- அன்றைய 9 பிரிவு மொத்த அட்டைகள் -->
-      <div class="bg-white rounded-2xl border border-indigo-200 p-4 shadow-sm space-y-3">
-        <div class="flex flex-wrap justify-between items-center gap-2 border-b border-indigo-100 pb-2">
-          <h3 class="font-black text-indigo-950 text-sm">📆 தேர்ந்தெடுக்கப்பட்ட நாளின் மொத்த பிசினஸ் (<span id="dailyDateHeading" class="font-mono text-purple-800">-</span>)</h3>
-          <span class="text-[11px] font-bold text-slate-500">வட்டி வசூலில் கணக்கு முடிப்பு வட்டி தவிர்க்கப்பட்டுள்ளது</span>
+      <div class="panel-box">
+        <div class="panel-head">
+          <h3 class="panel-title">📆 தேர்ந்தெடுக்கப்பட்ட நாளின் மொத்த பிசினஸ் (<span id="dailyDateHeading" class="font-mono text-purple">-</span>)</h3>
+          <span class="panel-note">வட்டி வசூலில் கணக்கு முடிப்பு வட்டி தவிர்க்கப்பட்டுள்ளது</span>
         </div>
-        <div id="dailySummaryCardsGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5"></div>
+        <div id="dailySummaryCardsGrid" class="cards-grid-5"></div>
       </div>
 
       <!-- தேர்ந்தெடுக்கப்பட்ட மாதத்தின் 9 பிரிவு மொத்த விற்பனை சுருக்கம் -->
-      <div class="bg-white rounded-2xl border border-purple-200 p-4 shadow-sm space-y-3">
-        <div class="flex flex-wrap justify-between items-center gap-2 border-b border-purple-100 pb-2">
-          <h3 class="font-black text-purple-950 text-sm">📅 தேர்ந்தெடுக்கப்பட்ட மாதத்தின் மொத்த விற்பனை &amp; சாதனை (<span id="dailyTabMonthHeading" class="font-mono text-indigo-800">-</span>)</h3>
-          <button type="button" onclick="switchSalesTab('OVERVIEW')" class="px-3 py-1 rounded-lg bg-purple-100 hover:bg-purple-200 text-purple-950 font-extrabold text-[11px] cursor-pointer">📊 இலக்கு vs சாதனை முழு விபரம் ➔</button>
+      <div class="panel-box">
+        <div class="panel-head">
+          <h3 class="panel-title">📅 தேர்ந்தெடுக்கப்பட்ட மாதத்தின் மொத்த விற்பனை &amp; சாதனை (<span id="dailyTabMonthHeading" class="font-mono text-purple">-</span>)</h3>
+          <button type="button" onclick="switchSalesTab('OVERVIEW')" class="btn-quick">📊 இலக்கு vs சாதனை முழு விபரம் ➔</button>
         </div>
-        <div id="dailyTabMonthlyCardsGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5"></div>
+        <div id="dailyTabMonthlyCardsGrid" class="cards-grid-5"></div>
       </div>
 
       <!-- கிளை வாரியான அன்றைய பிசினஸ் + கல்லா முடித்த தேதி அட்டவணை -->
-      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="px-4 py-3 bg-indigo-950 text-white flex flex-wrap justify-between items-center gap-2">
+      <div class="table-card">
+        <div class="table-banner">
           <div>
-            <h3 class="font-black text-amber-300 text-sm">🏪 கிளை வாரியான அன்றைய பிசினஸ் &amp; கல்லா முடித்த தேதி (<span id="dailyTableDateLabel">-</span>)</h3>
-            <p class="text-[11px] text-indigo-200">ஒவ்வொரு கிளையும் எந்தத் தேதி வரை கல்லாவை முடித்துள்ளார்கள் (Cash Closed Upto) மற்றும் அன்றைய 9 பிரிவு வியாபாரம்</p>
+            <h3>🏪 கிளை வாரியான அன்றைய பிசினஸ் &amp; கல்லா முடித்த தேதி (<span id="dailyTableDateLabel">-</span>)</h3>
+            <p>ஒவ்வொரு கிளையும் எந்தத் தேதி வரை கல்லாவை முடித்துள்ளார்கள் (Cash Closed Upto) மற்றும் அன்றைய 9 பிரிவு வியாபாரம்</p>
           </div>
         </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-[11px] text-left">
-            <thead class="bg-slate-800 text-white">
+        <div class="table-wrap">
+          <table>
+            <thead>
               <tr>
-                <th class="p-2.5 min-w-[135px]">கிளை (Branch)</th>
-                <th class="p-2.5 min-w-[145px] bg-amber-900/60 text-amber-200">🔐 கல்லா முடித்த தேதி</th>
-                <th class="p-2.5 text-right">1. புதிய கடன்</th>
-                <th class="p-2.5 text-right">2. வட்டி வசூல்*</th>
-                <th class="p-2.5 text-right">3. கடன் இருப்பு மாற்றம்</th>
-                <th class="p-2.5 text-right">4. நகை வாங்குதல்</th>
-                <th class="p-2.5 text-right">5. நகை விற்பனை</th>
-                <th class="p-2.5 text-right">6. GSS</th>
-                <th class="p-2.5 text-right">7. RD</th>
-                <th class="p-2.5 text-right">8. SI / FD</th>
-                <th class="p-2.5 text-right">9. புதிய வாடிக்கை</th>
+                <th style="text-align:left;min-width:140px;">கிளை (Branch)</th>
+                <th class="cash-col" style="text-align:left;min-width:155px;">🔐 கல்லா முடித்த தேதி</th>
+                <th class="text-right">1. புதிய கடன்</th>
+                <th class="text-right">2. வட்டி வசூல்*</th>
+                <th class="text-right">3. கடன் இருப்பு மாற்றம்</th>
+                <th class="text-right">4. நகை வாங்குதல்</th>
+                <th class="text-right">5. நகை விற்பனை</th>
+                <th class="text-right">6. GSS</th>
+                <th class="text-right">7. RD</th>
+                <th class="text-right">8. SI / FD</th>
+                <th class="text-right">9. புதிய வாடிக்கை</th>
               </tr>
             </thead>
-            <tbody id="dailyBranchTableBody" class="divide-y divide-slate-200 font-mono"></tbody>
+            <tbody id="dailyBranchTableBody" class="font-mono"></tbody>
           </table>
         </div>
       </div>
     </section>
 
     <!-- தாவல் 2: மாதாந்திர 9 விற்பனை இலக்குகள் -->
-    <section id="sTabPanel_OVERVIEW" class="hidden space-y-4">
-      <div id="nineMetricsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    <section id="sTabPanel_OVERVIEW" class="hidden">
+      <div id="nineMetricsGrid" class="cards-grid-3"></div>
     </section>
 
     <!-- தாவல் 3: மாதாந்திர கிளை வாரியான முழு ஒப்பீட்டு அட்டவணை -->
-    <section id="sTabPanel_RANKING" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-      <div class="px-4 py-3 bg-purple-50 border-b border-purple-100 flex justify-between items-center">
-        <h3 class="font-black text-purple-950 text-sm">🏆 மாதாந்திர கிளை வாரியான 9 பிரிவு சாதனை &amp; தரவரிசை</h3>
-        <span class="text-[11px] font-bold text-purple-700">இலக்கு எட்டிய சதவீதத்தின் அடிப்படையில் வரிசைப்படுத்தப்பட்டுள்ளது</span>
+    <section id="sTabPanel_RANKING" class="table-card hidden">
+      <div class="table-banner">
+        <div>
+          <h3>🏆 மாதாந்திர கிளை வாரியான 9 பிரிவு சாதனை &amp; தரவரிசை</h3>
+          <p>இலக்கு எட்டிய சதவீதத்தின் அடிப்படையில் வரிசைப்படுத்தப்பட்டுள்ளது</p>
+        </div>
       </div>
-      <div class="overflow-x-auto">
-        <table class="w-full text-[11px] text-left">
-          <thead class="bg-slate-800 text-white">
+      <div class="table-wrap">
+        <table>
+          <thead>
             <tr>
-              <th class="p-2">Rank</th>
-              <th class="p-2">கிளை</th>
-              <th class="p-2 bg-amber-900/60 text-amber-200">🔐 கல்லா முடித்த தேதி</th>
-              <th class="p-2 text-right">1. புதிய கடன்</th>
-              <th class="p-2 text-right">2. வட்டி வசூல்*</th>
-              <th class="p-2 text-right">3. கடன் இருப்பு உயர்வு</th>
-              <th class="p-2 text-right">4. நகை வாங்குதல்</th>
-              <th class="p-2 text-right">5. நகை விற்பனை</th>
-              <th class="p-2 text-right">6. GSS</th>
-              <th class="p-2 text-right">7. RD</th>
-              <th class="p-2 text-right">8. SI / FD</th>
-              <th class="p-2 text-right">9. புதிய வாடிக்கை</th>
-              <th class="p-2 text-right">சாதனை %</th>
+              <th style="text-align:left;">Rank</th>
+              <th style="text-align:left;">கிளை</th>
+              <th class="cash-col" style="text-align:left;">🔐 கல்லா முடித்த தேதி</th>
+              <th class="text-right">1. புதிய கடன்</th>
+              <th class="text-right">2. வட்டி வசூல்*</th>
+              <th class="text-right">3. கடன் இருப்பு உயர்வு</th>
+              <th class="text-right">4. நகை வாங்குதல்</th>
+              <th class="text-right">5. நகை விற்பனை</th>
+              <th class="text-right">6. GSS</th>
+              <th class="text-right">7. RD</th>
+              <th class="text-right">8. SI / FD</th>
+              <th class="text-right">9. புதிய வாடிக்கை</th>
+              <th class="text-right">சாதனை %</th>
             </tr>
           </thead>
-          <tbody id="salesRankingBody" class="divide-y divide-slate-200 font-mono"></tbody>
+          <tbody id="salesRankingBody" class="font-mono"></tbody>
         </table>
       </div>
-      <div class="px-4 py-2 bg-slate-50 text-[10px] font-bold text-slate-500">
+      <div style="padding:10px 14px;background:#f8fafc;font-size:10.5px;font-weight:700;color:#64748b;">
         * குறிப்பு: «2. வட்டி வசூல்» பிரிவில் கணக்கு முடிக்கும்போது (Loan Closure) பெறப்பட்ட வட்டி சேர்க்கப்படவில்லை.
       </div>
     </section>
 
     <!-- தாவல் 4: கிளை இலக்கு நிர்ணயம் (Fix Targets Form) -->
-    <section id="sTabPanel_TARGETS" class="hidden bg-white rounded-2xl border border-purple-200 shadow-sm overflow-hidden">
-      <div class="px-4 py-3 bg-purple-900 text-white flex flex-wrap justify-between items-center gap-2">
+    <section id="sTabPanel_TARGETS" class="table-card hidden">
+      <div class="table-banner">
         <div>
-          <h3 class="font-black text-amber-300 text-sm">🎯 கிளை வாரியான 9 விற்பனை இலக்குகள் நிர்ணயம் (<span id="targetMonthHeading">-</span>)</h3>
-          <p class="text-[11px] text-purple-200">அனைத்து கிளைகளுக்கும் இலக்குகளை உள்ளிட்டு ஒரே கிளிக்கில் சேமிக்கவும்</p>
+          <h3>🎯 கிளை வாரியான 9 விற்பனை இலக்குகள் நிர்ணயம் (<span id="targetMonthHeading">-</span>)</h3>
+          <p>அனைத்து கிளைகளுக்கும் இலக்குகளை உள்ளிட்டு ஒரே கிளிக்கில் சேமிக்கவும்</p>
         </div>
-        <div class="flex gap-2">
-          <button type="button" onclick="copyPreviousMonthTargets()" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs border border-white/25 cursor-pointer">📋 கடந்த மாத இலக்கை நகலெடு</button>
-          <button type="button" onclick="saveAllBranchTargets()" class="px-4 py-1.5 rounded-xl gold-badge font-black text-xs shadow cursor-pointer">💾 இலக்குகளைச் சேமி (Save Targets)</button>
+        <div class="btn-group">
+          <button type="button" onclick="copyPreviousMonthTargets()" class="btn-home" style="cursor:pointer;">📋 கடந்த மாத இலக்கை நகலெடு</button>
+          <button type="button" onclick="saveAllBranchTargets()" class="gold-badge" style="padding:7px 14px;border-radius:10px;border:none;font-size:12px;cursor:pointer;">💾 இலக்குகளைச் சேமி</button>
         </div>
       </div>
 
-      <div class="overflow-x-auto">
-        <table class="w-full text-[11px] text-left">
-          <thead class="bg-slate-100 text-slate-800 font-extrabold border-b">
+      <div class="table-wrap">
+        <table>
+          <thead>
             <tr>
-              <th class="p-2 min-w-[140px]">கிளை (Branch)</th>
-              <th class="p-2 min-w-[105px]">1. புதிய நகைக்கடன் (₹)</th>
-              <th class="p-2 min-w-[105px]">2. வட்டி வசூல்* (₹)</th>
-              <th class="p-2 min-w-[105px]">3. கடன் இருப்பு உயர்வு (₹)</th>
-              <th class="p-2 min-w-[105px]">4. நகை வாங்குதல் (₹)</th>
-              <th class="p-2 min-w-[105px]">5. நகை விற்பனை (₹)</th>
-              <th class="p-2 min-w-[100px]">6. GSS சேமிப்பு (₹)</th>
-              <th class="p-2 min-w-[100px]">7. RD சேமிப்பு (₹)</th>
-              <th class="p-2 min-w-[100px]">8. SI / FD (₹)</th>
-              <th class="p-2 min-w-[85px]">9. புதிய வாடிக்கை (Nos)</th>
+              <th style="text-align:left;min-width:140px;">கிளை (Branch)</th>
+              <th>1. புதிய நகைக்கடன் (₹)</th>
+              <th>2. வட்டி வசூல்* (₹)</th>
+              <th>3. கடன் இருப்பு உயர்வு (₹)</th>
+              <th>4. நகை வாங்குதல் (₹)</th>
+              <th>5. நகை விற்பனை (₹)</th>
+              <th>6. GSS சேமிப்பு (₹)</th>
+              <th>7. RD சேமிப்பு (₹)</th>
+              <th>8. SI / FD (₹)</th>
+              <th>9. புதிய வாடிக்கை</th>
             </tr>
           </thead>
-          <tbody id="targetEditorBody" class="divide-y divide-slate-200"></tbody>
+          <tbody id="targetEditorBody"></tbody>
         </table>
       </div>
     </section>
 
     <!-- தாவல் 5: Admin-க்கான யூசர் & கிளை அனுமதி கட்டுப்பாடு -->
-    <section id="sTabPanel_ACCESS" class="hidden bg-white rounded-2xl border border-indigo-200 shadow-sm overflow-hidden">
-      <div class="px-4 py-3 bg-indigo-950 text-white">
-        <h3 class="font-black text-amber-300 text-sm">🔐 Sales பக்கத்திற்கான யூசர் &amp; கிளை வாரியான அனுமதி கட்டுப்பாடு (Admin Only)</h3>
-        <p class="text-[11px] text-indigo-200">எந்தப் பணியாளர் Sales பக்கத்தைத் திறக்கலாம், யார் டார்கெட் நிர்ணயிக்கலாம், மற்றும் எந்தெந்தக் கிளைகளின் விவரங்களை மட்டும் பார்க்கலாம் என்பதை இங்கே அமைக்கவும்.</p>
+    <section id="sTabPanel_ACCESS" class="panel-box hidden">
+      <div class="panel-head">
+        <div>
+          <h3 class="panel-title">🔐 Sales பக்கத்திற்கான யூசர் &amp; கிளை வாரியான அனுமதி கட்டுப்பாடு (Admin Only)</h3>
+          <p class="panel-note">எந்தப் பணியாளர் Sales பக்கத்தைத் திறக்கலாம், யார் டார்கெட் நிர்ணயிக்கலாம், மற்றும் எந்தெந்தக் கிளைகளின் விவரங்களை மட்டும் பார்க்கலாம் என்பதை இங்கே அமைக்கவும்.</p>
+        </div>
       </div>
-      <div id="staffAccessListContainer" class="divide-y divide-slate-200 p-4 space-y-3"></div>
+      <div id="staffAccessListContainer"></div>
     </section>
-  </main>
+  </div>
 
   <script>
     let latestSalesData = null;
@@ -288,15 +678,15 @@
     }
 
     window.addEventListener('pagehide', () => {
-      const mainEl = document.querySelector('main');
-      if (mainEl) mainEl.style.visibility = 'hidden';
+      const cont = document.querySelector('.container');
+      if (cont) cont.style.visibility = 'hidden';
     });
 
     window.addEventListener('pageshow', () => {
       const u = enforceSalesGuard();
       if (u) {
-        const mainEl = document.querySelector('main');
-        if (mainEl) mainEl.style.visibility = 'visible';
+        const cont = document.querySelector('.container');
+        if (cont) cont.style.visibility = 'visible';
       }
     });
 
@@ -314,24 +704,24 @@
 
     function formatCashCloseBadge(cc) {
       if (!cc || !cc.last_closed_date) {
-        return `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-sans font-extrabold text-[10px]">⚠️ இதுவரை கல்லா முடியவில்லை</span>`;
+        return `<span class="cc-badge cc-warn font-sans">⚠️ இதுவரை கல்லா முடியவில்லை</span>`;
       }
       const behind = Number(cc.days_behind || 0);
-      let badgeCls = 'bg-emerald-100 text-emerald-900 border-emerald-300';
+      let badgeCls = 'cc-ok';
       let statusNote = '✅ அப்டேட்';
       if (behind === 1) {
-        badgeCls = 'bg-sky-100 text-sky-900 border-sky-300';
+        badgeCls = 'cc-yest';
         statusNote = 'நேற்று வரை';
       } else if (behind >= 2) {
-        badgeCls = 'bg-rose-100 text-rose-900 border-rose-300';
+        badgeCls = 'cc-warn';
         statusNote = `⚠️ ${behind} நாள் நிலுவை`;
       }
       const openTxt = cc.latest_open_date && cc.latest_open_date > cc.last_closed_date
-        ? `<div class="text-[9px] font-sans font-bold text-amber-700 mt-0.5">திறந்துள்ளது: ${cc.latest_open_date}</div>`
+        ? `<div class="cc-open font-sans">திறந்துள்ளது: ${cc.latest_open_date}</div>`
         : '';
       return `
-        <div class="inline-block px-2 py-0.5 rounded border ${badgeCls} font-mono font-black text-[10.5px]">
-          ${cc.last_closed_date} <span class="font-sans font-bold text-[9.5px]">(${statusNote})</span>
+        <div class="cc-badge ${badgeCls} font-mono">
+          ${cc.last_closed_date} <span class="font-sans">(${statusNote})</span>
         </div>
         ${openTxt}
       `;
@@ -366,9 +756,7 @@
         const btn = document.getElementById('sTabBtn_' + k);
         const panel = document.getElementById('sTabPanel_' + k);
         if (btn && !btn.classList.contains('hidden')) {
-          btn.className = (k === tabKey)
-            ? 'px-4 py-2 rounded-xl border-2 text-xs font-black tab-active cursor-pointer'
-            : 'px-4 py-2 rounded-xl border-2 text-xs font-black tab-inactive cursor-pointer';
+          btn.className = (k === tabKey) ? 'tab-btn tab-active' : 'tab-btn';
         }
         if (panel) panel.classList.toggle('hidden', k !== tabKey);
       });
@@ -421,8 +809,8 @@
       const meta = d.meta || {};
       document.getElementById('salesStaffBadge').innerText = `${perm.full_name} (${perm.role_key})`;
       document.getElementById('salesPeriodMeta').innerHTML = `
-        <span>📆 தேர்வு செய்த நாள்: <b class="text-indigo-900 font-mono">${meta.selected_date}</b></span>
-        <span>📅 மாதாந்திர காலம்: <b class="text-purple-900 font-mono">${meta.month_start} முதல் ${meta.month_end}</b> (மீதமுள்ள நாட்கள்: <b>${meta.remaining_days}</b>)</span>
+        <span>📆 தேர்வு செய்த நாள்: <b class="text-purple font-mono">${meta.selected_date}</b></span>
+        <span>📅 மாதாந்திர காலம்: <b class="text-purple font-mono">${meta.month_start} முதல் ${meta.month_end}</b> (மீதமுள்ள நாட்கள்: <b>${meta.remaining_days}</b>)</span>
       `;
       document.getElementById('dailyDateHeading').innerText = meta.selected_date;
       if (meta.selected_date) document.getElementById('filterDailyDate').value = meta.selected_date;
@@ -450,13 +838,13 @@
       document.getElementById('dailySummaryCardsGrid').innerHTML = METRIC_META.map(m => {
         const val = Number(dSum[m.key] || 0);
         const valCls = m.key === 'loan_portfolio_growth'
-          ? (val >= 0 ? 'text-emerald-700' : 'text-rose-600')
-          : 'text-purple-950';
+          ? (val >= 0 ? 'text-green' : 'text-red')
+          : 'text-purple';
         return `
-          <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/70">
-            <div class="text-[11px] font-extrabold text-slate-600">${m.title}</div>
-            <div class="font-mono font-black text-sm sm:text-base ${valCls} mt-1">${fmtVal(val, m.isCount)}</div>
-            <div class="text-[9.5px] font-semibold text-slate-400 mt-0.5">${m.sub}</div>
+          <div class="mini-card">
+            <div class="mini-card-title">${m.title}</div>
+            <div class="mini-card-val font-mono ${valCls}">${fmtVal(val, m.isCount)}</div>
+            <div class="mini-card-sub">${m.sub}</div>
           </div>
         `;
       }).join('');
@@ -483,37 +871,37 @@
         const cellD = (obj, isCnt = false) => {
           const v = Number(obj.value || 0);
           const vTxt = isCnt ? v : v.toLocaleString('en-IN');
-          return `<div class="font-bold text-slate-900">${vTxt}</div><div class="text-[9px] font-sans text-slate-400">${obj.extra}</div>`;
+          return `<div style="font-weight:800;color:#0f172a;">${vTxt}</div><div class="text-muted font-sans">${obj.extra}</div>`;
         };
         const aumVal = Number(mt.loan_portfolio_growth.value || 0);
 
         return `
-          <tr class="hover:bg-indigo-50/50">
-            <td class="p-2.5 font-sans font-extrabold text-purple-950">${r.branch_name} <span class="text-[9px] text-slate-400">(${r.branch_code})</span></td>
-            <td class="p-2.5 bg-amber-50/40">${formatCashCloseBadge(r.cash_close_info)}</td>
-            <td class="p-2.5 text-right">${cellD(mt.new_gold_loan)}</td>
-            <td class="p-2.5 text-right text-emerald-700">${cellD(mt.regular_interest)}</td>
-            <td class="p-2.5 text-right"><div class="font-bold ${aumVal >= 0 ? 'text-emerald-700' : 'text-rose-600'}">${aumVal.toLocaleString('en-IN')}</div><div class="text-[9px] font-sans text-slate-400">${mt.loan_portfolio_growth.extra}</div></td>
-            <td class="p-2.5 text-right">${cellD(mt.gold_purchase)}</td>
-            <td class="p-2.5 text-right">${cellD(mt.gold_sales)}</td>
-            <td class="p-2.5 text-right">${cellD(mt.gss_scheme)}</td>
-            <td class="p-2.5 text-right">${cellD(mt.rd_scheme)}</td>
-            <td class="p-2.5 text-right">${cellD(mt.si_scheme)}</td>
-            <td class="p-2.5 text-right font-bold">${cellD(mt.new_customers, true)}</td>
+          <tr>
+            <td class="font-sans" style="font-weight:800;color:#3b0764;">${r.branch_name} <span class="text-muted">(${r.branch_code})</span></td>
+            <td class="cash-cell">${formatCashCloseBadge(r.cash_close_info)}</td>
+            <td class="text-right">${cellD(mt.new_gold_loan)}</td>
+            <td class="text-right text-green">${cellD(mt.regular_interest)}</td>
+            <td class="text-right"><div style="font-weight:800;" class="${aumVal >= 0 ? 'text-green' : 'text-red'}">${aumVal.toLocaleString('en-IN')}</div><div class="text-muted font-sans">${mt.loan_portfolio_growth.extra}</div></td>
+            <td class="text-right">${cellD(mt.gold_purchase)}</td>
+            <td class="text-right">${cellD(mt.gold_sales)}</td>
+            <td class="text-right">${cellD(mt.gss_scheme)}</td>
+            <td class="text-right">${cellD(mt.rd_scheme)}</td>
+            <td class="text-right">${cellD(mt.si_scheme)}</td>
+            <td class="text-right">${cellD(mt.new_customers, true)}</td>
           </tr>
         `;
       }).join('') + `
-        <tr class="bg-indigo-950 text-amber-300 font-black">
-          <td class="p-2.5 font-sans" colspan="2">அன்றைய மொத்தம் (${meta.selected_date})</td>
-          <td class="p-2.5 text-right">${totDLoan.toLocaleString('en-IN')}</td>
-          <td class="p-2.5 text-right">${totDInt.toLocaleString('en-IN')}</td>
-          <td class="p-2.5 text-right">${totDAum.toLocaleString('en-IN')}</td>
-          <td class="p-2.5 text-right">${totDGp.toLocaleString('en-IN')}</td>
-          <td class="p-2.5 text-right">${totDGs.toLocaleString('en-IN')}</td>
-          <td class="p-2.5 text-right">${totDGss.toLocaleString('en-IN')}</td>
-          <td class="p-2.5 text-right">${totDRd.toLocaleString('en-IN')}</td>
-          <td class="p-2.5 text-right">${totDSi.toLocaleString('en-IN')}</td>
-          <td class="p-2.5 text-right">${totDCust}</td>
+        <tr class="total-row">
+          <td class="font-sans" colspan="2">அன்றைய மொத்தம் (${meta.selected_date})</td>
+          <td class="text-right">${totDLoan.toLocaleString('en-IN')}</td>
+          <td class="text-right">${totDInt.toLocaleString('en-IN')}</td>
+          <td class="text-right">${totDAum.toLocaleString('en-IN')}</td>
+          <td class="text-right">${totDGp.toLocaleString('en-IN')}</td>
+          <td class="text-right">${totDGs.toLocaleString('en-IN')}</td>
+          <td class="text-right">${totDGss.toLocaleString('en-IN')}</td>
+          <td class="text-right">${totDRd.toLocaleString('en-IN')}</td>
+          <td class="text-right">${totDSi.toLocaleString('en-IN')}</td>
+          <td class="text-right">${totDCust}</td>
         </tr>
       `;
 
@@ -526,10 +914,10 @@
           const val = Number(sObj.achieved || 0);
           const pctTxt = Number(sObj.target || 0) > 0 ? ` (${Number(sObj.pct || 0).toFixed(1)}%)` : '';
           return `
-            <div class="p-3 rounded-xl border border-purple-100 bg-purple-50/40">
-              <div class="text-[11px] font-extrabold text-purple-900">${m.title}</div>
-              <div class="font-mono font-black text-sm sm:text-base text-indigo-950 mt-1">${fmtVal(val, m.isCount)}</div>
-              <div class="text-[9.5px] font-bold text-slate-500 mt-0.5">மாத மொத்தம்${pctTxt}</div>
+            <div class="mini-card purple">
+              <div class="mini-card-title text-purple">${m.title}</div>
+              <div class="mini-card-val font-mono">${fmtVal(val, m.isCount)}</div>
+              <div class="mini-card-sub">மாத மொத்தம்${pctTxt}</div>
             </div>
           `;
         }).join('');
@@ -543,38 +931,38 @@
       grid.innerHTML = METRIC_META.map(m => {
         const s = sum[m.key] || { target: 0, achieved: 0, pct: 0, shortfall: 0 };
         const pctClamped = Math.min(100, Math.max(0, Number(s.pct || 0)));
-        const barColor = s.pct >= 100 ? 'bg-emerald-600' : (s.pct >= 70 ? 'bg-amber-500' : 'bg-rose-600');
-        const badgeColor = s.pct >= 100 ? 'bg-emerald-100 text-emerald-800' : (s.pct >= 70 ? 'bg-amber-100 text-amber-900' : 'bg-rose-100 text-rose-800');
+        const barColor = s.pct >= 100 ? 'bg-green' : (s.pct >= 70 ? 'bg-amber' : 'bg-red');
+        const badgeColor = s.pct >= 100 ? 'pill-green' : (s.pct >= 70 ? 'pill-amber' : 'pill-red');
         const dailyReq = s.shortfall > 0 && meta.remaining_days > 0 ? Math.ceil(s.shortfall / remDays) : 0;
 
         return `
-          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2.5">
-            <div class="flex justify-between items-start gap-2">
+          <div class="metric-card">
+            <div class="mc-top">
               <div>
-                <h4 class="font-black text-purple-950 text-sm">${m.title}</h4>
-                <p class="text-[11px] font-semibold text-slate-500">${m.sub}</p>
+                <h4 class="mc-title">${m.title}</h4>
+                <p class="mc-sub">${m.sub}</p>
               </div>
-              <span class="px-2.5 py-1 rounded-lg font-mono font-black text-xs ${badgeColor}">${Number(s.pct || 0).toFixed(1)}%</span>
+              <span class="pct-pill font-mono ${badgeColor}">${Number(s.pct || 0).toFixed(1)}%</span>
             </div>
 
-            <div class="grid grid-cols-2 gap-2 pt-1 text-xs">
-              <div class="bg-slate-50 p-2 rounded-xl border border-slate-100">
-                <div class="text-[10px] font-bold text-slate-500">மாத இலக்கு (Target)</div>
-                <div class="font-mono font-black text-slate-800 mt-0.5">${fmtVal(s.target, m.isCount)}</div>
+            <div class="mc-boxes">
+              <div class="mc-box">
+                <div class="mc-box-lbl">மாத இலக்கு (Target)</div>
+                <div class="mc-box-val font-mono">${fmtVal(s.target, m.isCount)}</div>
               </div>
-              <div class="bg-purple-50/70 p-2 rounded-xl border border-purple-100">
-                <div class="text-[10px] font-bold text-purple-700">மாத சாதனை (Achieved)</div>
-                <div class="font-mono font-black text-purple-950 mt-0.5">${fmtVal(s.achieved, m.isCount)}</div>
+              <div class="mc-box ach">
+                <div class="mc-box-lbl text-purple">மாத சாதனை (Achieved)</div>
+                <div class="mc-box-val font-mono text-purple">${fmtVal(s.achieved, m.isCount)}</div>
               </div>
             </div>
 
-            <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
-              <div class="h-full ${barColor} transition-all duration-500" style="width:${pctClamped}%"></div>
+            <div class="prog-track">
+              <div class="prog-fill ${barColor}" style="width:${pctClamped}%"></div>
             </div>
 
-            <div class="flex justify-between items-center text-[11px] font-bold text-slate-600 pt-0.5">
-              <span>மீதி இலக்கு: <b class="text-slate-900">${fmtVal(s.shortfall, m.isCount)}</b></span>
-              ${dailyReq > 0 ? `<span class="text-indigo-700">தினசரி தேவை: <b>${fmtVal(dailyReq, m.isCount)}</b></span>` : '<span class="text-emerald-700">✅ இலக்கு எட்டப்பட்டது</span>'}
+            <div class="mc-foot">
+              <span>மீதி இலக்கு: <b>${fmtVal(s.shortfall, m.isCount)}</b></span>
+              ${dailyReq > 0 ? `<span class="text-purple">தினசரி தேவை: <b>${fmtVal(dailyReq, m.isCount)}</b></span>` : '<span class="text-green">✅ இலக்கு எட்டப்பட்டது</span>'}
             </div>
           </div>
         `;
@@ -589,23 +977,23 @@
           const t = Number(obj.target || 0);
           const aTxt = isCnt ? a : a.toLocaleString('en-IN');
           const tTxt = t > 0 ? (isCnt ? ` / ${t}` : ` / ${t.toLocaleString('en-IN')}`) : '';
-          return `<div class="font-bold text-slate-900">${aTxt}</div><div class="text-[9px] font-sans text-slate-400">${tTxt || obj.extra}</div>`;
+          return `<div style="font-weight:800;color:#0f172a;">${aTxt}</div><div class="text-muted font-sans">${tTxt || obj.extra}</div>`;
         };
         return `
-          <tr class="hover:bg-purple-50/60">
-            <td class="p-2 font-black text-purple-900">#${idx + 1}</td>
-            <td class="p-2 font-sans font-extrabold text-purple-950">${r.branch_name} <span class="text-[9px] text-slate-400">(${r.branch_code})</span></td>
-            <td class="p-2 bg-amber-50/40">${formatCashCloseBadge(r.cash_close_info)}</td>
-            <td class="p-2 text-right">${cell(mt.new_gold_loan)}</td>
-            <td class="p-2 text-right">${cell(mt.regular_interest)}</td>
-            <td class="p-2 text-right">${cell(mt.loan_portfolio_growth)}</td>
-            <td class="p-2 text-right">${cell(mt.gold_purchase)}</td>
-            <td class="p-2 text-right">${cell(mt.gold_sales)}</td>
-            <td class="p-2 text-right">${cell(mt.gss_scheme)}</td>
-            <td class="p-2 text-right">${cell(mt.rd_scheme)}</td>
-            <td class="p-2 text-right">${cell(mt.si_scheme)}</td>
-            <td class="p-2 text-right">${cell(mt.new_customers, true)}</td>
-            <td class="p-2 text-right font-black ${r.overall_pct >= 100 ? 'text-emerald-700' : 'text-indigo-700'}">${r.overall_pct}%</td>
+          <tr>
+            <td style="font-weight:900;color:#581c87;">#${idx + 1}</td>
+            <td class="font-sans" style="font-weight:800;color:#3b0764;">${r.branch_name} <span class="text-muted">(${r.branch_code})</span></td>
+            <td class="cash-cell">${formatCashCloseBadge(r.cash_close_info)}</td>
+            <td class="text-right">${cell(mt.new_gold_loan)}</td>
+            <td class="text-right">${cell(mt.regular_interest)}</td>
+            <td class="text-right">${cell(mt.loan_portfolio_growth)}</td>
+            <td class="text-right">${cell(mt.gold_purchase)}</td>
+            <td class="text-right">${cell(mt.gold_sales)}</td>
+            <td class="text-right">${cell(mt.gss_scheme)}</td>
+            <td class="text-right">${cell(mt.rd_scheme)}</td>
+            <td class="text-right">${cell(mt.si_scheme)}</td>
+            <td class="text-right">${cell(mt.new_customers, true)}</td>
+            <td class="text-right ${r.overall_pct >= 100 ? 'text-green' : 'text-purple'}" style="font-weight:900;">${r.overall_pct}%</td>
           </tr>
         `;
       }).join('');
@@ -616,19 +1004,19 @@
       tBody.innerHTML = sortedById.map(r => {
         const mt = r.metrics;
         const inp = (field, val, step = '100') =>
-          `<input type="number" step="${step}" data-branch="${r.branch_id}" data-field="${field}" value="${Number(val || 0)}" class="target-inp w-full border border-slate-300 rounded-lg px-2 py-1.5 font-mono font-bold text-right focus:border-purple-700 outline-none" />`;
+          `<input type="number" step="${step}" data-branch="${r.branch_id}" data-field="${field}" value="${Number(val || 0)}" class="target-inp" />`;
         return `
-          <tr class="hover:bg-purple-50/40">
-            <td class="p-2 font-extrabold text-purple-950">${r.branch_name} (${r.branch_code})</td>
-            <td class="p-1.5">${inp('new_gold_loan_target', mt.new_gold_loan.target)}</td>
-            <td class="p-1.5">${inp('regular_interest_target', mt.regular_interest.target)}</td>
-            <td class="p-1.5">${inp('loan_portfolio_growth_target', mt.loan_portfolio_growth.target)}</td>
-            <td class="p-1.5">${inp('gold_purchase_target', mt.gold_purchase.target)}</td>
-            <td class="p-1.5">${inp('gold_sales_target', mt.gold_sales.target)}</td>
-            <td class="p-1.5">${inp('gss_scheme_target', mt.gss_scheme.target)}</td>
-            <td class="p-1.5">${inp('rd_scheme_target', mt.rd_scheme.target)}</td>
-            <td class="p-1.5">${inp('si_scheme_target', mt.si_scheme.target)}</td>
-            <td class="p-1.5">${inp('new_customers_target', mt.new_customers.target, '1')}</td>
+          <tr>
+            <td style="font-weight:800;color:#3b0764;">${r.branch_name} (${r.branch_code})</td>
+            <td>${inp('new_gold_loan_target', mt.new_gold_loan.target)}</td>
+            <td>${inp('regular_interest_target', mt.regular_interest.target)}</td>
+            <td>${inp('loan_portfolio_growth_target', mt.loan_portfolio_growth.target)}</td>
+            <td>${inp('gold_purchase_target', mt.gold_purchase.target)}</td>
+            <td>${inp('gold_sales_target', mt.gold_sales.target)}</td>
+            <td>${inp('gss_scheme_target', mt.gss_scheme.target)}</td>
+            <td>${inp('rd_scheme_target', mt.rd_scheme.target)}</td>
+            <td>${inp('si_scheme_target', mt.si_scheme.target)}</td>
+            <td>${inp('new_customers_target', mt.new_customers.target, '1')}</td>
           </tr>
         `;
       }).join('');
@@ -691,7 +1079,7 @@
       const u = enforceSalesGuard();
       if (!u) return;
       const container = document.getElementById('staffAccessListContainer');
-      container.innerHTML = '<div class="text-center py-6 font-bold text-purple-800 text-xs">⏳ பணியாளர் பட்டியல் ஏற்றப்படுகிறது...</div>';
+      container.innerHTML = '<div class="text-center" style="padding:20px;font-weight:800;color:#581c87;">⏳ பணியாளர் பட்டியல் ஏற்றப்படுகிறது...</div>';
 
       try {
         const res = await fetch(`/api/sales/staff-access-list?staff_id=${u.id}&t=${Date.now()}`);
@@ -704,7 +1092,7 @@
           const brChecksHtml = branches.map(b => {
             const chk = allowedBrs.includes(Number(b.id)) ? 'checked' : '';
             return `
-              <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-bold cursor-pointer">
+              <label class="br-chip">
                 <input type="checkbox" class="st-br-chk-${st.id}" value="${b.id}" ${chk} />
                 <span>${b.branch_name}</span>
               </label>
@@ -712,41 +1100,41 @@
           }).join('');
 
           return `
-            <div class="p-3.5 rounded-2xl border border-slate-200 bg-white space-y-2.5">
-              <div class="flex flex-wrap justify-between items-center gap-2">
+            <div class="access-card">
+              <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
                 <div>
-                  <span class="font-black text-purple-950 text-sm">${st.full_name || st.username}</span>
-                  <span class="ml-2 px-2 py-0.5 rounded bg-purple-100 text-purple-900 text-[10px] font-extrabold">${st.role_key}</span>
+                  <span style="font-weight:900;color:#3b0764;font-size:14px;">${st.full_name || st.username}</span>
+                  <span style="margin-left:8px;padding:2px 8px;border-radius:6px;background:#f3e8ff;color:#581c87;font-size:10px;font-weight:800;">${st.role_key}</span>
                 </div>
-                <button type="button" onclick="saveSingleStaffSalesAccess(${st.id})" class="px-4 py-1.5 rounded-xl bg-purple-900 hover:bg-purple-800 text-amber-300 font-black text-xs cursor-pointer">
+                <button type="button" onclick="saveSingleStaffSalesAccess(${st.id})" class="btn-refresh" style="flex:none;">
                   💾 அனுமதி சேமி
                 </button>
               </div>
 
-              <div class="flex flex-wrap gap-4 text-xs font-extrabold text-slate-800 bg-purple-50/60 p-2.5 rounded-xl">
-                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <div class="access-checks">
+                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
                   <input type="checkbox" id="st_acc_${st.id}" ${st.can_access_sales_hub ? 'checked' : ''} />
                   <span>🎯 Sales பக்கம் அனுமதி</span>
                 </label>
-                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
                   <input type="checkbox" id="st_tgt_${st.id}" ${st.can_set_sales_targets ? 'checked' : ''} />
                   <span>✏️ டார்கெட் நிர்ணயிக்கும் அனுமதி (Fix Targets)</span>
                 </label>
-                <label class="inline-flex items-center gap-1.5 cursor-pointer text-indigo-900">
+                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:#312e81;">
                   <input type="checkbox" id="st_all_${st.id}" ${st.can_view_all_sales_branches ? 'checked' : ''} />
                   <span>🌐 அனைத்து கிளைகளையும் பார்க்கலாம் (All Branches)</span>
                 </label>
               </div>
 
               <div>
-                <div class="text-[11px] font-bold text-slate-500 mb-1.5">அல்லது குறிப்பிட்ட கிளைகளை மட்டும் தேர்வு செய்க:</div>
-                <div class="flex flex-wrap gap-1.5">${brChecksHtml}</div>
+                <div style="font-size:11px;font-weight:700;color:#64748b;margin-bottom:6px;">அல்லது குறிப்பிட்ட கிளைகளை மட்டும் தேர்வு செய்க:</div>
+                <div class="br-chip-wrap">${brChecksHtml}</div>
               </div>
             </div>
           `;
         }).join('');
       } catch (err) {
-        container.innerHTML = `<div class="text-rose-600 font-bold text-xs p-4">❌ ${err.message}</div>`;
+        container.innerHTML = `<div class="text-red" style="font-weight:800;padding:12px;">❌ ${err.message}</div>`;
       }
     }
 

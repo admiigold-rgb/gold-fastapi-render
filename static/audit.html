@@ -21,6 +21,38 @@
     .text-right { text-align: right; }
     .text-center { text-align: center; }
 
+    /* நேரடி Login திரை */
+    .login-wrapper {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: linear-gradient(135deg, #2e064d 0%, #581c87 55%, #723a91 100%);
+    }
+    .login-box {
+      background: #ffffff;
+      width: 100%;
+      max-width: 400px;
+      border-radius: 20px;
+      padding: 28px 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+      border: 2px solid #facc15;
+    }
+    .login-logo {
+      width: 54px;
+      height: 54px;
+      margin: 0 auto 12px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #facc15, #d4af37);
+      color: #3b0764;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 26px;
+      font-weight: 900;
+    }
+
     /* மேல் தலைப்புப் பட்டை */
     .brand-header {
       background: linear-gradient(135deg, #3b0764 0%, #581c87 60%, #723a91 100%);
@@ -143,24 +175,24 @@
 
     .inp-ctrl {
       width: 100%;
-      padding: 8px 10px;
+      padding: 9px 11px;
       border: 2px solid #ddd6fe;
       border-radius: 10px;
-      font-size: 12.5px;
+      font-size: 13px;
       font-weight: 700;
       background: #faf5ff;
       outline: none;
     }
     .inp-ctrl:focus { border-color: #6b21a8; background: #ffffff; }
-    .lbl { display: block; font-size: 11px; font-weight: 800; color: #3b0764; margin-bottom: 4px; }
+    .lbl { display: block; font-size: 11.5px; font-weight: 800; color: #3b0764; margin-bottom: 4px; }
 
     .btn-primary {
-      padding: 9px 15px;
+      padding: 10px 16px;
       border-radius: 10px;
       border: none;
       background: #581c87;
       color: #fde047;
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 900;
       cursor: pointer;
     }
@@ -252,279 +284,308 @@
 </head>
 <body>
 
-  <!-- மேல் தலைப்புப் பட்டை -->
-  <header class="brand-header">
-    <div class="header-inner">
-      <div class="brand-left">
-        <div class="logo-box gold-badge">🔍</div>
-        <div>
-          <h1 class="brand-title">MUTHUSISE GOLD — INTERNAL AUDIT COMMAND CENTER</h1>
-          <p class="brand-sub">அகத்தணிக்கையர் ஆவணச் சரிபார்ப்பு மையம், கிளை நேரடித் தணிக்கை &amp; HQ கண்காணிப்பு</p>
+  <!-- 1. நேரடி Audit Login திரை -->
+  <div id="auditLoginScreen" class="login-wrapper">
+    <div class="login-box">
+      <div class="login-logo">🔍</div>
+      <h2 style="margin:0;text-align:center;color:#3b0764;font-size:18px;font-weight:900;">INTERNAL AUDIT LOGIN</h2>
+      <p style="margin:4px 0 18px;text-align:center;color:#64748b;font-size:12px;font-weight:700;">அகத்தணிக்கையர் &amp; HQ நிர்வாக உள்நுழைவு</p>
+
+      <form onsubmit="handleAuditDirectLogin(event)">
+        <div style="margin-bottom:12px;">
+          <label class="lbl">👤 பயனர் பெயர் (Username)</label>
+          <input type="text" id="auditLoginUser" required class="inp-ctrl" placeholder="Username உள்ளிடவும்" />
         </div>
-      </div>
-      <div class="header-actions">
-        <span id="auditStaffBadge" class="staff-pill">Auditor</span>
-        <a href="/" class="btn-home">⬅ முகப்பு</a>
-        <button type="button" onclick="logoutAudit()" class="btn-logout">🚪 Logout</button>
+        <div style="margin-bottom:16px;">
+          <label class="lbl">🔑 கடவுச்சொல் (Password)</label>
+          <input type="password" id="auditLoginPass" required class="inp-ctrl" placeholder="Password உள்ளிடவும்" />
+        </div>
+        <button type="submit" id="auditLoginBtn" class="btn-primary" style="width:100%;font-size:14px;padding:11px;">
+          🔓 தணிக்கை மையத்தில் உள்நுழை
+        </button>
+      </form>
+
+      <div style="margin-top:14px;text-align:center;">
+        <a href="/" style="font-size:12px;font-weight:800;color:#581c87;text-decoration:none;">⬅ பிரதான முகப்புப் பக்கத்திற்குச் செல்ல</a>
       </div>
     </div>
-  </header>
+  </div>
 
-  <div class="container">
-    <!-- 4 தாவல்கள் -->
-    <div class="tabs-bar">
-      <button type="button" id="aTabBtn_DOC_HUB" onclick="switchAuditTab('DOC_HUB')" class="tab-btn tab-active">📑 1. ஆவணச் சரிபார்ப்பு மையம் (Doc Hub)</button>
-      <button type="button" id="aTabBtn_BRANCH_AUDIT" onclick="switchAuditTab('BRANCH_AUDIT')" class="tab-btn">🏪 2. கிளை நேரடித் தணிக்கை (Branch Audit)</button>
-      <button type="button" id="aTabBtn_HQ_MONITOR" onclick="switchAuditTab('HQ_MONITOR')" class="tab-btn">🛡️ 3. HQ தணிக்கை அனுமதி &amp; Flags</button>
-      <button type="button" id="aTabBtn_RULES" onclick="switchAuditTab('RULES')" class="tab-btn">⚙️ 4. ஆவண விதிகள் (Doc Rules)</button>
-    </div>
-
-    <!-- தாவல் 1: ஆவணச் சரிபார்ப்பு மையம் (Audit Document Hub) -->
-    <section id="aTabPanel_DOC_HUB">
-      <div class="grid-4" style="margin-bottom:14px;">
-        <div class="kpi-card" onclick="filterAuditByStatus('DOCS_PENDING')">
-          <div class="kpi-lbl">⏳ கிளை பதிவேற்ற நிலுவை</div>
-          <div class="kpi-val" id="cntDocsPending">0</div>
+  <!-- 2. பிரதான Internal Audit திரை -->
+  <div id="auditMainApp" class="hidden">
+    <header class="brand-header">
+      <div class="header-inner">
+        <div class="brand-left">
+          <div class="logo-box gold-badge">🔍</div>
+          <div>
+            <h1 class="brand-title">MUTHUSISE GOLD — INTERNAL AUDIT COMMAND CENTER</h1>
+            <p class="brand-sub">அகத்தணிக்கையர் ஆவணச் சரிபார்ப்பு மையம், கிளை நேரடித் தணிக்கை &amp; HQ கண்காணிப்பு</p>
+          </div>
         </div>
-        <div class="kpi-card" onclick="filterAuditByStatus('AUDIT_PENDING')">
-          <div class="kpi-lbl">🔍 ஆடிட்டர் சரிபார்ப்பு நிலுவை</div>
-          <div class="kpi-val" id="cntAuditPending">0</div>
-        </div>
-        <div class="kpi-card" onclick="filterAuditByStatus('QUERY_RAISED')">
-          <div class="kpi-lbl">❓ கேள்வி எழுப்பப்பட்டவை (Query)</div>
-          <div class="kpi-val" id="cntQueryRaised">0</div>
-        </div>
-        <div class="kpi-card" onclick="filterAuditByStatus('AUDITED')">
-          <div class="kpi-lbl">✅ தணிக்கை முடிந்தவை (Audited)</div>
-          <div class="kpi-val" id="cntAudited">0</div>
+        <div class="header-actions">
+          <span id="auditStaffBadge" class="staff-pill">Auditor</span>
+          <a href="/" class="btn-home">⬅ முகப்பு</a>
+          <button type="button" onclick="logoutAudit()" class="btn-logout">🚪 Logout</button>
         </div>
       </div>
+    </header>
 
-      <div class="card-box">
-        <div class="grid-4" style="align-items:end;margin-bottom:14px;">
-          <div>
-            <label class="lbl">🏪 கிளை தேர்வு</label>
-            <select id="hubBranchFilter" onchange="loadAuditVisits(1)" class="inp-ctrl">
-              <option value="0">🌐 அனைத்து கிளைகள்</option>
-            </select>
-          </div>
-          <div>
-            <label class="lbl">📅 பரிவர்த்தனை தேதி</label>
-            <input type="date" id="hubDateFilter" onchange="loadAuditVisits(1)" class="inp-ctrl font-mono" />
-          </div>
-          <div>
-            <label class="lbl">📌 தணிக்கை நிலை</label>
-            <select id="hubStatusFilter" onchange="loadAuditVisits(1)" class="inp-ctrl">
-              <option value="ALL">அனைத்து நிலைகள்</option>
-              <option value="AUDIT_PENDING">🔍 ஆடிட்டர் சரிபார்ப்பு நிலுவை</option>
-              <option value="DOCS_PENDING">⏳ கிளை பதிவேற்ற நிலுவை</option>
-              <option value="QUERY_RAISED">❓ Query நிலுவை</option>
-              <option value="AUDITED">✅ தணிக்கை முடிந்தவை</option>
-            </select>
-          </div>
-          <div style="display:flex;gap:8px;">
-            <input type="text" id="hubSearchInput" placeholder="Visit ID / கடன் எண்..." class="inp-ctrl" />
-            <button type="button" onclick="loadAuditVisits(1)" class="btn-primary">🔄 தேடு</button>
-          </div>
-        </div>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Visit ID</th>
-                <th>தேதி</th>
-                <th>கிளை</th>
-                <th>வாடிக்கையாளர்</th>
-                <th>நடவடிக்கைகள்</th>
-                <th>ஆவணங்கள்</th>
-                <th>நிலை</th>
-                <th class="text-right">சரிபார்</th>
-              </tr>
-            </thead>
-            <tbody id="auditVisitsTableBody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- தாவல் 2: கிளை நேரடித் தணிக்கை (Branch Physical Audit Workspace) -->
-    <section id="aTabPanel_BRANCH_AUDIT" class="hidden">
-      <div class="card-box">
-        <div class="card-head">
-          <h3 class="card-title">🏪 கிளை நேரடித் தணிக்கை அனுமதி &amp; தரவுத் தொகுப்பு</h3>
-        </div>
-        <div class="grid-4" style="align-items:end;">
-          <div>
-            <label class="lbl">கிளை தேர்வு</label>
-            <select id="baBranchSelect" onchange="loadBranchAuditInit()" class="inp-ctrl"></select>
-          </div>
-          <div>
-            <label class="lbl">தொடக்கத் தேதி (From Date)</label>
-            <input type="date" id="baFromDate" class="inp-ctrl font-mono" />
-          </div>
-          <div>
-            <label class="lbl">முடிவுத் தேதி (To Date)</label>
-            <input type="date" id="baToDate" class="inp-ctrl font-mono" />
-          </div>
-          <div style="display:flex;gap:8px;">
-            <button type="button" onclick="requestBranchAuditPerm()" class="btn-primary">🔐 HQ அனுமதி கேள்</button>
-            <button type="button" onclick="loadBranchAuditWorkspace()" class="btn-green">📂 தரவு ஏற்று</button>
-          </div>
-        </div>
-        <div id="baSessionStatusBar" style="margin-top:12px;font-size:12px;font-weight:800;color:#4338ca;"></div>
+    <div class="container">
+      <!-- 4 தாவல்கள் -->
+      <div class="tabs-bar">
+        <button type="button" id="aTabBtn_DOC_HUB" onclick="switchAuditTab('DOC_HUB')" class="tab-btn tab-active">📑 1. ஆவணச் சரிபார்ப்பு மையம் (Doc Hub)</button>
+        <button type="button" id="aTabBtn_BRANCH_AUDIT" onclick="switchAuditTab('BRANCH_AUDIT')" class="tab-btn">🏪 2. கிளை நேரடித் தணிக்கை (Branch Audit)</button>
+        <button type="button" id="aTabBtn_HQ_MONITOR" onclick="switchAuditTab('HQ_MONITOR')" class="tab-btn">🛡️ 3. HQ தணிக்கை அனுமதி &amp; Flags</button>
+        <button type="button" id="aTabBtn_RULES" onclick="switchAuditTab('RULES')" class="tab-btn">⚙️ 4. ஆவண விதிகள் (Doc Rules)</button>
       </div>
 
-      <div id="baWorkspaceArea" class="hidden">
-        <div class="card-box">
-          <div class="card-head"><h3 class="card-title">🪙 1. நடப்பு நகைக்கடன் &amp; GP பாக்கெட்டுகள் (லிங்க் வழி புகைப்படம்)</h3></div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>வகை</th>
-                  <th>கடன் / GP எண்</th>
-                  <th>நிகர எடை (g)</th>
-                  <th>தொகை (₹)</th>
-                  <th>ஆவணப் படம் (Link)</th>
-                </tr>
-              </thead>
-              <tbody id="baPacketsBody" class="font-mono"></tbody>
-            </table>
+      <!-- தாவல் 1: ஆவணச் சரிபார்ப்பு மையம் (Audit Document Hub) -->
+      <section id="aTabPanel_DOC_HUB">
+        <div class="grid-4" style="margin-bottom:14px;">
+          <div class="kpi-card" onclick="filterAuditByStatus('DOCS_PENDING')">
+            <div class="kpi-lbl">⏳ கிளை பதிவேற்ற நிலுவை</div>
+            <div class="kpi-val" id="cntDocsPending">0</div>
+          </div>
+          <div class="kpi-card" onclick="filterAuditByStatus('AUDIT_PENDING')">
+            <div class="kpi-lbl">🔍 ஆடிட்டர் சரிபார்ப்பு நிலுவை</div>
+            <div class="kpi-val" id="cntAuditPending">0</div>
+          </div>
+          <div class="kpi-card" onclick="filterAuditByStatus('QUERY_RAISED')">
+            <div class="kpi-lbl">❓ கேள்வி எழுப்பப்பட்டவை (Query)</div>
+            <div class="kpi-val" id="cntQueryRaised">0</div>
+          </div>
+          <div class="kpi-card" onclick="filterAuditByStatus('AUDITED')">
+            <div class="kpi-lbl">✅ தணிக்கை முடிந்தவை (Audited)</div>
+            <div class="kpi-val" id="cntAudited">0</div>
           </div>
         </div>
 
         <div class="card-box">
-          <div class="card-head"><h3 class="card-title">🧾 2. தணிக்கை காலப் பரிவர்த்தனைகள் &amp; செலவு பில்கள்</h3></div>
+          <div class="grid-4" style="align-items:end;margin-bottom:14px;">
+            <div>
+              <label class="lbl">🏪 கிளை தேர்வு</label>
+              <select id="hubBranchFilter" onchange="loadAuditVisits(1)" class="inp-ctrl">
+                <option value="0">🌐 அனைத்து கிளைகள்</option>
+              </select>
+            </div>
+            <div>
+              <label class="lbl">📅 பரிவர்த்தனை தேதி</label>
+              <input type="date" id="hubDateFilter" onchange="loadAuditVisits(1)" class="inp-ctrl font-mono" />
+            </div>
+            <div>
+              <label class="lbl">📌 தணிக்கை நிலை</label>
+              <select id="hubStatusFilter" onchange="loadAuditVisits(1)" class="inp-ctrl">
+                <option value="ALL">அனைத்து நிலைகள்</option>
+                <option value="AUDIT_PENDING">🔍 ஆடிட்டர் சரிபார்ப்பு நிலுவை</option>
+                <option value="DOCS_PENDING">⏳ கிளை பதிவேற்ற நிலுவை</option>
+                <option value="QUERY_RAISED">❓ Query நிலுவை</option>
+                <option value="AUDITED">✅ தணிக்கை முடிந்தவை</option>
+              </select>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <input type="text" id="hubSearchInput" placeholder="Visit ID / கடன் எண்..." class="inp-ctrl" />
+              <button type="button" onclick="loadAuditVisits(1)" class="btn-primary">🔄 தேடு</button>
+            </div>
+          </div>
+
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
+                  <th>Visit ID</th>
                   <th>தேதி</th>
-                  <th>வகை</th>
-                  <th>குறிப்பு எண்</th>
-                  <th>விவரம்</th>
-                  <th>தொகை (₹)</th>
-                  <th>பில் / படம் (Link)</th>
+                  <th>கிளை</th>
+                  <th>வாடிக்கையாளர்</th>
+                  <th>நடவடிக்கைகள்</th>
+                  <th>ஆவணங்கள்</th>
+                  <th>நிலை</th>
+                  <th class="text-right">சரிபார்</th>
                 </tr>
               </thead>
-              <tbody id="baTxnsBody"></tbody>
+              <tbody id="auditVisitsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- தாவல் 2: கிளை நேரடித் தணிக்கை (Branch Physical Audit Workspace) -->
+      <section id="aTabPanel_BRANCH_AUDIT" class="hidden">
+        <div class="card-box">
+          <div class="card-head">
+            <h3 class="card-title">🏪 கிளை நேரடித் தணிக்கை அனுமதி &amp; தரவுத் தொகுப்பு</h3>
+          </div>
+          <div class="grid-4" style="align-items:end;">
+            <div>
+              <label class="lbl">கிளை தேர்வு</label>
+              <select id="baBranchSelect" onchange="loadBranchAuditInit()" class="inp-ctrl"></select>
+            </div>
+            <div>
+              <label class="lbl">தொடக்கத் தேதி (From Date)</label>
+              <input type="date" id="baFromDate" class="inp-ctrl font-mono" />
+            </div>
+            <div>
+              <label class="lbl">முடிவுத் தேதி (To Date)</label>
+              <input type="date" id="baToDate" class="inp-ctrl font-mono" />
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" onclick="requestBranchAuditPerm()" class="btn-primary">🔐 HQ அனுமதி கேள்</button>
+              <button type="button" onclick="loadBranchAuditWorkspace()" class="btn-green">📂 தரவு ஏற்று</button>
+            </div>
+          </div>
+          <div id="baSessionStatusBar" style="margin-top:12px;font-size:12px;font-weight:800;color:#4338ca;"></div>
+        </div>
+
+        <div id="baWorkspaceArea" class="hidden">
+          <div class="card-box">
+            <div class="card-head"><h3 class="card-title">🪙 1. நடப்பு நகைக்கடன் &amp; GP பாக்கெட்டுகள் (லிங்க் வழி புகைப்படம்)</h3></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>வகை</th>
+                    <th>கடன் / GP எண்</th>
+                    <th>நிகர எடை (g)</th>
+                    <th>தொகை (₹)</th>
+                    <th>ஆவணப் படம் (Link)</th>
+                  </tr>
+                </thead>
+                <tbody id="baPacketsBody" class="font-mono"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card-box">
+            <div class="card-head"><h3 class="card-title">🧾 2. தணிக்கை காலப் பரிவர்த்தனைகள் &amp; செலவு பில்கள்</h3></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>தேதி</th>
+                    <th>வகை</th>
+                    <th>குறிப்பு எண்</th>
+                    <th>விவரம்</th>
+                    <th>தொகை (₹)</th>
+                    <th>பில் / படம் (Link)</th>
+                  </tr>
+                </thead>
+                <tbody id="baTxnsBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card-box">
+            <div class="card-head"><h3 class="card-title">🪪 3. புதிய வாடிக்கையாளர் KYC ஆவணங்கள்</h3></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>வாடிக்கையாளர்</th>
+                    <th>மொபைல்</th>
+                    <th>ஆதாரம்</th>
+                    <th>புகைப்படம் (Link)</th>
+                    <th>ID ஆவணம் (Link)</th>
+                  </tr>
+                </thead>
+                <tbody id="baKycBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- தாவல் 3: HQ தணிக்கை அனுமதி & திறந்த குறைகள் -->
+      <section id="aTabPanel_HQ_MONITOR" class="hidden">
+        <div class="card-box">
+          <div class="card-head">
+            <h3 class="card-title">🔐 நிலுவையில் உள்ள கிளைத் தணிக்கை Check-In அனுமதிகள்</h3>
+            <button type="button" onclick="loadAdminAuditOverview()" class="btn-primary">🔄 புதுப்பி</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Audit No</th>
+                  <th>கிளை</th>
+                  <th>ஆடிட்டர்</th>
+                  <th>தணிக்கை காலம்</th>
+                  <th>நிலை</th>
+                  <th class="text-right">நடவடிக்கை</th>
+                </tr>
+              </thead>
+              <tbody id="hqAuditApprovalsBody"></tbody>
             </table>
           </div>
         </div>
 
         <div class="card-box">
-          <div class="card-head"><h3 class="card-title">🪪 3. புதிய வாடிக்கையாளர் KYC ஆவணங்கள்</h3></div>
+          <div class="card-head"><h3 class="card-title">🚩 தணிக்கையில் கண்டறியப்பட்ட குறைகள் (Audit Flags)</h3></div>
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>வாடிக்கையாளர்</th>
-                  <th>மொபைல்</th>
-                  <th>ஆதாரம்</th>
-                  <th>புகைப்படம் (Link)</th>
-                  <th>ID ஆவணம் (Link)</th>
+                  <th>Audit No</th>
+                  <th>கிளை</th>
+                  <th>பிரிவு</th>
+                  <th>எண்</th>
+                  <th>விவரம்</th>
+                  <th>காரணம்</th>
                 </tr>
               </thead>
-              <tbody id="baKycBody"></tbody>
+              <tbody id="hqAuditFlagsBody"></tbody>
             </table>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- தாவல் 3: HQ தணிக்கை அனுமதி & திறந்த குறைகள் -->
-    <section id="aTabPanel_HQ_MONITOR" class="hidden">
-      <div class="card-box">
-        <div class="card-head">
-          <h3 class="card-title">🔐 நிலுவையில் உள்ள கிளைத் தணிக்கை Check-In அனுமதிகள்</h3>
-          <button type="button" onclick="loadAdminAuditOverview()" class="btn-primary">🔄 புதுப்பி</button>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Audit No</th>
-                <th>கிளை</th>
-                <th>ஆடிட்டர்</th>
-                <th>தணிக்கை காலம்</th>
-                <th>நிலை</th>
-                <th class="text-right">நடவடிக்கை</th>
-              </tr>
-            </thead>
-            <tbody id="hqAuditApprovalsBody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="card-box">
-        <div class="card-head"><h3 class="card-title">🚩 தணிக்கையில் கண்டறியப்பட்ட குறைகள் (Audit Flags)</h3></div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Audit No</th>
-                <th>கிளை</th>
-                <th>பிரிவு</th>
-                <th>எண்</th>
-                <th>விவரம்</th>
-                <th>காரணம்</th>
-              </tr>
-            </thead>
-            <tbody id="hqAuditFlagsBody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- தாவல் 4: திட்ட வாரியான ஆவண விதிகள் -->
-    <section id="aTabPanel_RULES" class="hidden">
-      <div class="card-box">
-        <div class="card-head"><h3 class="card-title">➕ புதிய ஆவண சரிபார்ப்பு விதி சேர்த்தல்</h3></div>
-        <div class="grid-4" style="align-items:end;">
-          <div>
-            <label class="lbl">நடவடிக்கை வகை</label>
-            <select id="ruleActType" class="inp-ctrl">
-              <option value="GL_NEW">புதிய நகைக்கடன் (GL_NEW)</option>
-              <option value="GL_CLOSE">கடன் முடிப்பு (GL_CLOSE)</option>
-              <option value="OLD_GOLD">நகை வாங்குதல் (OLD_GOLD)</option>
-              <option value="GOLD_SALE">நகை விற்பனை (GOLD_SALE)</option>
-              <option value="GSS">GSS சேமிப்பு</option>
-              <option value="RD">RD சேமிப்பு</option>
-              <option value="SI">SI / FD வைப்பு</option>
-            </select>
-          </div>
-          <div>
-            <label class="lbl">திட்டக் குறியீடு (Scheme Code)</label>
-            <input type="text" id="ruleSchemeCode" value="ALL" class="inp-ctrl font-mono" />
-          </div>
-          <div>
-            <label class="lbl">ஆவணத்தின் பெயர்</label>
-            <input type="text" id="ruleDocName" placeholder="எ.கா: கையொப்பமிட்ட அடகு ரசீது" class="inp-ctrl" />
-          </div>
-          <div>
-            <button type="button" onclick="createAuditDocRule()" class="btn-primary" style="width:100%;">💾 விதி சேமி</button>
+      <!-- தாவல் 4: திட்ட வாரியான ஆவண விதிகள் -->
+      <section id="aTabPanel_RULES" class="hidden">
+        <div class="card-box">
+          <div class="card-head"><h3 class="card-title">➕ புதிய ஆவண சரிபார்ப்பு விதி சேர்த்தல்</h3></div>
+          <div class="grid-4" style="align-items:end;">
+            <div>
+              <label class="lbl">நடவடிக்கை வகை</label>
+              <select id="ruleActType" class="inp-ctrl">
+                <option value="GL_NEW">புதிய நகைக்கடன் (GL_NEW)</option>
+                <option value="GL_CLOSE">கடன் முடிப்பு (GL_CLOSE)</option>
+                <option value="OLD_GOLD">நகை வாங்குதல் (OLD_GOLD)</option>
+                <option value="GOLD_SALE">நகை விற்பனை (GOLD_SALE)</option>
+                <option value="GSS">GSS சேமிப்பு</option>
+                <option value="RD">RD சேமிப்பு</option>
+                <option value="SI">SI / FD வைப்பு</option>
+              </select>
+            </div>
+            <div>
+              <label class="lbl">திட்டக் குறியீடு (Scheme Code)</label>
+              <input type="text" id="ruleSchemeCode" value="ALL" class="inp-ctrl font-mono" />
+            </div>
+            <div>
+              <label class="lbl">ஆவணத்தின் பெயர்</label>
+              <input type="text" id="ruleDocName" placeholder="எ.கா: கையொப்பமிட்ட அடகு ரசீது" class="inp-ctrl" />
+            </div>
+            <div>
+              <button type="button" onclick="createAuditDocRule()" class="btn-primary" style="width:100%;">💾 விதி சேமி</button>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div class="card-box">
-        <div class="card-head"><h3 class="card-title">📋 நடைமுறையில் உள்ள ஆவண விதிகள்</h3></div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>நடவடிக்கை</th>
-                <th>திட்டம்</th>
-                <th>ஆவணத்தின் பெயர்</th>
-                <th class="text-right">நீக்கு</th>
-              </tr>
-            </thead>
-            <tbody id="auditRulesBody"></tbody>
-          </table>
+        <div class="card-box">
+          <div class="card-head"><h3 class="card-title">📋 நடைமுறையில் உள்ள ஆவண விதிகள்</h3></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>நடவடிக்கை</th>
+                  <th>திட்டம்</th>
+                  <th>ஆவணத்தின் பெயர்</th>
+                  <th class="text-right">நீக்கு</th>
+                </tr>
+              </thead>
+              <tbody id="auditRulesBody"></tbody>
+            </table>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
   </div>
 
   <!-- வருகை ஆவணங்கள் சரிபார்ப்பு Modal -->
@@ -576,22 +637,87 @@
     let currentAuditUser = null;
     let currentReviewVisitId = null;
 
+    function getOrCreateDeviceToken() {
+      let tok = localStorage.getItem('mg_device_token');
+      if (!tok) {
+        tok = 'DEV-' + Math.random().toString(36).slice(2, 12).toUpperCase() + '-' + Date.now();
+        localStorage.setItem('mg_device_token', tok);
+      }
+      return tok;
+    }
+
+    function hasAuditPermission(u) {
+      if (!u || !u.id) return false;
+      const r = String(u.role_key || '').toUpperCase();
+      const p = u.permissions || {};
+      if (['HQ_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'MD', 'CEO', 'AUDITOR', 'INTERNAL_AUDITOR'].includes(r)) return true;
+      return Boolean(
+        p.can_audit_documents || p.can_view_internal_audit_tab ||
+        p.can_audit_doc_hub || p.can_audit_branch_form || p.can_audit_hq_monitor
+      );
+    }
+
     function detectAuditUser() {
-      const keys = ['currentUser', 'mg_user', 'gold_user', 'staff_user', 'user'];
+      const keys = ['mg_audit_user', 'currentUser', 'mg_user', 'gold_user', 'staff_user', 'user'];
       for (const k of keys) {
         try {
           const raw = sessionStorage.getItem(k) || localStorage.getItem(k);
           if (raw) {
             const u = JSON.parse(raw);
-            if (u && u.id) return u;
+            if (u && u.id && hasAuditPermission(u)) return u;
           }
         } catch (e) {}
       }
       return null;
     }
 
+    async function handleAuditDirectLogin(ev) {
+      ev.preventDefault();
+      const btn = document.getElementById('auditLoginBtn');
+      const username = document.getElementById('auditLoginUser').value.trim();
+      const password = document.getElementById('auditLoginPass').value.trim();
+      btn.disabled = true;
+      btn.innerText = '⏳ சரிபார்க்கப்படுகிறது...';
+
+      try {
+        const res = await fetch('/api/auth/staff-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username,
+            password,
+            device_token: getOrCreateDeviceToken(),
+            user_agent: navigator.userAgent
+          })
+        });
+        const out = await res.json();
+        if (!res.ok) throw new Error(out.detail || 'உள்நுழைவு தோல்வி');
+
+        const u = out.user;
+        if (!hasAuditPermission(u)) {
+          throw new Error('⛔ உங்களுக்கு Internal Audit பக்கத்தைப் பார்க்க அனுமதி வழங்கப்படவில்லை!');
+        }
+
+        sessionStorage.setItem('mg_audit_user', JSON.stringify(u));
+        localStorage.setItem('mg_audit_user', JSON.stringify(u));
+        currentAuditUser = u;
+        startAuditWorkspace();
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerText = '🔓 தணிக்கை மையத்தில் உள்நுழை';
+      }
+    }
+
     function logoutAudit() {
-      window.location.replace('/');
+      try {
+        sessionStorage.removeItem('mg_audit_user');
+        localStorage.removeItem('mg_audit_user');
+      } catch (e) {}
+      currentAuditUser = null;
+      document.getElementById('auditMainApp').classList.add('hidden');
+      document.getElementById('auditLoginScreen').classList.remove('hidden');
     }
 
     function switchAuditTab(tabKey) {
@@ -605,7 +731,6 @@
       if (tabKey === 'RULES') loadAuditDocRules();
     }
 
-    // 🔗 லிங்க் மூலம் ஒரு ஆவணத்தை மட்டும் On-Demand எடுத்தல்
     async function openAuditDocByLink(apiLink, title = 'ஆவணம்') {
       if (!apiLink) return alert('⚠️ ஆவண இணைப்பு இல்லை.');
       const modal = document.getElementById('singleDocViewerModal');
@@ -715,7 +840,7 @@
       const out = await res.json();
       const v = out.visit || {};
       document.getElementById('visitModalMeta').innerHTML = `
-        Visit <b>#${v.id}</b> | கிளை: <b>${v.branch_name}</b> | வாடிக்கையாளர்: <b>${v.customer_name}</b> (${v.customer_mobile}) | தேதி: <b class="font-mono">${v.transaction_date}</b>
+        Visit <b>#${v.id}</b> \vert{} கிளை: <b>${v.branch_name}</b> | வாடிக்கையாளர்: <b>${v.customer_name}</b> (${v.customer_mobile}) | தேதி: <b class="font-mono">${v.transaction_date}</b>
       `;
 
       tbody.innerHTML = (out.documents || []).map(d => {
@@ -770,7 +895,6 @@
       loadAuditVisits(1);
     }
 
-    // தாவல் 2: கிளை நேரடித் தணிக்கை
     async function loadBranchAuditInit() {
       const bid = document.getElementById('baBranchSelect').value;
       if (!bid) return;
@@ -779,7 +903,7 @@
       if (out.suggested_from_date) document.getElementById('baFromDate').value = out.suggested_from_date;
       const sess = out.active_session;
       document.getElementById('baSessionStatusBar').innerText = sess
-        ? `📌 நடப்பு தணிக்கை எண்: ${sess.audit_no} | நிலை: ${sess.hq_permission_status}`
+        ? `📌 நடப்பு தணிக்கை எண்: ${sess.audit_no} \vert{} நிலை: ${sess.hq_permission_status}`
         : 'ℹ️ புதிய தணிக்கை தொடங்க HQ அனுமதி கோரவும் அல்லது தேதியைத் தேர்வு செய்து தரவை ஏற்றவும்.';
     }
 
@@ -846,14 +970,13 @@
         <tr>
           <td><b>${k.full_name}</b></td>
           <td class="font-mono">${k.mobile}</td>
-          <td>${k.id_proof_type || '-'}: ${k.id_proof_no || '-'}</td>
+          <td>${k.id_proof_type \vert{}\vert{} '-'}:${k.id_proof_no || '-'}</td>
           <td><button type="button" onclick="openAuditDocByLink('${k.photo_view_link}', '${k.full_name}')" class="btn-link">👁️ புகைப்படம்</button></td>
           <td><button type="button" onclick="openAuditDocByLink('${k.kyc_doc_view_link}', '${k.full_name} ID')" class="btn-link">👁️ ID ஆவணம்</button></td>
         </tr>
       `).join('') || '<tr><td colspan="5" class="text-center">புதிய KYC இல்லை</td></tr>';
     }
 
-    // தாவல் 3: HQ தணிக்கை கண்காணிப்பு
     async function loadAdminAuditOverview() {
       const res = await fetch('/api/audit/admin/overview?t=' + Date.now());
       const out = await res.json();
@@ -863,7 +986,7 @@
           <td class="font-mono"><b>${a.audit_no}</b></td>
           <td>${a.branch_name}</td>
           <td>${a.auditor_name}</td>
-          <td class="font-mono">${a.period_from} ➔ ${a.period_to}</td>
+          <td class="font-mono">${a.period_from} ➔${a.period_to}</td>
           <td><span class="badge b-amber">${a.hq_permission_status}</span></td>
           <td class="text-right">
             <button type="button" onclick="decideHqAudit(${a.id}, 'APPROVE')" class="btn-green">✅ அனுமதி</button>
@@ -895,7 +1018,6 @@
       loadAdminAuditOverview();
     }
 
-    // தாவல் 4: ஆவண விதிகள்
     async function loadAuditDocRules() {
       const res = await fetch('/api/admin/audit-doc-rules?t=' + Date.now());
       const out = await res.json();
@@ -928,23 +1050,4 @@
 
     async function deleteAuditDocRule(id) {
       if (!confirm('இந்த ஆவண விதியை நீக்கலாமா?')) return;
-      await fetch(`/api/admin/audit-doc-rule/${id}`, { method: 'DELETE' });
-      loadAuditDocRules();
-    }
-
-    (async function initAuditPage() {
-      currentAuditUser = detectAuditUser();
-      if (!currentAuditUser) {
-        window.location.replace('/');
-        return;
-      }
-      document.getElementById('auditStaffBadge').innerText = `${currentAuditUser.full_name || currentAuditUser.username} (${currentAuditUser.role_key})`;
-      const todayStr = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
-      document.getElementById('baFromDate').value = todayStr;
-      document.getElementById('baToDate').value = todayStr;
-      await loadBranchesDropdowns();
-      loadAuditVisits(1);
-    })();
-  </script>
-</body>
-</html>
+      await fetch(`/api/

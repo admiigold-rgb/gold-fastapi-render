@@ -709,6 +709,8 @@ def create_branch_expense(data: dict):
                 detail=f"⚠️ {trans_date} நாளுக்கான மாலை கணக்கு ஏற்கனவே பூட்டப்பட்டுவிட்டது! இந்தப் பழைய தேதியில் புதிய செலவுகளைப் பதிவு செய்ய முடியாது."
             )
 
+        _validate_doc_memory_limit(data.get("bill_photo"), "செலவு பில் படம்")
+
         record = {
             "branch_id": branch_id,
             "category": data.get("category"),
@@ -727,7 +729,7 @@ def create_branch_expense(data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"செலவு பதிவு பிழை: {str(e)}")
-
+        
 @app.get("/api/hq/pending-expenses")
 def get_pending_expenses():
     try:
@@ -4804,6 +4806,9 @@ def process_update_approval(data: ApprovalActionPayload):
 
 @app.post("/api/customer/new-full-kyc")
 def create_full_kyc(data: FullCustomerKYCPayload):
+    _validate_doc_memory_limit(data.customer_photo, "வாடிக்கையாளர் புகைப்படம்")
+    _validate_doc_memory_limit(data.signature_photo, "கையொப்பப் படம்")
+    _validate_doc_memory_limit(data.id_proof_photo, "அடையாள அட்டை படம்")
     try:
         clean_mobile = data.mobile.strip()
         existing = supabase.table("mg_customers").select("id, name, kyc_status").eq("mobile", clean_mobile).execute()
@@ -9080,7 +9085,19 @@ def branch_signoff_audit_report(audit_id: int, data: dict):
 @app.get("/api/audit/admin/overview")
 def get_admin_branch_audit_overview():
     try:
-        audits = supabase.table("mg_branch_audits").select("*").order("id", desc=True).limit(200).execute().data or []
+        audits = (
+            supabase.table("mg_branch_audits")
+            .select(
+                "id, audit_no, audit_date, branch_id, auditor_id, auditor_name, auditor_emp_code, "
+                "hq_permission_status, period_from, period_to, check_in_time, "
+                "total_system_cash, total_daybook_cash, total_manual_cash, cash_diff_reason, "
+                "branch_acceptance_status, branch_signed_at, created_at"
+            )
+            .order("id", desc=True)
+            .limit(200)
+            .execute()
+            .data or []
+        )
         flags = supabase.table("mg_branch_audit_flags").select("*").order("id", desc=True).limit(300).execute().data or []
         branches = supabase.table("mg_branches").select("id, branch_name, branch_code").execute().data or []
         br_map = {b["id"]: b["branch_name"] for b in branches}

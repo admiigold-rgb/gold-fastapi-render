@@ -10006,7 +10006,7 @@
     loadPendingSiApprovalsHQ();
   }
 </script>
-  <script>
+<script>
   // ⚡ கவுண்ட்டர் விரைவுச் செயல் பட்டன்களைக் கட்டுப்படுத்தும் செயல்பாடு
   function switchCounterActionPanel(panelKey) {
     const panels = {
@@ -10039,7 +10039,8 @@
     if (activeBtn) {
       activeBtn.className = "p-2.5 rounded-xl border-2 border-brand-violet bg-purple-100 text-brand-violet font-black flex flex-col items-center justify-center gap-1 shadow-sm cursor-pointer transition";
     }
-    / 4. சம்பந்தப்பட்ட தரவுகளை உடனுக்குடன் புதுப்பித்தல்
+
+    // 4. சம்பந்தப்பட்ட தரவுகளை உடனுக்குடன் புதுப்பித்தல்
     if (panelKey === 'active_loans' && typeof loadCustomerActiveLoans === 'function') loadCustomerActiveLoans();
     if (panelKey === 'new_pawn' && typeof fetchAutoLoanNumber === 'function') fetchAutoLoanNumber();
     if (panelKey === 'gp' && typeof fetchAutoGpNumber === 'function') {
@@ -10047,7 +10048,11 @@
       onGpPurityChange();
       if (typeof loadApprovedLoanToGpItems === 'function') loadApprovedLoanToGpItems();
     }
-    if (panelKey === 'gs' && typeof fetchAutoGsNumber === 'function') { fetchAutoGsNumber(); loadBranchSaleStock(); }
+    if (panelKey === 'gs' && typeof fetchAutoGsNumber === 'function') {
+      fetchAutoGsNumber();
+      loadBranchSaleStock();
+    }
+  }
 
   // வாடிக்கையாளரின் கணக்கு எண்ணிக்கைகளை (Badges) பட்டன்களில் காட்டுதல்
   async function updateCustomerActionBadges(customerId) {
@@ -10092,6 +10097,7 @@
       switchCounterActionPanel('active_loans');
     }
   }
+
   // வாடிக்கையாளரைத் தேர்ந்தெடுக்கும்போதும், ஹோல்டில் இருந்து எடுக்கும்போதும், ரீஃப்ரெஷ் செய்யும்போதும் தானாக இணைத்தல்
   const _origSelectCustomer = selectCustomer;
   selectCustomer = async function(cust) {
@@ -10102,7 +10108,14 @@
   const _origRestoreDraft = restoreCustomerDraft;
   restoreCustomerDraft = function(customerId) {
     _origRestoreDraft(customerId);
-    if (customerId) updateCustomerActionBadges(customerId);
+    if (customerId) {
+      if (window.currentActiveExemptionStatus === 'APPROVED' && (!cartItems || cartItems.length === 0)) {
+        // Loan-to-GP ஒப்புதல் பெற்றிருந்தால் GP தாவலையே நிலைநிறுத்துதல்
+        switchCounterActionPanel('gp');
+      } else {
+        updateCustomerActionBadges(customerId);
+      }
+    }
   };
 
   const _origRestoreSession = restoreActiveSessionOnLoad;

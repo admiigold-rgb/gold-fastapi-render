@@ -7131,7 +7131,7 @@ def get_hq_approved_rd_print_list(branch_id: int | None = None):
     """
     try:
         # 1. HQ Approved visits எடுத்தல்
-        vq = supabase.table("mg_customer_visits").select("id, customer_id, branch_id, status, actions_summary, transaction_date").eq("status", "APPROVED")
+        vq = supabase.table("mg_customer_visits").select("id, customer_id, branch_id, status, actions_summary, transaction_date").in_("status", ["VERIFIED", "APPROVED"])
         if branch_id is not None:
             vq = vq.eq("branch_id", branch_id)
         approved_visits = vq.order("id", desc=True).limit(2000).execute().data or []

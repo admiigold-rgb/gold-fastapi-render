@@ -4220,6 +4220,7 @@ def create_rd_scheme(data: dict):
             "maturity_per_thousand": float(data.get("maturity_per_thousand") or 0),
             "join_bonus_points": float(data.get("join_bonus_points") if data.get("join_bonus_points") is not None else 5.0),
             "per_1k_points": float(data.get("per_1k_points") if data.get("per_1k_points") is not None else 1.0),
+            "preclose_slabs": data.get("preclose_slabs") or [],
             "is_active": True
         }
 
@@ -4232,6 +4233,50 @@ def create_rd_scheme(data: dict):
 
         res = supabase.table("mg_rd_schemes").insert(rec).execute()
         return {"status": "success", "message": "புதிய தொடர்வைப்பு (RD) திட்டம் வெற்றிகரமாக உருவாக்கப்பட்டது!", "data": res.data}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.put("/api/admin/rd-scheme/{scheme_id}")
+def update_rd_scheme_admin(scheme_id: int, data: dict):
+    try:
+        payload = {
+            "scheme_code": str(data.get("scheme_code") or "").strip().upper(),
+            "scheme_name": str(data.get("scheme_name") or "").strip(),
+            "frequency": data.get("frequency", "MONTHLY"),
+            "min_installment_amount": float(data.get("min_installment_amount") or 0),
+            "monthly_amount": float(data.get("monthly_amount") or 0),
+            "tenure_count": int(data.get("tenure_count") or 12),
+            "tenure_months": int(data.get("tenure_months") or 12),
+            "locking_period_count": int(data.get("locking_period_count") or 0),
+            "grace_period_days": int(data.get("grace_period_days") or 0),
+            "penalty_per_thousand": float(data.get("penalty_per_thousand") or 0),
+            "interest_calculation_type": data.get("interest_calculation_type", "COMPOUND"),
+            "interest_rate": float(data.get("interest_rate") or 0),
+            "preclose_interest_rate": float(data.get("preclose_interest_rate") or 0),
+            "maturity_per_thousand": float(data.get("maturity_per_thousand") or 0),
+            "join_bonus_points": float(data.get("join_bonus_points") or 0),
+            "per_1k_points": float(data.get("per_1k_points") or 0),
+            "preclose_slabs": data.get("preclose_slabs") or []
+        }
+        supabase.table("mg_rd_schemes").update(payload).eq("id", scheme_id).execute()
+        return {"status": "success", "message": "RD திட்டம் வெற்றிகரமாகப் புதுப்பிக்கப்பட்டது!"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"RD திட்டம் புதுப்பிப்பு பிழை: {str(e)}")
+
+
+@app.patch("/api/admin/rd-scheme/{scheme_id}/toggle-active")
+def toggle_rd_scheme_active(scheme_id: int):
+    try:
+        res = supabase.table("mg_rd_schemes").select("is_active").eq("id", scheme_id).execute()
+        if not res.data:
+            raise HTTPException(status_code=404, detail="RD திட்டம் கிடைக்கவில்லை")
+        curr = res.data[0].get("is_active")
+        new_state = False if curr is not False else True
+        supabase.table("mg_rd_schemes").update({"is_active": new_state}).eq("id", scheme_id).execute()
+        msg = "RD திட்டம் Active செய்யப்பட்டது!" if new_state else "RD திட்டம் Deactivate செய்யப்பட்டது!"
+        return {"status": "success", "is_active": new_state, "message": msg}
     except HTTPException:
         raise
     except Exception as e:

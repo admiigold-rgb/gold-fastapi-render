@@ -7126,12 +7126,16 @@ def master_audit_check_and_sync(payload: dict | None = None):
 @app.get("/api/hq/print-service/rd-list")
 def get_hq_approved_rd_print_list(branch_id: int | None = None):
     """
-    தலைமையகத்தால் (HQ) ஒப்புதல் (APPROVED) பெற்ற வருகைகளில் உள்ள RD கணக்குகள்
+    தலைமையகத்தால் (HQ) ஒப்புதல் (VERIFIED / APPROVED) பெற்ற வருகைகளில் உள்ள RD கணக்குகள்
     மற்றும் ஏற்கனவே அச்சிடப்பட்ட RD கணக்குகளைப் பட்டியலிடும் API.
     """
     try:
-        # 1. HQ Approved visits எடுத்தல்
-        vq = supabase.table("mg_customer_visits").select("id, customer_id, branch_id, status, actions_summary, transaction_date").in_("status", ["VERIFIED", "APPROVED"])
+        # 1. HQ ஒப்புதல் பெற்ற (VERIFIED / APPROVED) வருகைகளை எடுத்தல்
+        vq = (
+            supabase.table("mg_customer_visits")
+            .select("id, customer_id, branch_id, status, actions_summary, transaction_date")
+            .in_("status", ["VERIFIED", "APPROVED"])
+        )
         if branch_id is not None:
             vq = vq.eq("branch_id", branch_id)
         approved_visits = vq.order("id", desc=True).limit(2000).execute().data or []
@@ -7151,10 +7155,9 @@ def get_hq_approved_rd_print_list(branch_id: int | None = None):
         if branch_id is not None:
             rq = rq.eq("branch_id", branch_id)
         all_rds = rq.order("id", desc=True).limit(2000).execute().data or []
-    
 
-        # வாடிக்கையாளர்கள், கிளைகள், திட்டங்கள் விவரங்கள்
-        cust_rows = supabase.table("mg_customers").select("id, full_name, name, mobile, phone, address").execute().data or []
+        # 3. வாடிக்கையாளர்கள், கிளைகள், திட்டங்கள் விவரங்கள் (இல்லாத full_name / phone நீக்கப்பட்டது)
+        cust_rows = supabase.table("mg_customers").select("id, name, mobile, address").execute().data or []
         cust_map = {c["id"]: c for c in cust_rows}
 
         br_rows = supabase.table("mg_branches").select("id, branch_name, branch_code").execute().data or []
@@ -7167,7 +7170,6 @@ def get_hq_approved_rd_print_list(branch_id: int | None = None):
         for acc in all_rds:
             r_no = str(acc.get("rd_no") or "").strip().upper()
             p_cnt = int(acc.get("certificate_print_count") or 0)
-            # HQ ஒப்புதல் பெற்ற வருகையில் உள்ள RD அல்லது ஏற்கனவே அச்சிடப்பட்டவை
             is_hq_approved = (r_no in approved_rd_nos) or (acc.get("customer_id") in approved_cust_ids) or (p_cnt > 0)
             if not is_hq_approved:
                 continue
@@ -7180,8 +7182,8 @@ def get_hq_approved_rd_print_list(branch_id: int | None = None):
                 "id": acc.get("id"),
                 "rd_no": acc.get("rd_no"),
                 "customer_id": acc.get("customer_id"),
-                "customer_name": c_info.get("full_name") or c_info.get("name") or "-",
-                "customer_mobile": c_info.get("mobile") or c_info.get("phone") or "-",
+                "customer_name": c_info.get("name") or "-",
+                "customer_mobile": c_info.get("mobile") or "-",
                 "branch_id": acc.get("branch_id"),
                 "branch_name": f"{b_info.get('branch_name', '-')} ({b_info.get('branch_code', '-')})",
                 "scheme_name": s_info.get("scheme_name") or "-",

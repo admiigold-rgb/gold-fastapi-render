@@ -13690,3 +13690,40 @@ def get_approved_loan_to_gp_for_customer(customer_id: int, branch_id: int = 0):
         return {"status": "success", "data": enriched}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/branch/{branch_id}/pending-holds")
+def get_branch_pending_holds(branch_id: int):
+    try:
+        rows = (
+            supabase.table("mg_customer_visits")
+            .select("id, customer_id, branch_id, status, audit_status, purpose, created_at")
+            .eq("branch_id", branch_id)
+            .in_("status", ["IN_PROGRESS", "HOLD", "WAITING_HQ"])
+            .order("id", desc=True)
+            .limit(20)
+            .execute()
+            .data or []
+        )
+        if not rows:
+            return {"status": "success", "data": []}
+
+        c_map = get_cached_customer_map()
+        for r in rows:
+            c = c_map.get(r.get("customer_id"), {})
+            r["customer_name"] = c.get("name", f"Customer #{r.get('customer_id')}")
+            r["customer_mobile"] = c.get("mobile", "-")
+            # Loan-to-GP கோரிக்கை உள்ளதா எனச் சரிபார்த்தல்
+            gp_req = (
+                supabase.table("mg_loan_to_gp_requests")
+                .select("id, loan_no, status")
+                .eq("visit_id", r["id"])
+                .in_("status", ["PENDING", "APPROVED"])
+                .limit(1)
+                .execute()
+                .data or []
+            )
+            r["gp_req_status"] = gp_req[0]["status"] if gp_req else None
+            r["gp_loan_no"] = gp_req[0]["loan_no"] if gp_req else None
+        return {"status": "success", "data": rows}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

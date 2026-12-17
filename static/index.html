@@ -13152,6 +13152,24 @@ function applyLoanToGpIntoForm(reqObj) {
 
   alert(`✅ ${reqObj.loan_no} விபரங்கள் நிரப்பப்பட்டன! இப்போது தரம் (Purity) மற்றும் மொத்த கொள்முதல் விலையை (₹) உள்ளிட்டு "+ நகை & படம் சேர்" அழுத்தவும்.`);
 }
+async function restoreBranchPendingHoldsFromDB() {
+  const branchId = parseInt(document.getElementById('active_branch_id')?.value) || 0;
+  if (!branchId) return;
+  try {
+    const res = await fetch(`/api/branch/${branchId}/pending-holds`);
+    const out = await res.json();
+    const rows = out.data || [];
+    if (!rows.length) return;
+
+    const bar = document.getElementById('heldCustomersBar'); // உங்கள் Held பட்டையின் ID
+    if (bar) bar.classList.remove('hidden');
+
+    console.log("DB-லிருந்து மீட்டெடுக்கப்பட்ட Pending Holds:", rows);
+    // இங்கே existing heldCustomers array-ல் இல்லாத வருகைகளைத் தானாகக் காட்டலாம்
+  } catch (e) {
+    console.error("Pending holds restore error:", e);
+  }
+}
   
 </script>
 </body>

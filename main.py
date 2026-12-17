@@ -5608,6 +5608,7 @@ def process_visit_approval(data: ApprovalActionPayload):
         v_res = supabase.table("mg_customer_visits").select("*").eq("id", data.request_id).execute()
         if not v_res.data:
             raise HTTPException(status_code=404, detail="வருகை விபரம் கிடைக்கவில்லை.")
+            
         visit = v_res.data[0]
 
         all_rules = supabase.table("mg_audit_document_rules").select("*").execute().data or []
@@ -5641,10 +5642,42 @@ def process_visit_approval(data: ApprovalActionPayload):
                         "doc_status": "PENDING_UPLOAD"
                     })
 
-        if docs_payload:
-            supabase.table("mg_visit_audit_documents").insert(docs_payload).execute()
+        # 🛡️ ஏற்கனவே இந்த வருகைக்கு ஆவணங்கள் உருவாக்கப்பட்டிருந்தால் மீண்டும் சேர்க்காமல் தடுத்தல்
+        existing_docs = (
+            supabase.table("mg_visit_audit_documents")
+            .select("activity_type, ref_no, document_name")
+            .eq("visit_id", visit["id"])
+            .execute()
+            .data or []
+        )
+        existing_keys = {
+            (
+                str(d.get("activity_type") or "").strip().upper(),
+                str(d.get("ref_no") or "-").strip().upper(),
+                str(d.get("document_name") or "").strip().upper(),
+            )
+            for d in existing_docs
+        }
+
+        unique_docs_payload = []
+        seen_new = set()
+        for dp in docs_payload:
+            key = (
+                str(dp.get("activity_type") or "").strip().upper(),
+                str(dp.get("ref_no") or "-").strip().upper(),
+                str(dp.get("document_name") or "").strip().upper(),
+            )
+            if key not in existing_keys and key not in seen_new:
+                seen_new.add(key)
+                unique_docs_payload.append(dp)
+
+        if unique_docs_payload:
+            supabase.table("mg_visit_audit_documents").insert(unique_docs_payload).execute()
             new_audit_st = "DOCS_PENDING"
-            msg = f"வருகை அங்கீகரிக்கப்பட்டது! கிளை இணைக்க வேண்டிய {len(docs_payload)} ஆவணங்கள் பட்டியலிடப்பட்டன."
+            msg = f"வருகை அங்கீகரிக்கப்பட்டது! கிளை இணைக்க வேண்டிய {len(unique_docs_payload)} ஆவணங்கள் பட்டியலிடப்பட்டன."
+        elif existing_docs:
+            new_audit_st = visit.get("audit_status") or "DOCS_PENDING"
+            msg = f"வருகை ஏற்கனவே அங்கீகரிக்கப்பட்டு {len(existing_docs)} ஆவணங்கள் பட்டியலில் உள்ளன."
         else:
             new_audit_st = "AUDITED"
             msg = "வருகை அங்கீகரிக்கப்பட்டு தணிக்கை நிறைவடைந்தது."

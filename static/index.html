@@ -3403,6 +3403,7 @@
       fetchAndSetupPurityDropdown();
       initTxnDate();
       renderHeldDraftsBar();
+      restoreBranchPendingHoldsFromDB();
       if (typeof populateBusinessSourceDropdowns === 'function') populateBusinessSourceDropdowns(true);
       restoreActiveSessionOnLoad();
       
@@ -10029,13 +10030,15 @@
     if (activeBtn) {
       activeBtn.className = "p-2.5 rounded-xl border-2 border-brand-violet bg-purple-100 text-brand-violet font-black flex flex-col items-center justify-center gap-1 shadow-sm cursor-pointer transition";
     }
-
-    // 4. சம்பந்தப்பட்ட தரவுகளை உடனுக்குடன் புதுப்பித்தல்
+    / 4. சம்பந்தப்பட்ட தரவுகளை உடனுக்குடன் புதுப்பித்தல்
     if (panelKey === 'active_loans' && typeof loadCustomerActiveLoans === 'function') loadCustomerActiveLoans();
     if (panelKey === 'new_pawn' && typeof fetchAutoLoanNumber === 'function') fetchAutoLoanNumber();
-    if (panelKey === 'gp' && typeof fetchAutoGpNumber === 'function') { fetchAutoGpNumber(); onGpPurityChange(); }
+    if (panelKey === 'gp' && typeof fetchAutoGpNumber === 'function') {
+      fetchAutoGpNumber();
+      onGpPurityChange();
+      if (typeof loadApprovedLoanToGpItems === 'function') loadApprovedLoanToGpItems();
+    }
     if (panelKey === 'gs' && typeof fetchAutoGsNumber === 'function') { fetchAutoGsNumber(); loadBranchSaleStock(); }
-  }
 
   // வாடிக்கையாளரின் கணக்கு எண்ணிக்கைகளை (Badges) பட்டன்களில் காட்டுதல்
   async function updateCustomerActionBadges(customerId) {
@@ -13155,17 +13158,65 @@ function applyLoanToGpIntoForm(reqObj) {
 async function restoreBranchPendingHoldsFromDB() {
   const branchId = parseInt(document.getElementById('active_branch_id')?.value) || 0;
   if (!branchId) return;
+
   try {
-    const res = await fetch(`/api/branch/${branchId}/pending-holds`);
+    const res = await fetch(`/api/branch/${branchId}/pending-holds?t=${Date.now()}`);
+    if (!res.ok) return;
     const out = await res.json();
     const rows = out.data || [];
-    if (!rows.length) return;
 
-    const bar = document.getElementById('heldCustomersBar'); // உங்கள் Held பட்டையின் ID
-    if (bar) bar.classList.remove('hidden');
+    let drafts = JSON.parse(localStorage.getItem('counter_held_drafts') || "[]");
+    let changed = false;
 
-    console.log("DB-லிருந்து மீட்டெடுக்கப்பட்ட Pending Holds:", rows);
-    // இங்கே existing heldCustomers array-ல் இல்லாத வருகைகளைத் தானாகக் காட்டலாம்
+    for (const r of rows) {
+      // ஏற்கனவே browser localStorage-ல் அந்த visit_id இருந்தால் அதை விட்டுவிடும்
+      const exists = drafts.some(d =>
+        (d.visit_id && Number(d.visit_id) === Number(r.id)) ||
+        (d.customer && Number(d.customer.id) === Number(r.customer_id))
+      );
+      if (exists) continue;
+
+      let exStatus = "NONE";
+      if (r.gp_req_status === 'PENDING') {
+        exStatus = "WAITING_HQ";
+      } else if (r.gp_req_status === 'APPROVED') {
+        exStatus = "APPROVED";
+      } else if (r.status === 'WAITING_HQ') {
+        exStatus = "WAITING_HQ";
+      }
+
+      const savedTime = r.created_at
+        ? new Date(r.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : 'DB';
+
+      drafts.push({
+        customer: {
+          id: r.customer_id,
+          name: r.customer_name || `Customer #${r.customer_id}`,
+          mobile: r.customer_mobile || '-',
+          kyc_status: 'VERIFIED'
+        },
+        visit_id: r.id,
+        cart: [],
+        ornaments: [],
+        saved_at: savedTime,
+        exemption_status: exStatus,
+        bank_transfer_id: null,
+        bank_status: "NONE",
+        pay_cash: 0,
+        pay_bank: 0,
+        selected_mode: "FULL_CASH",
+        gp_loan_no: r.gp_loan_no || null
+      });
+      changed = true;
+    }
+
+    if (changed) {
+      localStorage.setItem('counter_held_drafts', JSON.stringify(drafts));
+      if (typeof renderHeldDraftsBar === 'function') {
+        renderHeldDraftsBar();
+      }
+    }
   } catch (e) {
     console.error("Pending holds restore error:", e);
   }

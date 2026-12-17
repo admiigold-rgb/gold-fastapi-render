@@ -2516,19 +2516,22 @@ def settle_with_otp(data: SettleWithOtpPayload):
                             "txn_date": txn_date,
                             "remarks": f"கடன் அசல் வரவு/முடிப்பு ({loan_row.get('loan_no')}) - ₹{prin_paid:,.0f}"
                         })
-
-            # C. பழைய தங்கம் வாங்குதல் (GP) — முழு அட்டவணை சரிபார்ப்பு & Duplicate தடுப்பு
+                        
+            # C. பழைய தங்கம் வாங்குதல் (GP) — முழு அட்டவணை சரிபார்ப்பு, Duplicate தடுப்பு & Loan-to-GP பாக்கெட் மாற்றம்
             elif item.get("is_gold_purchase") is True:
                 gp_meta = item.get("gp_meta") or {}
                 gp_items = gp_meta.get("items") or []
+                src_loan_id = gp_meta.get("source_loan_id")
+                src_loan_no = str(gp_meta.get("source_loan_no") or "").strip().upper() or None
+                src_req_id = gp_meta.get("source_gp_req_id")
+
                 if gp_items:
                     br_res = _retry_db_call(
                         lambda: supabase.table("mg_branches").select("branch_code").eq("id", data.branch_id).execute()
                     )
                     b_code = br_res.data[0]["branch_code"].strip().upper() if br_res.data else "BR"
 
-                    # இந்த வருகைக்கு (target_visit_id) ஏற்கனவே GP சேமிக்கப்பட்டிருந்தால் மீண்டும் insert செய்யாமல் தடுத்தல்
-                    if target_visit_id:
+                    if target_visit_id and not src_loan_id:
                         existing_gp = (
                             supabase.table("mg_gold_purchases")
                             .select("id, gp_no")
@@ -2569,6 +2572,8 @@ def settle_with_otp(data: SettleWithOtpPayload):
                             "total_net_weight": round(tot_net, 3),
                             "total_purchase_amount": round(tot_amt, 2),
                             "handover_photo_url": gp_meta.get("handover_photo"),
+                            "source_loan_id": int(src_loan_id) if src_loan_id else None,
+                            "source_loan_no": src_loan_no,
                             "status": "COMPLETED"
                         }
                         try:
@@ -2589,6 +2594,46 @@ def settle_with_otp(data: SettleWithOtpPayload):
 
                     new_gp_id = gp_ins.data[0]["id"]
                     created_gp_ids.append(new_gp_id)
+
+                    # 🔄 Loan-to-GP எனில், நகை இருக்கும் இடத்தைப் பொறுத்து stock_status & பாக்கெட் நிலையை மாற்றுதல்
+                    pkt_loc_for_gp = "BRANCH"
+                    if src_loan_no:
+                        pkt_chk = supabase.table("mg_gold_packets").select("*").eq("loan_no", src_loan_no).execute().data or []
+                        if pkt_chk:
+                            pkt_row = pkt_chk[0]
+                            pkt_loc_for_gp = str(pkt_row.get("current_location") or "BRANCH").upper()
+                            in_bank = pkt_loc_for_gp in ("BANK_LOCKER", "BANK_AND_HQ")
+                            new_pkt_st = "GP_SOLD_IN_BANK_LOCKER" if in_bank else "CONVERTED_TO_GP_SOLD"
+                            note_txt = (
+                                f"GP ({final_gp_no}) ஆக விற்கப்பட்டது — வங்கி லாக்கரிலிருந்து மீட்டு Bullion Hub-க்கு மாற்றவும்"
+                                if in_bank else
+                                f"கடன் முடித்து GP ({final_gp_no}) ஆக மாற்றப்பட்டது — உருக்கு/விற்பனைக்குத் தயார்"
+                            )
+                            supabase.table("mg_gold_packets").update({
+                                "packet_status": new_pkt_st,
+                                "is_loan_closed": True,
+                                "is_converted_to_gp": True,
+                                "converted_gp_no": final_gp_no,
+                                "audit_notes": note_txt,
+                                "updated_at": datetime.now(IST).isoformat()
+                            }).eq("id", pkt_row["id"]).execute()
+
+                            supabase.table("mg_gold_packet_movements").insert({
+                                "packet_id": pkt_row["id"],
+                                "loan_no": src_loan_no,
+                                "action_type": "CONVERTED_TO_GP_SOLD",
+                                "from_location": pkt_loc_for_gp,
+                                "to_location": pkt_loc_for_gp,
+                                "verified_by_hq": True,
+                                "performed_by": 1,
+                                "remarks": note_txt
+                            }).execute()
+
+                    if src_req_id:
+                        supabase.table("mg_loan_to_gp_requests").update({"status": "COMPLETED"}).eq("id", int(src_req_id)).execute()
+
+                    # HQ_VAULT-ல் இருந்தால் நேரடியாக Bullion Hub (SENT_TO_HQ) பட்டியலில் சேரும்
+                    initial_stock_st = "SENT_TO_HQ" if pkt_loc_for_gp == "HQ_VAULT" else "AT_BRANCH"
                     total_cnt = len(gp_items)
                     items_to_save = []
                     for g_idx, g_item in enumerate(gp_items, start=1):
@@ -2604,7 +2649,7 @@ def settle_with_otp(data: SettleWithOtpPayload):
                             "rate_per_gram": float(g_item.get("rate_per_gram") or 0),
                             "item_amount": float(g_item.get("item_amount") or 0),
                             "item_photo_url": g_item.get("item_photo"),
-                            "stock_status": "AT_BRANCH"
+                            "stock_status": initial_stock_st
                         })
                     _retry_db_call(lambda: supabase.table("mg_gold_purchase_items").insert(items_to_save).execute())
 
@@ -2618,7 +2663,6 @@ def settle_with_otp(data: SettleWithOtpPayload):
                             "txn_date": txn_date,
                             "remarks": f"பழைய தங்கம் கொள்முதல் ({final_gp_no}) - {tot_net:.3f}g"
                         })
-
             # D. நகை விற்பனை (GS)
             elif item.get("is_gold_sale") is True:
                 gs_meta = item.get("gs_meta") or {}
@@ -13500,3 +13544,149 @@ def get_sales_dashboard(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Sales Dashboard பிழை: {str(e)}")
+
+# ==============================================================================
+# 🔄 LOAN-TO-GP CONVERSION (அடகு நகையைக் கிளைக்கு எடுக்காமலேயே GP செய்தல்)
+# ==============================================================================
+
+@app.post("/api/loan/request-gp-conversion")
+def request_loan_to_gp_conversion(data: dict):
+    try:
+        loan_id = int(data.get("loan_id") or 0)
+        visit_id = int(data.get("visit_id") or 0) or None
+        branch_id = int(data.get("branch_id") or 1)
+        customer_id = int(data.get("customer_id") or 0)
+        closure_amount = float(data.get("closure_amount") or 0)
+        staff_id = int(data.get("staff_id") or 1)
+
+        ln_res = supabase.table("mg_gold_loans").select("id, loan_no, status").eq("id", loan_id).execute().data or []
+        if not ln_res or ln_res[0].get("status") != "ACTIVE":
+            raise HTTPException(status_code=400, detail="இந்த நகைக்கடன் நடப்பு நிலையில் (ACTIVE) இல்லை.")
+        loan_no = ln_res[0]["loan_no"]
+
+        # ஏற்கனவே PENDING அல்லது APPROVED கோரிக்கை இருந்தால் மீண்டும் உருவாக்காமல் தடுத்தல்
+        dup = (
+            supabase.table("mg_loan_to_gp_requests")
+            .select("*")
+            .eq("loan_id", loan_id)
+            .in_("status", ["PENDING", "APPROVED"])
+            .execute()
+            .data or []
+        )
+        if dup:
+            return {
+                "status": "success",
+                "message": f"⏳ {loan_no} கடனுக்கு ஏற்கனவே GP மாற்றக் கோரிக்கை ({dup[0]['status']}) உள்ளது!",
+                "data": dup[0]
+            }
+
+        pkt_res = supabase.table("mg_gold_packets").select("current_location, packet_status").eq("loan_no", loan_no).execute().data or []
+        pkt_loc = pkt_res[0].get("current_location") if pkt_res else "BRANCH"
+
+        ins = supabase.table("mg_loan_to_gp_requests").insert({
+            "loan_id": loan_id,
+            "loan_no": loan_no,
+            "customer_id": customer_id,
+            "branch_id": branch_id,
+            "visit_id": visit_id,
+            "closure_amount": round(closure_amount, 2),
+            "packet_location": pkt_loc,
+            "status": "PENDING",
+            "requested_by": staff_id,
+            "created_at": datetime.now(IST).isoformat()
+        }).execute()
+
+        return {
+            "status": "success",
+            "message": f"✅ கடன் ({loan_no}) GP-க்கு மாற்ற தலைமையக ஒப்புதலுக்கு அனுப்பப்பட்டது!",
+            "data": ins.data[0] if ins.data else {}
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Loan-to-GP கோரிக்கை பிழை: {str(e)}")
+
+
+@app.get("/api/hq/pending-loan-to-gp")
+def get_hq_pending_loan_to_gp():
+    try:
+        rows = (
+            supabase.table("mg_loan_to_gp_requests")
+            .select("*")
+            .eq("status", "PENDING")
+            .order("id", desc=True)
+            .execute()
+            .data or []
+        )
+        if not rows:
+            return {"status": "success", "data": []}
+
+        c_map = get_cached_customer_map()
+        br_rows = supabase.table("mg_branches").select("id, branch_name").execute().data or []
+        b_map = {b["id"]: b["branch_name"] for b in br_rows}
+
+        for r in rows:
+            c = c_map.get(r.get("customer_id"), {})
+            r["customer_name"] = c.get("name", "-")
+            r["customer_mobile"] = c.get("mobile", "-")
+            r["branch_name"] = b_map.get(r.get("branch_id"), f"Branch #{r.get('branch_id')}")
+            ln = supabase.table("mg_gold_loans").select("total_net_weight, loan_amount, ornament_photo").eq("id", r["loan_id"]).execute().data or []
+            if ln:
+                r["net_weight"] = ln[0].get("total_net_weight", 0)
+                r["loan_amount"] = ln[0].get("loan_amount", 0)
+                r["ornament_photo"] = ln[0].get("ornament_photo")
+        return {"status": "success", "data": rows}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/hq/approve-loan-to-gp")
+def hq_approve_loan_to_gp(data: dict):
+    try:
+        req_id = int(data.get("request_id") or 0)
+        action = str(data.get("action") or "APPROVE").upper()
+        admin_id = int(data.get("admin_id") or 1)
+        new_st = "APPROVED" if action == "APPROVE" else "REJECTED"
+
+        supabase.table("mg_loan_to_gp_requests").update({
+            "status": new_st,
+            "approved_by": admin_id,
+            "approved_at": datetime.now(IST).isoformat()
+        }).eq("id", req_id).execute()
+
+        msg = "✅ Loan-to-GP மாற்றத்திற்கு அனுமதி வழங்கப்பட்டது! கிளை GP பக்கத்தில் நகை விபரங்கள் தோன்றும்." if new_st == "APPROVED" else "❌ Loan-to-GP கோரிக்கை நிராகரிக்கப்பட்டது."
+        return {"status": "success", "message": msg}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/gp/approved-loan-conversions/{customer_id}")
+def get_approved_loan_to_gp_for_customer(customer_id: int, branch_id: int = 0):
+    try:
+        q = (
+            supabase.table("mg_loan_to_gp_requests")
+            .select("*")
+            .eq("customer_id", customer_id)
+            .eq("status", "APPROVED")
+            .order("id", desc=True)
+        )
+        if branch_id:
+            q = q.eq("branch_id", branch_id)
+        reqs = q.execute().data or []
+
+        enriched = []
+        for r in reqs:
+            ln = (
+                supabase.table("mg_gold_loans")
+                .select("*, mg_gold_loan_items(*)")
+                .eq("id", r["loan_id"])
+                .limit(1)
+                .execute()
+                .data or []
+            )
+            if ln:
+                r["loan_details"] = ln[0]
+                enriched.append(r)
+        return {"status": "success", "data": enriched}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

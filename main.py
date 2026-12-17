@@ -156,14 +156,14 @@ def send_fast2sms_otp(mobile_no: str, otp_code: str, customer_name: str, amount:
         return False, f"SMS இணைப்புப் பிழை: {str(e)}"
 
 def send_packet_handover_sms(mobile_no: str, otp_code: str, loan_no: str):
-    """நகைக்கடன் பாக்கெட் ஒப்படைப்பிற்கான Fast2SMS DLT OTP (Sender: MTHSEG, Msg ID: 219832)"""
+    """நகைக்கடன் பாக்கெட் ஒப்படைப்பிற்கான Fast2SMS DLT OTP (Sender: MUTUSI, Msg ID: 219832)"""
     try:
         api_key = os.getenv("FAST2SMS_API_KEY", "")
         clean_mobile = "".join(filter(str.isdigit, str(mobile_no)))[-10:]
         url = "https://www.fast2sms.com/dev/bulkV2"
         headers = {"authorization": api_key.strip()}
         payload = {
-            "sender_id": "MTHSEG",
+            "sender_id": "MUTUSI",
             "message": "219832",
             "route": "dlt",
             "numbers": clean_mobile,

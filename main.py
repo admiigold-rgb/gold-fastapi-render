@@ -2275,6 +2275,7 @@ def settle_with_otp(data: SettleWithOtpPayload):
                         )
 
         # 🔒 2. OTP சரிபார்த்தல்
+        # 🔒 2. OTP சரிபார்த்தல்
         if not data.is_exempted:
             otp_query = _retry_db_call(
                 lambda: supabase.table("mg_transaction_otps")
@@ -2294,6 +2295,21 @@ def settle_with_otp(data: SettleWithOtpPayload):
                 .eq("id", oid)
                 .execute()
             )
+        else:
+            if not target_visit_id:
+                raise HTTPException(status_code=400, detail="OTP விலக்குப் பரிவர்த்தனைக்கு Visit ID அவசியம்.")
+            ex_chk = _retry_db_call(
+                lambda vid=target_visit_id: supabase.table("mg_customer_visits")
+                .select("otp_exempted, otp_exemption_status")
+                .eq("id", vid)
+                .limit(1)
+                .execute()
+            )
+            if not ex_chk.data or not ex_chk.data[0].get("otp_exempted"):
+                raise HTTPException(
+                    status_code=403,
+                    detail="❌ இந்த வருகைக்குத் தலைமையகத்தின் OTP விலக்கு அனுமதி இன்னும் வழங்கப்படவில்லை!"
+                )
 
         # =====================================================================
         # கட்டம் 1: முதலில் கடன், பாக்கெட், வட்டி, GP, GS, GSS, RD, SI அனைத்தையும் சேமித்தல்
@@ -2501,7 +2517,7 @@ def settle_with_otp(data: SettleWithOtpPayload):
                             "remarks": f"கடன் அசல் வரவு/முடிப்பு ({loan_row.get('loan_no')}) - ₹{prin_paid:,.0f}"
                         })
 
-            # C. பழைய தங்கம் வாங்குதல் (GP)
+            # C. பழைய தங்கம் வாங்குதல் (GP) — முழு அட்டவணை சரிபார்ப்பு & Duplicate தடுப்பு
             elif item.get("is_gold_purchase") is True:
                 gp_meta = item.get("gp_meta") or {}
                 gp_items = gp_meta.get("items") or []
@@ -2510,53 +2526,87 @@ def settle_with_otp(data: SettleWithOtpPayload):
                         lambda: supabase.table("mg_branches").select("branch_code").eq("id", data.branch_id).execute()
                     )
                     b_code = br_res.data[0]["branch_code"].strip().upper() if br_res.data else "BR"
-                    all_gps = _fetch_all_rows_paginated("mg_gold_purchases", "gp_no", eq_filters={"branch_id": data.branch_id})
+
+                    # இந்த வருகைக்கு (target_visit_id) ஏற்கனவே GP சேமிக்கப்பட்டிருந்தால் மீண்டும் insert செய்யாமல் தடுத்தல்
+                    if target_visit_id:
+                        existing_gp = (
+                            supabase.table("mg_gold_purchases")
+                            .select("id, gp_no")
+                            .eq("visit_id", target_visit_id)
+                            .neq("status", "CANCELLED")
+                            .execute()
+                            .data or []
+                        )
+                        if existing_gp:
+                            continue
+
+                    all_gps = _fetch_all_rows_paginated("mg_gold_purchases", "gp_no")
                     max_gp = 0
                     for g_row in all_gps:
-                        m = re.search(r"/(\d+)$", str(g_row.get("gp_no") or "").strip())
-                        if m:
-                            max_gp = max(max_gp, int(m.group(1)))
-                    final_gp_no = f"{b_code}/GP/{max_gp + 1:04d}"
+                        g_no_str = str(g_row.get("gp_no") or "").strip().upper()
+                        if g_no_str.startswith(f"{b_code}/GP/"):
+                            tail = g_no_str.split("/")[-1]
+                            if tail.isdigit():
+                                max_gp = max(max_gp, int(tail))
 
                     tot_gross = sum(float(x.get("gross_weight") or 0) for x in gp_items)
                     tot_net = sum(float(x.get("net_weight") or 0) for x in gp_items)
                     tot_amt = sum(float(x.get("item_amount") or 0) for x in gp_items)
 
-                    gp_master = {
-                        "gp_no": final_gp_no,
-                        "branch_id": data.branch_id,
-                        "customer_id": data.customer_id,
-                        "visit_id": target_visit_id,
-                        "transaction_date": txn_date,
-                        "total_items": len(gp_items),
-                        "total_gross_weight": round(tot_gross, 3),
-                        "total_net_weight": round(tot_net, 3),
-                        "total_purchase_amount": round(tot_amt, 2),
-                        "handover_photo_url": gp_meta.get("handover_photo"),
-                        "status": "COMPLETED"
-                    }
-                    gp_ins = _retry_db_call(lambda: supabase.table("mg_gold_purchases").insert(gp_master).execute())
-                    if gp_ins.data:
-                        new_gp_id = gp_ins.data[0]["id"]
-                        created_gp_ids.append(new_gp_id)
-                        total_cnt = len(gp_items)
-                        items_to_save = []
-                        for g_idx, g_item in enumerate(gp_items, start=1):
-                            tag_no = f"{final_gp_no}/{g_idx}/{total_cnt}"
-                            items_to_save.append({
-                                "purchase_id": new_gp_id,
-                                "item_tag_no": tag_no,
-                                "item_type": g_item.get("item_type"),
-                                "quantity": int(g_item.get("quantity") or 1),
-                                "gross_weight": float(g_item.get("gross_weight") or 0),
-                                "net_weight": float(g_item.get("net_weight") or 0),
-                                "purity": g_item.get("purity"),
-                                "rate_per_gram": float(g_item.get("rate_per_gram") or 0),
-                                "item_amount": float(g_item.get("item_amount") or 0),
-                                "item_photo_url": g_item.get("item_photo"),
-                                "stock_status": "AT_BRANCH"
-                            })
-                        _retry_db_call(lambda: supabase.table("mg_gold_purchase_items").insert(items_to_save).execute())
+                    gp_ins = None
+                    final_gp_no = ""
+                    last_gp_err = None
+                    for gp_try in range(20):
+                        candidate_gp = f"{b_code}/GP/{max_gp + 1 + gp_try:04d}"
+                        gp_master = {
+                            "gp_no": candidate_gp,
+                            "branch_id": data.branch_id,
+                            "customer_id": data.customer_id,
+                            "visit_id": target_visit_id,
+                            "transaction_date": txn_date,
+                            "total_items": len(gp_items),
+                            "total_gross_weight": round(tot_gross, 3),
+                            "total_net_weight": round(tot_net, 3),
+                            "total_purchase_amount": round(tot_amt, 2),
+                            "handover_photo_url": gp_meta.get("handover_photo"),
+                            "status": "COMPLETED"
+                        }
+                        try:
+                            gp_ins = _retry_db_call(
+                                lambda gm=gp_master: supabase.table("mg_gold_purchases").insert(gm).execute()
+                            )
+                            if gp_ins.data:
+                                final_gp_no = candidate_gp
+                                break
+                        except Exception as gp_err:
+                            last_gp_err = gp_err
+                            if "duplicate" in str(gp_err).lower() or "23505" in str(gp_err):
+                                continue
+                            raise
+
+                    if not gp_ins or not gp_ins.data:
+                        raise RuntimeError(f"GP பதிவு சேமிக்க முடியவில்லை: {last_gp_err}")
+
+                    new_gp_id = gp_ins.data[0]["id"]
+                    created_gp_ids.append(new_gp_id)
+                    total_cnt = len(gp_items)
+                    items_to_save = []
+                    for g_idx, g_item in enumerate(gp_items, start=1):
+                        tag_no = f"{final_gp_no}/{g_idx}/{total_cnt}"
+                        items_to_save.append({
+                            "purchase_id": new_gp_id,
+                            "item_tag_no": tag_no,
+                            "item_type": g_item.get("item_type"),
+                            "quantity": int(g_item.get("quantity") or 1),
+                            "gross_weight": float(g_item.get("gross_weight") or 0),
+                            "net_weight": float(g_item.get("net_weight") or 0),
+                            "purity": g_item.get("purity"),
+                            "rate_per_gram": float(g_item.get("rate_per_gram") or 0),
+                            "item_amount": float(g_item.get("item_amount") or 0),
+                            "item_photo_url": g_item.get("item_photo"),
+                            "stock_status": "AT_BRANCH"
+                        })
+                    _retry_db_call(lambda: supabase.table("mg_gold_purchase_items").insert(items_to_save).execute())
 
                     if tot_net > 0:
                         pending_incentives.append({

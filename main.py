@@ -7043,7 +7043,7 @@ def master_audit_check_and_sync(payload: dict | None = None):
                     })
 
             # RD கணக்கு
-            for ref in re.findall(r"\bRD\s*\(([^)]+)\)", summary, flags=re.IGNORECASE):
+            for ref in re.findall(r"\(([^)]*/RD/[^)]+)\)", summary, flags=re.IGNORECASE):
                 c_ref = ref.strip().upper()
                 if c_ref and c_ref not in rd_nos:
                     discrepancies.append({
@@ -7143,7 +7143,7 @@ def get_hq_approved_rd_print_list(branch_id: int | None = None):
             if "RD" in summary.upper() or "ஆர்டி" in summary:
                 if v.get("customer_id"):
                     approved_cust_ids.add(v.get("customer_id"))
-                for ref in re.findall(r"\bRD\s*\(([^)]+)\)", summary, flags=re.IGNORECASE):
+                for ref in re.findall(r"\(([^)]*/RD/[^)]+)\)", summary, flags=re.IGNORECASE):
                     approved_rd_nos.add(ref.strip().upper())
 
         # 2. mg_rd_accounts எடுத்தல்

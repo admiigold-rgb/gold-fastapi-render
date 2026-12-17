@@ -1734,21 +1734,41 @@
         const estInterest = Number(acc.proposed_benefit_amount || ((totalPrincipal * intRate * (tenure + 1)) / 2400));
         const maturityVal = Number(acc.maturity_amount || (totalPrincipal + estInterest));
 
-        const slabs = Array.isArray(sch.premature_slabs) && sch.premature_slabs.length
-          ? sch.premature_slabs
-          : [
-              { period: `${lockMonths} மாதத்திற்கு முன்`, rate: "அனுமதி இல்லை" },
-              { period: `${lockMonths}-வது மாதம்`, rate: "0% (வட்டி இல்லை)" },
-              { period: "13 முதல் 24 மாதங்கள் வரை", rate: "திட்ட வட்டியில் 50%" },
-              { period: "24 மாதங்களுக்கு மேல்", rate: "திட்ட வட்டியில் 75%" }
-            ];
+        // RD திட்டத்தில் உள்ள preclose_slabs மற்றும் locking_period_count அடிப்படையில் தானாக உருவாக்குதல்
+        const dynamicSlabs = Array.isArray(sch.preclose_slabs) && sch.preclose_slabs.length > 0
+          ? sch.preclose_slabs
+          : (Array.isArray(sch.premature_slabs) && sch.premature_slabs.length > 0 ? sch.premature_slabs : []);
 
-        const slabRowsHtml = slabs.map(s => `
-          <tr>
-            <td style="border:1px solid #cbd5e1; padding:3px 6px;">${s.period || '-'}</td>
-            <td style="border:1px solid #cbd5e1; padding:3px 6px; font-weight:700;">${s.rate || '-'}</td>
-          </tr>
-        `).join('');
+        let slabRowsHtml = '';
+
+        if (lockMonths > 0) {
+          slabRowsHtml += `
+            <tr>
+              <td style="border:1px solid #cbd5e1; padding:3px 6px;">${lockMonths} மாதங்களுக்கு முன் (Lock-in)</td>
+              <td style="border:1px solid #cbd5e1; padding:3px 6px; font-weight:700;">அனுமதி இல்லை</td>
+            </tr>
+          `;
+        }
+
+        if (dynamicSlabs.length > 0) {
+          slabRowsHtml += dynamicSlabs.map(s => {
+            const periodTxt = s.period || (s.from_month !== undefined ? `${s.from_month} முதல் ${s.to_month} மாதங்கள் வரை` : '-');
+            const rateTxt = s.rate || (s.rate_percent !== undefined ? `${s.rate_percent}% p.a.` : '-');
+            return `
+              <tr>
+                <td style="border:1px solid #cbd5e1; padding:3px 6px;">${periodTxt}</td>
+                <td style="border:1px solid #cbd5e1; padding:3px 6px; font-weight:700;">${rateTxt}</td>
+              </tr>
+            `;
+          }).join('');
+        } else {
+          slabRowsHtml += `
+            <tr>
+              <td style="border:1px solid #cbd5e1; padding:3px 6px;">முன்முடிப்பு விதி</td>
+              <td style="border:1px solid #cbd5e1; padding:3px 6px; font-weight:700;">திட்ட விதிமுறைகளின்படி கணக்கிடப்படும்</td>
+            </tr>
+          `;
+        }
 
         const dupWatermarkHtml = out.is_duplicate
           ? `<div style="position:fixed; top:48%; left:50%; transform:translate(-50%, -50%) rotate(-32deg); font-size:74px; font-weight:900; color:rgba(220, 38, 38, 0.18); border:6px solid rgba(220, 38, 38, 0.22); padding:10px 30px; border-radius:16px; pointer-events:none; z-index:999; white-space:nowrap; letter-spacing:4px;">DUPLICATE / நகல்</div>`

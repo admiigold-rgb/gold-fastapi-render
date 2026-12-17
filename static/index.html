@@ -940,6 +940,32 @@
             </table>
           </div>
         </div>
+
+        <!-- 🔄 தலைமையகம்: Loan-to-GP மாற்றக் கோரிக்கைகள் ஒப்புதல் பகுதி -->
+        <div id="hqLoanToGpSection" class="hidden bg-white rounded-2xl border-2 border-amber-300 shadow-sm overflow-hidden mb-4">
+          <div class="bg-amber-600 text-white px-4 py-2.5 flex justify-between items-center">
+            <h3 class="text-sm font-black">🔄 அடகு நகை ➔ GP மாற்றக் கோரிக்கைகள் (Loan-to-GP Approvals)</h3>
+            <button type="button" onclick="loadPendingLoanToGpHQ()" class="text-xs bg-white/20 hover:bg-white/30 px-2.5 py-1 rounded-lg font-bold cursor-pointer">
+              ↻ புதுப்பி
+            </button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-amber-50 text-amber-900 border-b border-amber-200">
+                  <th class="p-2.5 font-black">கிளை / கடன் எண்</th>
+                  <th class="p-2.5 font-black">வாடிக்கையாளர்</th>
+                  <th class="p-2.5 font-black">எடை / கடன் முடிப்பு</th>
+                  <th class="p-2.5 font-black">பாக்கெட் இடம்</th>
+                  <th class="p-2.5 font-black text-center">நடவடிக்கை</th>
+                </tr>
+              </thead>
+              <tbody id="hqLoanToGpTableBody" class="divide-y divide-amber-100">
+                <tr><td colspan="5" class="p-4 text-center text-slate-400">ஏற்றப்படுகிறது...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
         
         <!-- 🏷️ வட்டி தள்ளுபடி (Interest Rebate) ஒப்புதல் கோரிக்கைகள் -->
         <div id="hqRebateSection" class="space-y-2 bg-gradient-to-r from-purple-50 to-pink-50 p-4 rounded-2xl border-2 border-purple-400 shadow-sm">
@@ -6438,6 +6464,7 @@
 
     async function loadAllHqApprovals() {
       loadPendingRebatesHQ();
+      loadPendingLoanToGpHQ();
       loadHqOtpExemptions();
       loadPendingPacketOtpExemptionsHQ();
       loadPendingExpensesHQ();
@@ -7650,6 +7677,60 @@
 
       renderCart();
       closeLoanRepaymentModal();
+    }
+
+    // 🔄 HQ: நிலுவையில் உள்ள Loan-to-GP கோரிக்கைகளை ஏற்றுதல்
+    async function loadPendingLoanToGpHQ() {
+      const section = document.getElementById('hqLoanToGpSection');
+      const tbody = document.getElementById('hqLoanToGpTableBody');
+      const isAuthorized = currentUser?.role_key === 'HQ_ADMIN' || currentUser?.permissions?.can_approve_rebate === true;
+
+      if (!isAuthorized) {
+        if (section) section.classList.add('hidden');
+        return;
+      }
+      if (section) section.classList.remove('hidden');
+      if (!tbody) return;
+
+      try {
+        const res = await fetch('/api/hq/pending-loan-to-gp');
+        const data = await res.json();
+        tbody.innerHTML = '';
+
+        if (!data.data || data.data.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-slate-400 font-semibold">Loan-to-GP கோரிக்கைகள் நிலுவையில் இல்லை</td></tr>`;
+          return;
+        }
+
+        data.data.forEach(r => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td class="p-2.5 font-bold text-brand-violet">${r.branch_name}<br><span class="font-mono text-xs text-slate-800">${r.loan_no}</span></td>
+            <td class="p-2.5 font-bold">${r.customer_name}<br><span class="font-mono text-[11px] text-slate-500">${r.customer_mobile}</span></td>
+            <td class="p-2.5 text-xs">நிகர எடை: <b>${r.net_weight || 0}g</b><br><span class="text-emerald-700 font-black">முடிப்பு: ₹${Number(r.closure_amount || 0).toLocaleString('en-IN')}</span></td>
+            <td class="p-2.5 text-xs font-bold text-amber-800">${r.packet_location || 'BRANCH'}</td>
+            <td class="p-2.5 text-center space-x-1 whitespace-nowrap">
+              <button type="button" onclick="actionLoanToGpHQ(${r.id}, 'APPROVE')" style="background-color:#059669;color:#fff;" class="px-2.5 py-1 rounded-lg font-bold text-xs shadow cursor-pointer">✓ அனுமதி</button>
+              <button type="button" onclick="actionLoanToGpHQ(${r.id}, 'REJECT')" style="background-color:#dc2626;color:#fff;" class="px-2.5 py-1 rounded-lg font-bold text-xs shadow cursor-pointer">✕ நிராகரி</button>
+            </td>
+          `;
+          tbody.appendChild(tr);
+        });
+      } catch (e) {
+        console.error("HQ Loan-to-GP load error:", e);
+      }
+    }
+
+    async function actionLoanToGpHQ(reqId, action) {
+      if (!confirm(`இந்த Loan-to-GP மாற்றத்தை ${action === 'APPROVE' ? 'அங்கீகரிக்கவா?' : 'நிராகரிக்கவா?'}`)) return;
+      const res = await fetch('/api/hq/approve-loan-to-gp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ request_id: reqId, action, admin_id: currentUser ? currentUser.id : 1 })
+      });
+      const data = await res.json();
+      alert(data.message);
+      loadPendingLoanToGpHQ();
     }
     async function loadPendingRebatesHQ() {
       const section = document.getElementById('hqRebateSection');

@@ -2053,6 +2053,8 @@
             <button type="button" onclick="loadRdSchemesList()" class="px-3 py-1 bg-indigo-100 text-indigo-900 rounded-xl text-xs font-bold cursor-pointer">🔄 புதுப்பி</button>
           </div>
 
+          <input type="hidden" id="edit_rd_scheme_id" value="">
+
           <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
             <div>
               <label class="block font-bold text-slate-700 mb-1">திட்டக் குறியீடு (Code) *</label>
@@ -2116,8 +2118,32 @@
               <label class="block font-bold text-purple-900 mb-1">🏆 தவணைப் புள்ளி (₹1,000-க்கு) *</label>
               <input type="number" step="0.1" id="rd_adm_1k_pts" value="1" class="w-full border-2 border-purple-200 p-2.5 rounded-xl font-mono font-bold text-purple-900 bg-purple-50/40">
             </div>
-            <div class="flex items-end justify-end">
-              <button type="button" onclick="createRdSchemeAdmin()" style="background-color:#4338ca;color:#fff;" class="w-full py-2.5 px-4 rounded-xl text-xs font-black shadow-md cursor-pointer">
+
+            <!-- ⚠️ RD ப்ரீ-குளோஸ் வட்டி ஸ்லேப் (Pre-closure Slabs) — பட்டனுக்கு வெளியே சரியான இடத்தில் -->
+            <div class="sm:col-span-4 bg-rose-50/70 p-3.5 rounded-2xl border border-rose-200 space-y-2 text-xs">
+              <div class="flex justify-between items-center">
+                <span class="font-black text-rose-950">⚠️ RD ப்ரீ-குளோஸ் வட்டி ஸ்லேப் (Pre-Close Slabs — மாதம் அடிப்படையில்):</span>
+                <button type="button" onclick="addRdPrecloseSlabRow()" class="text-xs font-bold text-indigo-800 hover:underline cursor-pointer">+ ஸ்லாப் சேர்</button>
+              </div>
+              <div id="rdPrecloseSlabsContainer" class="space-y-1.5">
+                <div class="grid grid-cols-3 gap-2 rd-preclose-row">
+                  <input type="number" placeholder="From Month (1)" value="1" class="border p-2 rounded-xl bg-white rd-pc-from">
+                  <input type="number" placeholder="To Month (10)" value="10" class="border p-2 rounded-xl bg-white rd-pc-to">
+                  <input type="number" step="0.1" placeholder="வழங்கும் வட்டி % (6)" value="6" class="border p-2 rounded-xl bg-white font-bold text-rose-700 rd-pc-rate">
+                </div>
+                <div class="grid grid-cols-3 gap-2 rd-preclose-row">
+                  <input type="number" placeholder="From Month (11)" value="11" class="border p-2 rounded-xl bg-white rd-pc-from">
+                  <input type="number" placeholder="To Month (24)" value="24" class="border p-2 rounded-xl bg-white rd-pc-to">
+                  <input type="number" step="0.1" placeholder="வழங்கும் வட்டி % (8)" value="8" class="border p-2 rounded-xl bg-white font-bold text-rose-700 rd-pc-rate">
+                </div>
+              </div>
+            </div>
+
+            <div class="sm:col-span-4 flex items-end justify-end gap-2">
+              <button type="button" id="btnCancelRdEdit" onclick="resetAdminRdSchemeForm()" class="hidden py-2.5 px-4 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl text-xs font-bold cursor-pointer">
+                ரத்து
+              </button>
+              <button type="button" id="btnSubmitRdScheme" onclick="createRdSchemeAdmin()" style="background-color:#4338ca;color:#fff;" class="py-2.5 px-6 rounded-xl text-xs font-black shadow-md cursor-pointer">
                 + RD திட்டத்தை உருவாக்கு
               </button>
             </div>
@@ -9339,39 +9365,76 @@
     alert("✅ RD பரிவர்த்தனை கூடையில் வெற்றிகரமாகச் சேர்க்கப்பட்டது!");
   }
 
+  let adminRdSchemesCache = [];
+
+  // ➕ புதிய Pre-Close ஸ்லாப் வரிசை சேர்க்க
+  function addRdPrecloseSlabRow(fromVal = '', toVal = '', rateVal = '') {
+    const container = document.getElementById('rdPrecloseSlabsContainer');
+    if (!container) return;
+    const div = document.createElement('div');
+    div.className = "grid grid-cols-3 gap-2 rd-preclose-row";
+    div.innerHTML = `
+      <input type="number" placeholder="From Month" value="${fromVal}" class="border p-2 rounded-xl bg-white rd-pc-from">
+      <input type="number" placeholder="To Month" value="${toVal}" class="border p-2 rounded-xl bg-white rd-pc-to">
+      <input type="number" step="0.1" placeholder="வழங்கும் வட்டி %" value="${rateVal}" class="border p-2 rounded-xl bg-white font-bold text-rose-700 rd-pc-rate">
+    `;
+    container.appendChild(div);
+  }
+
   async function loadRdSchemesList() {
-    calcAdminRdMaturityPer1000(); // நிர்வாகப் பக்கம் திறக்கும்போதே ₹1000 முதிர்வுக் கணக்கைத் தயாராக வைக்கும்
+    calcAdminRdMaturityPer1000();
     const tbody = document.getElementById('rdSchemesTableBody');
     if (!tbody) return;
     try {
       const res = await fetch('/api/admin/rd-schemes?t=' + Date.now());
       const data = await res.json();
       const list = data.data || [];
+      adminRdSchemesCache = list;
+
       if (list.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" class="p-4 text-center text-slate-400">RD திட்டங்கள் எதுவும் உருவாக்கப்படவில்லை</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" class="p-4 text-center text-slate-400">RD திட்டங்கள் எதுவும் உருவாக்கப்படவில்லை</td></tr>`;
         return;
       }
       tbody.innerHTML = list.map(s => {
+        const isActive = s.is_active !== false;
         const minAmt = s.min_installment_amount || s.monthly_amount || 0;
         const tenure = s.tenure_count || s.tenure_months || 12;
         const freq = s.frequency || 'MONTHLY';
         const intType = s.interest_calculation_type || 'COMPOUND';
         const roi = parseFloat(s.interest_rate || 0);
+        const slabsArr = Array.isArray(s.preclose_slabs) ? s.preclose_slabs : [];
+        const slabsText = slabsArr.length > 0
+          ? slabsArr.map(sl => `${sl.from_month}-${sl.to_month}M: ${sl.rate_percent}%`).join('<br>')
+          : 'செட் செய்யப்படவில்லை';
+
         const mat1000 = parseFloat(s.maturity_per_thousand) > 0
           ? parseFloat(s.maturity_per_thousand)
           : computeExactRdMaturity(1000, tenure, roi, freq, intType);
 
         return `
-          <tr>
-            <td class="p-2.5"><span class="font-mono font-black text-indigo-800 block">${s.scheme_code}</span><b>${s.scheme_name}</b></td>
+          <tr class="${isActive ? '' : 'bg-slate-50 opacity-70'}">
+            <td class="p-2.5">
+              <span class="font-mono font-black text-indigo-800 block">${s.scheme_code}</span>
+              <b>${s.scheme_name}</b>
+              <span class="block text-[9px] font-sans ${isActive ? 'text-emerald-600' : 'text-rose-600'}">
+                ${isActive ? '● Active' : '○ Deactive'}
+              </span>
+            </td>
             <td class="p-2.5">${freq}<br><span class="font-mono font-bold text-emerald-700">Min: ₹${minAmt}</span></td>
             <td class="p-2.5">${tenure} தவணை<br><span class="text-[11px] text-slate-500">Lock-in: ${s.locking_period_count ?? 3}</span></td>
             <td class="p-2.5">Grace: ${s.grace_period_days ?? 5}d<br><span class="text-rose-600 font-mono font-bold">₹${s.penalty_per_thousand ?? 2}/₹1000</span></td>
-            <td class="p-2.5">${intType}<br><span class="font-mono font-bold">${roi}%</span></td>
+            <td class="p-2.5">
+              ${intType} <b>(${roi}%)</b>
+              <div class="text-[10px] text-rose-700 font-bold mt-0.5 leading-tight">Pre-Close:<br>${slabsText}</div>
+            </td>
             <td class="p-2.5 font-mono font-black text-indigo-900">₹${mat1000.toLocaleString('en-IN')}</td>
             <td class="p-2.5 text-[11px] font-bold text-purple-900">Join: ${s.join_bonus_points ?? 5} pt<br>₹1000: ${s.per_1k_points ?? 1} pt</td>
-            <td class="p-2.5 text-center">
-              <button type="button" onclick="deleteRdScheme(${s.id})" class="text-rose-600 font-bold hover:underline cursor-pointer">டிலீட்</button>
+            <td class="p-2.5 text-center space-x-1 whitespace-nowrap">
+              <button type="button" onclick="toggleRdSchemeStatus(${s.id})" class="px-2 py-0.5 ${isActive ? 'bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border-emerald-300' : 'bg-slate-200 hover:bg-slate-300 text-slate-800 border-slate-400'} border rounded font-bold text-[11px] cursor-pointer">
+                ${isActive ? '✅ Active' : '⛔ Deactive'}
+              </button>
+              <button type="button" onclick="editRdSchemeAdmin(${s.id})" class="px-2 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded font-bold text-[11px] cursor-pointer">✏️ எடிட்</button>
+              <button type="button" onclick="deleteRdScheme(${s.id})" class="px-2 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded font-bold text-[11px] cursor-pointer">டிலீட்</button>
             </td>
           </tr>
         `;
@@ -9379,10 +9442,83 @@
     } catch (e) { console.error(e); }
   }
 
+  function editRdSchemeAdmin(id) {
+    const s = adminRdSchemesCache.find(x => Number(x.id) === Number(id));
+    if (!s) return;
+    document.getElementById('edit_rd_scheme_id').value = s.id;
+    document.getElementById('rd_adm_code').value = s.scheme_code || '';
+    document.getElementById('rd_adm_name').value = s.scheme_name || '';
+    document.getElementById('rd_adm_freq').value = s.frequency || 'MONTHLY';
+    document.getElementById('rd_adm_min_amt').value = s.min_installment_amount || s.monthly_amount || 1000;
+    document.getElementById('rd_adm_tenure').value = s.tenure_count || s.tenure_months || 12;
+    document.getElementById('rd_adm_lockin').value = s.locking_period_count ?? 0;
+    document.getElementById('rd_adm_grace').value = s.grace_period_days ?? 0;
+    document.getElementById('rd_adm_penalty').value = s.penalty_per_thousand ?? 0;
+    document.getElementById('rd_adm_int_type').value = s.interest_calculation_type || 'COMPOUND';
+    document.getElementById('rd_adm_roi').value = s.interest_rate ?? 0;
+    document.getElementById('rd_adm_join_pts').value = s.join_bonus_points ?? 0;
+    document.getElementById('rd_adm_1k_pts').value = s.per_1k_points ?? 0;
+
+    // பழைய Pre-Close ஸ்லேப்களைப் படிவத்தில் நிரப்புதல்
+    const container = document.getElementById('rdPrecloseSlabsContainer');
+    if (container) {
+      container.innerHTML = '';
+      const slabs = (Array.isArray(s.preclose_slabs) && s.preclose_slabs.length > 0)
+        ? s.preclose_slabs
+        : [{ from_month: 1, to_month: 10, rate_percent: 6 }];
+      slabs.forEach(sl => addRdPrecloseSlabRow(sl.from_month, sl.to_month, sl.rate_percent));
+    }
+
+    calcAdminRdMaturityPer1000();
+    document.getElementById('btnSubmitRdScheme').innerText = '💾 மாற்றங்களைச் சேமி';
+    document.getElementById('btnCancelRdEdit').classList.remove('hidden');
+    document.getElementById('rd_adm_code').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function resetAdminRdSchemeForm() {
+    document.getElementById('edit_rd_scheme_id').value = '';
+    document.getElementById('rd_adm_code').value = '';
+    document.getElementById('rd_adm_name').value = '';
+    const container = document.getElementById('rdPrecloseSlabsContainer');
+    if (container) {
+      container.innerHTML = '';
+      addRdPrecloseSlabRow(1, 10, 6);
+      addRdPrecloseSlabRow(11, 24, 8);
+    }
+    document.getElementById('btnSubmitRdScheme').innerText = '+ RD திட்டத்தை உருவாக்கு';
+    document.getElementById('btnCancelRdEdit').classList.add('hidden');
+  }
+
+  async function toggleRdSchemeStatus(id) {
+    try {
+      const res = await fetch(`/api/admin/rd-scheme/${id}/toggle-active`, { method: 'PATCH' });
+      const out = await res.json();
+      if (res.ok) {
+        alert("✅ " + out.message);
+        loadRdSchemesList();
+      } else alert("❌ பிழை: " + (out.detail || "மாற்ற முடியவில்லை"));
+    } catch (err) {
+      alert("❌ இணைப்புப் பிழை: " + err.message);
+    }
+  }
+
   async function createRdSchemeAdmin() {
-    calcAdminRdMaturityPer1000(); // சேமிக்கும் முன் ஒருமுறை கணக்கிட்டு உறுதிசெய்கிறது
+    calcAdminRdMaturityPer1000();
+    const editId = document.getElementById('edit_rd_scheme_id')?.value;
     const minAmt = parseFloat(document.getElementById('rd_adm_min_amt').value) || 0;
     const tenure = parseInt(document.getElementById('rd_adm_tenure').value) || 12;
+
+    // அனைத்து Pre-Close ஸ்லாப் வரிசைகளையும் சேகரித்தல்
+    const slabs = [];
+    document.querySelectorAll('.rd-preclose-row').forEach(r => {
+      const f = parseInt(r.querySelector('.rd-pc-from')?.value);
+      const t = parseInt(r.querySelector('.rd-pc-to')?.value);
+      const rate = parseFloat(r.querySelector('.rd-pc-rate')?.value);
+      if (!isNaN(f) && !isNaN(t) && !isNaN(rate)) {
+        slabs.push({ from_month: f, to_month: t, rate_percent: rate });
+      }
+    });
+
     const payload = {
       scheme_code: document.getElementById('rd_adm_code').value.trim(),
       scheme_name: document.getElementById('rd_adm_name').value.trim(),
@@ -9396,25 +9532,30 @@
       penalty_per_thousand: parseFloat(document.getElementById('rd_adm_penalty').value) || 0,
       interest_calculation_type: document.getElementById('rd_adm_int_type').value,
       interest_rate: parseFloat(document.getElementById('rd_adm_roi').value) || 0,
+      preclose_slabs: slabs,
       maturity_per_thousand: parseFloat(document.getElementById('rd_adm_mat_per_1000').value) || 0,
-     join_bonus_points: parseFloat(document.getElementById('rd_adm_join_pts')?.value) || 0,
-     per_1k_points: parseFloat(document.getElementById('rd_adm_1k_pts')?.value) || 0
+      join_bonus_points: parseFloat(document.getElementById('rd_adm_join_pts')?.value) || 0,
+      per_1k_points: parseFloat(document.getElementById('rd_adm_1k_pts')?.value) || 0
     };
     if (!payload.scheme_code || !payload.scheme_name || payload.min_installment_amount <= 0) {
       return alert("திட்டக் குறியீடு, பெயர் மற்றும் குறைந்தபட்ச தவணைத் தொகையை உள்ளிடவும்!");
     }
-    const res = await fetch('/api/admin/rd-scheme/create', {
-      method: 'POST',
+
+    const url = editId ? `/api/admin/rd-scheme/${editId}` : '/api/admin/rd-scheme/create';
+    const method = editId ? 'PUT' : 'POST';
+
+    const res = await fetch(url, {
+      method: method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
     const out = await res.json();
     if (!res.ok) return alert(out.detail || "பிழை ஏற்பட்டது");
     alert("✅ " + out.message);
-    document.getElementById('rd_adm_code').value = '';
-    document.getElementById('rd_adm_name').value = '';
+    resetAdminRdSchemeForm();
     loadRdSchemesList();
   }
+
   async function deleteRdScheme(id) {
     if (!confirm("இந்த RD திட்டத்தை நீக்க வேண்டுமா?")) return;
     await fetch(`/api/admin/rd-scheme/${id}`, { method: 'DELETE' });

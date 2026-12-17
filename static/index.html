@@ -688,15 +688,13 @@
           </div>
 
           <!-- தனித்தனி நகை சேர்க்கும் பெட்டி -->
-          <div class="bg-emerald-50/50 p-3.5 rounded-2xl border-2 border-emerald-100 space-y-2.5">
-            <h4 class="text-xs font-extrabold text-emerald-900">1. வாங்கும் நகையின் விவரம் & தனிப் படம்:</h4>
-            <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
+          <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
               <input type="text" id="gp_item_type" placeholder="வகை (Chain, Ring)" class="border-2 border-emerald-100 p-2 rounded-xl text-xs col-span-2 sm:col-span-1 bg-white">
               <input type="number" id="gp_item_count" placeholder="எண்" min="1" value="1" class="border-2 border-emerald-100 p-2 rounded-xl text-xs bg-white text-center">
-              <input type="number" id="gp_item_gross" step="0.001" placeholder="மொத்த எடை" class="border-2 border-emerald-100 p-2 rounded-xl text-xs bg-white text-right">
-              <input type="number" id="gp_item_net" step="0.001" oninput="calcGpSingleItemAmount()" placeholder="நிகர எடை" class="border-2 border-emerald-100 p-2 rounded-xl text-xs bg-white text-right font-bold text-emerald-800">
+              <input type="number" id="gp_item_gross" step="0.001" oninput="calcGpRateFromTotal()" placeholder="மொத்த எடை" class="border-2 border-emerald-100 p-2 rounded-xl text-xs bg-white text-right">
+              <input type="number" id="gp_item_net" step="0.001" oninput="calcGpRateFromTotal()" placeholder="நிகர எடை" class="border-2 border-emerald-100 p-2 rounded-xl text-xs bg-white text-right font-bold text-emerald-800">
               <select id="gp_item_purity" onchange="onGpPurityChange()" class="border-2 border-emerald-200 p-2 rounded-xl text-xs bg-white font-bold text-emerald-950"></select>
-              <input type="number" id="gp_item_rate" oninput="calcGpSingleItemAmount()" placeholder="கிராம் விலை ₹" class="border-2 border-emerald-200 p-2 rounded-xl text-xs bg-white text-right font-bold text-brand-violet">
+              <input type="number" id="gp_item_total_amt" oninput="calcGpRateFromTotal()" placeholder="மொத்த விலை ₹" class="border-2 border-emerald-200 p-2 rounded-xl text-xs bg-white text-right font-bold text-brand-violet">
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center pt-1">
@@ -705,14 +703,13 @@
                 <input type="file" id="gp_single_item_photo" accept="image/*" class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-emerald-100 file:text-emerald-900 cursor-pointer bg-white border border-emerald-200 rounded-xl p-1">
               </div>
               <div class="text-right">
-                <span class="text-[10px] text-slate-500 block">இந்த நகையின் மதிப்பு:</span>
-                <span id="gp_single_item_preview_amt" class="text-sm font-black text-emerald-800 font-mono">₹ 0.00</span>
+                <span class="text-[10px] text-slate-500 block">1 கிராம் விலை (Auto):</span>
+                <span id="gp_single_item_preview_rate" class="text-sm font-black text-emerald-800 font-mono">₹ 0.00 / g</span>
                 <button type="button" onclick="addGpItemToList()" style="background-color: #059669; color: #ffffff;" class="mt-1 w-full py-2 px-3 rounded-xl text-xs font-black shadow hover:opacity-90 cursor-pointer">
                   + நகை & படம் சேர்
                 </button>
               </div>
             </div>
-          </div>
 
           <!-- சேர்க்கப்பட்ட GP நகைகள் அட்டவணை -->
           <div class="overflow-x-auto border-2 border-emerald-100 rounded-xl">
@@ -7766,21 +7763,31 @@
   }
 
   function onGpPurityChange() {
-    const purity = document.getElementById('gp_item_purity').value;
-    const rateEl = document.getElementById('gp_item_rate');
-    if (rateEl) {
-      rateEl.value = todayGoldRates[purity] || todayGoldRates["916"] || 7150;
-    }
-    calcGpSingleItemAmount();
+    calcGpRateFromTotal();
   }
 
-  function calcGpSingleItemAmount() {
-    const net = parseFloat(document.getElementById('gp_item_net')?.value) || 0;
-    const rate = parseFloat(document.getElementById('gp_item_rate')?.value) || 0;
-    const amt = Math.round(net * rate);
-    const preview = document.getElementById('gp_single_item_preview_amt');
-    if (preview) preview.innerText = `₹ ${amt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
-    return amt;
+  function calcGpRateFromTotal() {
+    const grossEl = document.getElementById('gp_item_gross');
+    const netEl = document.getElementById('gp_item_net');
+    const totalEl = document.getElementById('gp_item_total_amt');
+    const ratePreview = document.getElementById('gp_single_item_preview_rate');
+
+    const gross = parseFloat(grossEl?.value) || 0;
+    let net = parseFloat(netEl?.value) || 0;
+    const totalAmt = parseFloat(totalEl?.value) || 0;
+
+    // 🔒 நிகர எடை மொத்த எடையை விட அதிகமாக இருந்தால் உடனடியாகத் தடுத்தல்
+    if (gross > 0 && net > gross) {
+      alert(`⚠️ நிகர எடை (${net}g) மொத்த எடையை (${gross}g) விட அதிகமாக இருக்க முடியாது!`);
+      net = gross;
+      netEl.value = gross;
+    }
+
+    const ratePerGram = (net > 0 && totalAmt > 0) ? (totalAmt / net) : 0;
+    if (ratePreview) {
+      ratePreview.innerText = `₹ ${ratePerGram.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / g`;
+    }
+    return ratePerGram;
   }
 
   async function addGpItemToList() {
@@ -7791,13 +7798,13 @@
     const gross = parseFloat(document.getElementById('gp_item_gross').value) || 0;
     const net = parseFloat(document.getElementById('gp_item_net').value) || 0;
     const purity = document.getElementById('gp_item_purity').value;
-    const rate = parseFloat(document.getElementById('gp_item_rate').value) || 0;
+    const itemAmount = Math.round(parseFloat(document.getElementById('gp_item_total_amt').value) || 0);
 
-    if (!type || gross <= 0 || net <= 0 || rate <= 0) {
-      return alert("⚠️ நகையின் பெயர், எடை மற்றும் கிராம் விலையைச் சரியாக உள்ளிடவும்!");
+    if (!type || gross <= 0 || net <= 0 || itemAmount <= 0) {
+      return alert("⚠️ நகையின் பெயர், மொத்த எடை, நிகர எடை மற்றும் மொத்த விலையைச் சரியாக உள்ளிடவும்!");
     }
     if (net > gross) {
-      return alert("⚠️ நிகர எடை மொத்த எடையை விட அதிகமாக இருக்க முடியாது!");
+      return alert("⚠️ நிகர எடை மொத்த எடைக்குச் சமமாகவோ அல்லது குறைவாகவோ இருக்க வேண்டும்!");
     }
 
     const photoInput = document.getElementById('gp_single_item_photo');
@@ -7806,7 +7813,7 @@
     }
 
     const itemPhotoBase64 = await readFileAsBase64(photoInput);
-    const itemAmount = Math.round(net * rate);
+    const ratePerGram = Number((itemAmount / net).toFixed(2));
 
     gpOrnamentList.push({
       item_type: type,
@@ -7814,7 +7821,7 @@
       gross_weight: gross,
       net_weight: net,
       purity: purity,
-      rate_per_gram: rate,
+      rate_per_gram: ratePerGram,
       item_amount: itemAmount,
       item_photo: itemPhotoBase64
     });
@@ -7826,7 +7833,8 @@
     document.getElementById('gp_item_count').value = '1';
     document.getElementById('gp_item_gross').value = '';
     document.getElementById('gp_item_net').value = '';
-    document.getElementById('gp_single_item_preview_amt').innerText = '₹ 0.00';
+    document.getElementById('gp_item_total_amt').value = '';
+    document.getElementById('gp_single_item_preview_rate').innerText = '₹ 0.00 / g';
     photoInput.value = '';
   }
 

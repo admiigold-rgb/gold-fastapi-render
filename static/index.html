@@ -13194,6 +13194,184 @@
   </div>
 </div>
 <script>
+  <!-- 🏦 சேமிப்புக் கணக்குத் திட்டங்கள் (SB Schemes) மேலாண்மை -->
+<div id="adminSbSchemesSection" class="hidden bg-white p-6 rounded-3xl shadow-md border-2 border-emerald-300 space-y-4 mt-6">
+  <div class="flex justify-between items-center border-b border-emerald-100 pb-3">
+    <h3 class="text-base font-black text-emerald-900">🏦 சேமிப்புக் கணக்குத் திட்டங்கள் உருவாக்கம் (SAVING A/C / SB Schemes)</h3>
+    <button type="button" onclick="loadSbSchemesList()" class="px-3 py-1 bg-emerald-100 text-emerald-900 rounded-xl text-xs font-bold cursor-pointer">🔄 புதுப்பி</button>
+  </div>
+
+  <input type="hidden" id="edit_sb_scheme_id" value="">
+
+  <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+    <div>
+      <label class="block font-bold text-slate-700 mb-1">திட்டக் குறியீடு (Code) *</label>
+      <input type="text" id="sb_adm_code" placeholder="எ.கா: SB-GEN" class="w-full border p-2.5 rounded-xl font-mono uppercase">
+    </div>
+    <div>
+      <label class="block font-bold text-slate-700 mb-1">திட்டத்தின் பெயர் *</label>
+      <input type="text" id="sb_adm_name" placeholder="எ.கா: சாதாரண சேமிப்புக் கணக்கு" class="w-full border p-2.5 rounded-xl">
+    </div>
+    <div>
+      <label class="block font-bold text-slate-700 mb-1">ஆண்டு வட்டி விகிதம் (% p.a) *</label>
+      <input type="number" step="0.1" id="sb_adm_roi" value="4.0" class="w-full border p-2.5 rounded-xl font-mono font-bold text-emerald-800">
+    </div>
+    <div>
+      <label class="block font-bold text-slate-700 mb-1">வட்டி கணக்கிடும் முறை *</label>
+      <select id="sb_adm_calc_mode" class="w-full border p-2.5 rounded-xl bg-white font-bold">
+        <option value="MONTHLY_MIN">மாதக் குறைந்தபட்ச இருப்பு (Monthly Min)</option>
+        <option value="DAILY_PRODUCT">தினசரி இருப்பு (Daily Product)</option>
+      </select>
+    </div>
+    <div>
+      <label class="block font-bold text-slate-700 mb-1">வட்டி வரவு காலம் *</label>
+      <select id="sb_adm_payout_freq" class="w-full border p-2.5 rounded-xl bg-white font-bold">
+        <option value="QUARTERLY">காலாண்டு (Quarterly)</option>
+        <option value="MONTHLY">மாதாந்திரம் (Monthly)</option>
+        <option value="HALF_YEARLY">அரையாண்டு (Half-Yearly)</option>
+      </select>
+    </div>
+    <div>
+      <label class="block font-bold text-slate-700 mb-1">குறைந்தபட்ச இருப்பு (Min Bal ₹)</label>
+      <input type="number" id="sb_adm_min_bal" value="500" class="w-full border p-2.5 rounded-xl font-mono">
+    </div>
+    <div>
+      <label class="block font-bold text-slate-700 mb-1">குறைந்தபட்ச டெப்பாசிட் (₹)</label>
+      <input type="number" id="sb_adm_min_dep" value="100" class="w-full border p-2.5 rounded-xl font-mono">
+    </div>
+    <div>
+      <label class="block font-bold text-slate-700 mb-1">அதிகபட்ச ரொக்க எடுப்பு வரம்பு (₹)</label>
+      <input type="number" id="sb_adm_max_wd" value="50000" class="w-full border p-2.5 rounded-xl font-mono">
+    </div>
+  </div>
+
+  <div class="flex justify-end gap-2">
+    <button type="button" id="btnCancelSbEdit" onclick="resetAdminSbSchemeForm()" class="hidden py-2.5 px-4 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl text-xs font-bold cursor-pointer">ரத்து</button>
+    <button type="button" id="btnSubmitSbScheme" onclick="saveSbSchemeAdmin()" style="background-color:#059669;color:#fff;" class="py-2.5 px-6 rounded-xl text-xs font-black shadow-md cursor-pointer">+ SB திட்டத்தை உருவாக்கு</button>
+  </div>
+
+  <div class="overflow-x-auto border border-emerald-200 rounded-2xl">
+    <table class="w-full text-xs text-left">
+      <thead class="bg-emerald-100 text-emerald-950">
+        <tr>
+          <th class="p-2.5">குறியீடு & பெயர்</th>
+          <th class="p-2.5">வட்டி (% p.a)</th>
+          <th class="p-2.5">கணக்கீடு & வரவு</th>
+          <th class="p-2.5">Min இருப்பு / டெப்பாசிட்</th>
+          <th class="p-2.5 text-center">செயல்</th>
+        </tr>
+      </thead>
+      <tbody id="sbSchemesTableBody" class="divide-y divide-emerald-100"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  let adminSbSchemesCache = [];
+
+  (function attachSbAdminToPanel() {
+    setInterval(() => {
+      const adminTab = document.getElementById('adminPanelTab');
+      const sbSec = document.getElementById('adminSbSchemesSection');
+      if (adminTab && sbSec && sbSec.parentElement !== adminTab) {
+        adminTab.appendChild(sbSec);
+        sbSec.classList.remove('hidden');
+        loadSbSchemesList();
+      }
+    }, 1000);
+  })();
+
+  async function loadSbSchemesList() {
+    const tbody = document.getElementById('sbSchemesTableBody');
+    if (!tbody) return;
+    try {
+      const res = await fetch('/api/admin/sb-schemes?t=' + Date.now());
+      const out = await res.json();
+      adminSbSchemesCache = out.data || [];
+      if (!adminSbSchemesCache.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-slate-400">SB திட்டங்கள் எதுவும் உருவாக்கப்படவில்லை</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = adminSbSchemesCache.map(s => {
+        const isActive = s.is_active !== false;
+        return `
+          <tr class="${isActive ? '' : 'bg-slate-50 opacity-70'}">
+            <td class="p-2.5"><span class="font-mono font-black text-emerald-800 block">${s.scheme_code}</span><b>${s.scheme_name}</b> <span class="block text-[9px] ${isActive ? 'text-emerald-600' : 'text-rose-600'}">${isActive ? '● Active' : '○ Deactive'}</span></td>
+            <td class="p-2.5 font-mono font-black text-emerald-700">${s.interest_rate}%</td>
+            <td class="p-2.5">${s.interest_calc_mode}<br><span class="text-[10px] text-slate-500">${s.interest_payout_freq}</span></td>
+            <td class="p-2.5 font-mono">Bal: ₹${s.min_balance}<br>Dep: ₹${s.min_deposit_amt}</td>
+            <td class="p-2.5 text-center space-x-1 whitespace-nowrap">
+              <button type="button" onclick="toggleSbSchemeStatus(${s.id})" class="px-2 py-0.5 ${isActive ? 'bg-emerald-100 text-emerald-900 border-emerald-300' : 'bg-slate-200 text-slate-800 border-slate-400'} border rounded font-bold text-[11px] cursor-pointer">${isActive ? '✅ Active' : '⛔ Deactive'}</button>
+              <button type="button" onclick="editSbSchemeAdmin(${s.id})" class="px-2 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 rounded font-bold text-[11px] cursor-pointer">✏️ எடிட்</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    } catch (e) {}
+  }
+
+  function editSbSchemeAdmin(id) {
+    const s = adminSbSchemesCache.find(x => Number(x.id) === Number(id));
+    if (!s) return;
+    document.getElementById('edit_sb_scheme_id').value = s.id;
+    document.getElementById('sb_adm_code').value = s.scheme_code || '';
+    document.getElementById('sb_adm_name').value = s.scheme_name || '';
+    document.getElementById('sb_adm_roi').value = s.interest_rate ?? 4.0;
+    document.getElementById('sb_adm_calc_mode').value = s.interest_calc_mode || 'MONTHLY_MIN';
+    document.getElementById('sb_adm_payout_freq').value = s.interest_payout_freq || 'QUARTERLY';
+    document.getElementById('sb_adm_min_bal').value = s.min_balance ?? 500;
+    document.getElementById('sb_adm_min_dep').value = s.min_deposit_amt ?? 100;
+    document.getElementById('sb_adm_max_wd').value = s.max_cash_withdrawal_limit ?? 50000;
+    document.getElementById('btnSubmitSbScheme').innerText = '💾 மாற்றங்களைச் சேமி';
+    document.getElementById('btnCancelSbEdit').classList.remove('hidden');
+  }
+
+  function resetAdminSbSchemeForm() {
+    document.getElementById('edit_sb_scheme_id').value = '';
+    document.getElementById('sb_adm_code').value = '';
+    document.getElementById('sb_adm_name').value = '';
+    document.getElementById('btnSubmitSbScheme').innerText = '+ SB திட்டத்தை உருவாக்கு';
+    document.getElementById('btnCancelSbEdit').classList.add('hidden');
+  }
+
+  async function toggleSbSchemeStatus(id) {
+    const res = await fetch(`/api/admin/sb-scheme/${id}/toggle-active`, { method: 'PATCH' });
+    const out = await res.json();
+    alert(res.ok ? '✅ ' + out.message : '❌ ' + (out.detail || 'பிழை'));
+    if (res.ok) loadSbSchemesList();
+  }
+
+  async function saveSbSchemeAdmin() {
+    const editId = document.getElementById('edit_sb_scheme_id').value;
+    const payload = {
+      scheme_code: document.getElementById('sb_adm_code').value.trim(),
+      scheme_name: document.getElementById('sb_adm_name').value.trim(),
+      interest_rate: parseFloat(document.getElementById('sb_adm_roi').value) || 0,
+      interest_calc_mode: document.getElementById('sb_adm_calc_mode').value,
+      interest_payout_freq: document.getElementById('sb_adm_payout_freq').value,
+      min_balance: parseFloat(document.getElementById('sb_adm_min_bal').value) || 0,
+      min_deposit_amt: parseFloat(document.getElementById('sb_adm_min_dep').value) || 100,
+      max_cash_withdrawal_limit: parseFloat(document.getElementById('sb_adm_max_wd').value) || 50000
+    };
+    if (!payload.scheme_code || !payload.scheme_name) {
+      return alert('திட்டக் குறியீடு மற்றும் பெயரை உள்ளிடவும்!');
+    }
+    const url = editId ? `/api/admin/sb-scheme/${editId}` : '/api/admin/sb-scheme/create';
+    const method = editId ? 'PUT' : 'POST';
+    const res = await fetch(url, {
+      method: method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const out = await res.json();
+    alert(res.ok ? '✅ ' + out.message : '❌ ' + (out.detail || 'பிழை'));
+    if (res.ok) {
+      resetAdminSbSchemeForm();
+      loadSbSchemesList();
+    }
+  }
+</script>
+    
   function openAuditCommandCenter() {
     try {
       const keys = ['gold_app_user', 'currentUser', 'mg_user', 'gold_user', 'staff_user', 'user'];
@@ -13384,7 +13562,6 @@ async function restoreBranchPendingHoldsFromDB() {
     console.error("Pending holds restore error:", e);
   }
 }
-  
 </script>
 </body>
   <script src="/static/js/hq_extra_modules.js?v=17"></script>

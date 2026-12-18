@@ -4622,8 +4622,64 @@ def request_sb_withdrawal(data: dict):
 @app.get("/api/hq/pending-sb-withdrawals")
 def get_pending_sb_withdrawals_hq():
     try:
-        res = supabase.table("mg_sb_transactions").select("*, mg_sb_accounts(sb_no, current_balance, customer_id, mg_customers(name, mobile)), mg_branches(branch_name)").eq("txn_type", "WITHDRAWAL").eq("status", "PENDING_HQ").order("id", desc=False).execute()
-        return {"status": "success", "data": res.data or []}
+        txns = (
+            supabase.table("mg_sb_transactions")
+            .select("*")
+            .eq("txn_type", "WITHDRAWAL")
+            .eq("status", "PENDING_HQ")
+            .order("id", desc=False)
+            .execute()
+            .data or []
+        )
+        if not txns:
+            return {"status": "success", "data": []}
+
+        acc_ids = list({t["sb_account_id"] for t in txns if t.get("sb_account_id")})
+        acc_map = {}
+        cust_ids = set()
+        if acc_ids:
+            accs = (
+                supabase.table("mg_sb_accounts")
+                .select("id, sb_no, current_balance, customer_id")
+                .in_("id", acc_ids)
+                .execute()
+                .data or []
+            )
+            for a in accs:
+                acc_map[a["id"]] = a
+                if a.get("customer_id"):
+                    cust_ids.add(a["customer_id"])
+
+        cust_map = {}
+        if cust_ids:
+            custs = (
+                supabase.table("mg_customers")
+                .select("id, name, mobile")
+                .in_("id", list(cust_ids))
+                .execute()
+                .data or []
+            )
+            for c in custs:
+                cust_map[c["id"]] = c
+
+        br_res = supabase.table("mg_branches").select("id, branch_name").execute().data or []
+        br_map = {b["id"]: b for b in br_res}
+
+        for t in txns:
+            acc = acc_map.get(t.get("sb_account_id"), {})
+            cust = cust_map.get(acc.get("customer_id"), {})
+            t["mg_sb_accounts"] = {
+                "sb_no": acc.get("sb_no", "-"),
+                "current_balance": acc.get("current_balance", 0),
+                "customer_id": acc.get("customer_id"),
+                "mg_customers": {
+                    "name": cust.get("name", "-"),
+                    "mobile": cust.get("mobile", "-")
+                }
+            }
+            t["mg_branches"] = br_map.get(t.get("branch_id"), {"branch_name": f"Branch #{t.get('branch_id')}"})
+
+        return {"status": "success", "data": txns}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"HQ SB பட்டியல் பிழை: {str(e)}")
 

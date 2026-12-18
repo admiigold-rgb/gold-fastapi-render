@@ -13634,7 +13634,238 @@
       loadSbSchemesList();
     }
   }
-</script>  
+</script>
+  <!-- 🏦 கவுண்ட்டர் சேமிப்புக் கணக்கு (SAVING A/C) சாரளம் -->
+<div id="sbCounterModal" class="fixed inset-0 bg-slate-900/75 backdrop-blur-sm hidden items-center justify-center p-3 z-50 overflow-y-auto">
+  <div class="bg-white rounded-3xl p-5 max-w-3xl w-full shadow-2xl space-y-4 border-2 border-emerald-500 my-auto max-h-[92vh] overflow-y-auto text-xs">
+    <div class="flex justify-between items-center border-b border-emerald-100 pb-2.5">
+      <div>
+        <h3 class="text-base font-black text-emerald-900">🏦 சேமிப்புக் கணக்கு (SAVING A/C / SB Account)</h3>
+        <p id="sbCustLabel" class="text-[11px] text-slate-600 font-bold">வாடிக்கையாளர்: -</p>
+      </div>
+      <button type="button" onclick="closeSbCounterModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2 cursor-pointer">✕</button>
+    </div>
+
+    <!-- நடப்பு SB கணக்குகள் -->
+    <div id="sbAccountsListContainer" class="space-y-2"></div>
+
+    <!-- புதிய SB கணக்குத் தொடங்கும் படிவம் -->
+    <div class="bg-emerald-50/70 p-4 rounded-2xl border-2 border-emerald-200 space-y-3">
+      <div class="font-black text-emerald-950">➕ புதிய சேமிப்புக் கணக்குத் தொடங்கு (Open New SB A/C)</div>
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+        <select id="sb_new_scheme_id" class="border p-2 rounded-xl bg-white font-bold"></select>
+        <input type="number" id="sb_new_init_amt" placeholder="துவக்க டெப்பாசிட் (₹)" value="500" class="border p-2 rounded-xl bg-white font-mono font-bold">
+        <input type="text" id="sb_new_nominee" placeholder="வாரிசு பெயர் (Nominee)" class="border p-2 rounded-xl bg-white">
+        <select id="sb_new_nom_rel" class="border p-2 rounded-xl bg-white font-bold">
+          <option value="Spouse">மனைவி / கணவர்</option>
+          <option value="Father">தந்தை</option>
+          <option value="Mother">தாய்</option>
+          <option value="Son">மகன்</option>
+          <option value="Daughter">மகள்</option>
+        </select>
+      </div>
+      <div class="flex justify-end">
+        <button type="button" onclick="submitOpenNewSbAccount()" style="background-color:#059669;color:#fff;" class="px-5 py-2 rounded-xl font-black shadow cursor-pointer">+ புதிய SB கணக்கு தொடங்கு</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // 1. கவுண்ட்டரில் "Investment (SI/FD)" அருகே "Savings (SB)" பட்டனைத் தானாகச் சேர்த்தல்
+  function injectSbQuickActionBtn() {
+    if (document.getElementById('qbtn_sb_counter')) return;
+    const siBtn = document.getElementById('qbtn_si');
+    if (!siBtn || !siBtn.parentElement) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'qbtn_sb_counter';
+    btn.className = 'p-2.5 rounded-xl border-2 border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold flex flex-col items-center justify-center gap-1 cursor-pointer transition';
+    btn.innerHTML = '<span>🏦</span><span class="text-[11px]">Savings (SB)</span>';
+    btn.onclick = () => openSbCounterModal();
+    siBtn.parentElement.appendChild(btn);
+  }
+
+  // 2. HQ Approvals பக்கத்தில் "Pending SB Withdrawals" பிரிவைத் தானாகச் சேர்த்தல்
+  function injectHqSbWithdrawalsSection() {
+    if (document.getElementById('hqPendingSbWithdrawalsSec')) return;
+    const anchor = document.getElementById('pendingRdBenefitsTbody')?.closest('div.space-y-2') || document.getElementById('hqApprovalTab');
+    if (!anchor) return;
+    const sec = document.createElement('div');
+    sec.id = 'hqPendingSbWithdrawalsSec';
+    sec.className = 'bg-white p-4 rounded-2xl border-2 border-emerald-300 shadow-xs space-y-2 mt-4';
+    sec.innerHTML = `
+      <div class="flex justify-between items-center border-b border-emerald-100 pb-2">
+        <h3 class="text-sm font-black text-emerald-900">🏦 நிலுவையில் உள்ள SB பணம் எடுப்பு ஒப்புதல்கள் (Pending SB Withdrawals)</h3>
+        <button type="button" onclick="loadHqPendingSbWithdrawals()" class="px-3 py-1 bg-emerald-100 text-emerald-900 rounded-xl text-xs font-bold cursor-pointer">🔄 புதுப்பி</button>
+      </div>
+      <div class="overflow-x-auto border border-emerald-200 rounded-xl">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-emerald-50 text-emerald-950">
+            <tr>
+              <th class="p-2.5">கிளை & தேதி</th>
+              <th class="p-2.5">SB எண் & வாடிக்கையாளர்</th>
+              <th class="p-2.5 text-right">நடப்பு இருப்பு</th>
+              <th class="p-2.5 text-right">கேட்கும் தொகை</th>
+              <th class="p-2.5 text-center">HQ செயல்</th>
+            </tr>
+          </thead>
+          <tbody id="pendingSbWithdrawalsTbody" class="divide-y divide-emerald-100"></tbody>
+        </table>
+      </div>
+    `;
+    anchor.insertAdjacentElement('afterend', sec);
+    loadHqPendingSbWithdrawals();
+  }
+
+  async function openSbCounterModal() {
+    if (!activeCustomer || !activeCustomer.id) {
+      return alert('⚠️ முதலில் வாடிக்கையாளரைத் தேர்ந்தெடுக்கவும்.');
+    }
+    const m = document.getElementById('sbCounterModal');
+    m.classList.remove('hidden');
+    m.style.display = 'flex';
+    document.getElementById('sbCustLabel').innerText = `வாடிக்கையாளர்: ${activeCustomer.name} (${activeCustomer.mobile})`;
+
+    // Active SB Schemes Dropdown நிரப்புதல்
+    const sRes = await fetch('/api/admin/sb-schemes?t=' + Date.now());
+    const sOut = await sRes.json();
+    const activeSchemes = (sOut.data || []).filter(s => s.is_active !== false);
+    const sel = document.getElementById('sb_new_scheme_id');
+    sel.innerHTML = activeSchemes.length
+      ? activeSchemes.map(s => `<option value="${s.id}">${s.scheme_name} (${s.interest_rate}%)</option>`).join('')
+      : `<option value="">-- Active SB திட்டம் இல்லை --</option>`;
+
+    await loadCustomerSbAccountsInModal();
+  }
+
+  function closeSbCounterModal() {
+    const m = document.getElementById('sbCounterModal');
+    if (m) { m.classList.add('hidden'); m.style.display = 'none'; }
+  }
+
+  async function loadCustomerSbAccountsInModal() {
+    const box = document.getElementById('sbAccountsListContainer');
+    if (!box || !activeCustomer?.id) return;
+    const res = await fetch(`/api/customer/${activeCustomer.id}/sb-accounts?t=${Date.now()}`);
+    const out = await res.json();
+    const list = out.data || [];
+    if (!list.length) {
+      box.innerHTML = `<div class="p-3 bg-slate-50 border rounded-xl text-center text-slate-500 font-bold">இந்த வாடிக்கையாளருக்கு இன்னும் SB கணக்கு இல்லை.</div>`;
+      return;
+    }
+    box.innerHTML = list.map(a => `
+      <div class="p-3.5 bg-white border-2 border-emerald-200 rounded-2xl flex flex-wrap justify-between items-center gap-2">
+        <div>
+          <span class="font-mono font-black text-emerald-800 text-sm">${a.sb_no}</span>
+          <span class="ml-2 text-[11px] font-bold text-slate-600">${a.mg_sb_schemes?.scheme_name || ''} (${a.mg_sb_schemes?.interest_rate || 0}%)</span>
+          <div class="text-sm font-black text-slate-900 mt-0.5">நடப்பு இருப்பு: ₹ ${Number(a.current_balance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" onclick="promptSbDeposit(${a.id}, '${a.sb_no}')" style="background-color:#059669;color:#fff;" class="px-3.5 py-2 rounded-xl font-black cursor-pointer">+ டெப்பாசிட்</button>
+          <button type="button" onclick="promptSbWithdrawReq(${a.id}, '${a.sb_no}', ${a.current_balance || 0})" style="background-color:#d97706;color:#fff;" class="px-3.5 py-2 rounded-xl font-black cursor-pointer">↗ எடுப்பு (HQ Approval)</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  async function submitOpenNewSbAccount() {
+    const schemeId = parseInt(document.getElementById('sb_new_scheme_id').value) || 0;
+    const initAmt = parseFloat(document.getElementById('sb_new_init_amt').value) || 0;
+    if (!schemeId) return alert('SB திட்டத்தைத் தேர்வு செய்யவும்.');
+    const branchId = parseInt(document.getElementById('active_branch_id')?.value) || currentUser?.branch_id || 1;
+    const res = await fetch('/api/sb/open-account', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        customer_id: activeCustomer.id,
+        branch_id: branchId,
+        scheme_id: schemeId,
+        initial_deposit: initAmt,
+        nominee_name: document.getElementById('sb_new_nominee').value.trim(),
+        nominee_relation: document.getElementById('sb_new_nom_rel').value,
+        staff_id: currentUser?.id || 1
+      })
+    });
+    const out = await res.json();
+    alert(res.ok ? '✅ ' + out.message : '❌ ' + (out.detail || 'பிழை'));
+    if (res.ok) loadCustomerSbAccountsInModal();
+  }
+
+  async function promptSbDeposit(accId, sbNo) {
+    const val = prompt(`${sbNo} — டெப்பாசிட் செய்ய வேண்டிய தொகை (₹):`);
+    const amt = parseFloat(val || 0);
+    if (!amt || amt <= 0) return;
+    const branchId = parseInt(document.getElementById('active_branch_id')?.value) || currentUser?.branch_id || 1;
+    const res = await fetch('/api/sb/deposit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sb_account_id: accId, branch_id: branchId, amount: amt, payment_mode: 'CASH', staff_id: currentUser?.id || 1 })
+    });
+    const out = await res.json();
+    alert(res.ok ? '✅ ' + out.message : '❌ ' + (out.detail || 'பிழை'));
+    if (res.ok) loadCustomerSbAccountsInModal();
+  }
+
+  async function promptSbWithdrawReq(accId, sbNo, currBal) {
+    const val = prompt(`${sbNo} (இருப்பு: ₹${currBal}) — HQ ஒப்புதலுடன் எடுக்க வேண்டிய தொகை (₹):`);
+    const amt = parseFloat(val || 0);
+    if (!amt || amt <= 0) return;
+    const reason = prompt('பணம் எடுப்பதற்கான காரணம் / குறிப்பு:', 'வாடிக்கையாளர் கோரிக்கை') || '';
+    const branchId = parseInt(document.getElementById('active_branch_id')?.value) || currentUser?.branch_id || 1;
+    const res = await fetch('/api/sb/request-withdrawal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sb_account_id: accId, branch_id: branchId, amount: amt, payment_mode: 'CASH', remarks: reason, staff_id: currentUser?.id || 1 })
+    });
+    const out = await res.json();
+    alert(res.ok ? '✅ ' + out.message : '❌ ' + (out.detail || 'பிழை'));
+    if (res.ok) loadHqPendingSbWithdrawals();
+  }
+
+  async function loadHqPendingSbWithdrawals() {
+    const tbody = document.getElementById('pendingSbWithdrawalsTbody');
+    if (!tbody) return;
+    try {
+      const res = await fetch('/api/hq/pending-sb-withdrawals?t=' + Date.now());
+      const out = await res.json();
+      const rows = out.data || [];
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-slate-400">நிலுவையில் உள்ள SB எடுப்புக் கோரிக்கைகள் இல்லை</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map(r => `
+        <tr>
+          <td class="p-2.5 font-bold">${r.mg_branches?.branch_name || '-'}<br><span class="text-[10px] text-slate-500">${r.txn_date || ''}</span></td>
+          <td class="p-2.5"><b class="text-emerald-800 font-mono">${r.mg_sb_accounts?.sb_no || '-'}</b><br>${r.mg_sb_accounts?.mg_customers?.name || '-'}</td>
+          <td class="p-2.5 text-right font-mono">₹${Number(r.mg_sb_accounts?.current_balance || 0).toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-right font-mono font-black text-rose-600">₹${Number(r.amount || 0).toLocaleString('en-IN')}</td>
+          <td class="p-2.5 text-center space-x-1">
+            <button type="button" onclick="decideHqSbWithdrawal(${r.id}, 'APPROVE')" style="background-color:#059669;color:#fff;" class="px-3 py-1 rounded-lg font-bold cursor-pointer">✓ Approve</button>
+            <button type="button" onclick="decideHqSbWithdrawal(${r.id}, 'REJECT')" style="background-color:#dc2626;color:#fff;" class="px-2.5 py-1 rounded-lg font-bold cursor-pointer">✕ Reject</button>
+          </td>
+        </tr>
+      `).join('');
+    } catch (e) {}
+  }
+
+  async function decideHqSbWithdrawal(txnId, action) {
+    if (!confirm(action === 'APPROVE' ? 'இந்த SB பணம் எடுப்புக் கோரிக்கைக்கு ஒப்புதல் அளிக்கவா?' : 'நிராகரிக்கவா?')) return;
+    const res = await fetch('/api/hq/approve-sb-withdrawal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ txn_id: txnId, action: action, admin_id: currentUser?.id || 1 })
+    });
+    const out = await res.json();
+    alert(res.ok ? '✅ ' + out.message : '❌ ' + (out.detail || 'பிழை'));
+    if (res.ok) loadHqPendingSbWithdrawals();
+  }
+
+  setInterval(() => {
+    injectSbQuickActionBtn();
+    injectHqSbWithdrawalsSection();
+  }, 1500);
+</script>
 </body>
   <script src="/static/js/hq_extra_modules.js?v=17"></script>
 </html>

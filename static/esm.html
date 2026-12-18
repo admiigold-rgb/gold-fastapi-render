@@ -747,7 +747,14 @@
         p => p.is_auctioned || p.packet_status === 'AUCTION_FOR_SALE' || p.packet_status === 'HANDED_OVER'
       );
 
-      setBtn('btnHqVerifyVault', selectedPkts.every(p => p.packet_status === 'IN_TRANSIT_TO_HQ'));
+      setBtn(
+        'btnHqVerifyVault',
+        selectedPkts.every(p =>
+          !p.is_handed_over &&
+          (p.current_location === 'TRANSIT' ||
+            ['IN_TRANSIT_TO_HQ', 'IN_TRANSIT_TO_BRANCH', 'REQUESTED_BY_BRANCH'].includes(p.packet_status))
+        )
+      );
       setBtn(
         'btnHqBankPledge',
         !hasAuctioned && selectedPkts.every(p => p.current_location === 'HQ_VAULT' && p.packet_status === 'AT_HQ_VAULT'),

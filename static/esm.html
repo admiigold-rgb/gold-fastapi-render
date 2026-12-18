@@ -625,6 +625,12 @@
         { key: 'IN_TRANSIT', label: `🚚 வழியில் உள்ளவை (${cTransit})`, activeCls: 'bg-blue-700 text-white', idleCls: 'bg-blue-50 text-blue-900 border border-blue-200' },
         { key: 'HQ_VAULT', label: `🏛️ HQ லாக்கர் (${cHqVault})`, activeCls: 'bg-indigo-700 text-white', idleCls: 'bg-indigo-50 text-indigo-900 border border-indigo-200' },
         { key: 'BANK_LOCKER', label: `🏦 வங்கி லாக்கர் (${cBankLocker})`, activeCls: 'bg-amber-700 text-white', idleCls: 'bg-amber-50 text-amber-950 border border-amber-300' },
+        {
+          key: 'PARTIAL_BANK_PLEDGED',
+          label: `✂️ பகுதி வங்கி/HQ (${cPartialPledged})`,
+          activeCls: 'bg-orange-700 text-white',
+          idleCls: 'bg-orange-50 text-orange-950 border border-orange-300 font-bold'
+        },
         { key: 'HANDED_OVER', label: `✅ ஒப்படைக்கப்பட்டவை (${cHanded})`, activeCls: 'bg-emerald-700 text-white', idleCls: 'bg-emerald-50 text-emerald-900 border border-emerald-200' },
         { key: 'AUCTION_SALE', label: `🏷️ விற்பனைக்கு எடுக்கப்பட்டது (${cAuctionSale})`, activeCls: 'bg-fuchsia-700 text-white', idleCls: 'bg-fuchsia-50 text-fuchsia-900 border border-fuchsia-300 font-bold' },
         { key: 'HQ_PENDING_ACTIONS', label: `🛡️ ஒப்புதல் & கிளை கோரியவை (${cActionNeeded})`, activeCls: 'bg-rose-700 text-white', idleCls: 'bg-rose-100 text-rose-900 border border-rose-300 font-black' }
@@ -660,20 +666,30 @@
     function applyPacketFiltersAndPagination() {
       let list = [...allGoldPacketsCache];
 
+      const isPartialPledged = (p) =>
+        p.packet_status === 'PARTIAL_BANK_PLEDGED' || p.current_location === 'BANK_AND_HQ';
+      
+      const hasPendingVerify = (p) =>
+        p.pending_request_status === 'PENDING' ||
+        p.packet_status === 'REQUESTED_BY_BRANCH' ||
+        ['PENDING_PLEDGE_VERIFY', 'PENDING_REDEEM_VERIFY', 'PENDING_VERIFY'].includes(p.bank_verify_status);
+      
       if (currentPacketStatusTab === 'AT_BRANCH') {
         list = list.filter(p => !p.is_handed_over && p.current_location === 'BRANCH');
       } else if (currentPacketStatusTab === 'IN_TRANSIT') {
         list = list.filter(p => !p.is_handed_over && (p.current_location === 'TRANSIT' || p.packet_status === 'IN_TRANSIT_TO_HQ' || p.packet_status === 'IN_TRANSIT_TO_BRANCH'));
       } else if (currentPacketStatusTab === 'HQ_VAULT') {
-        list = list.filter(p => !p.is_handed_over && p.current_location === 'HQ_VAULT');
+        list = list.filter(p => !p.is_handed_over && (p.current_location === 'HQ_VAULT' || isPartialPledged(p)));
       } else if (currentPacketStatusTab === 'BANK_LOCKER') {
-        list = list.filter(p => !p.is_handed_over && p.current_location === 'BANK_LOCKER');
+        list = list.filter(p => !p.is_handed_over && (p.current_location === 'BANK_LOCKER' || isPartialPledged(p)));
+      } else if (currentPacketStatusTab === 'PARTIAL_BANK_PLEDGED') {
+        list = list.filter(p => !p.is_handed_over && isPartialPledged(p));
       } else if (currentPacketStatusTab === 'HANDED_OVER') {
         list = list.filter(p => p.is_handed_over === true);
       } else if (currentPacketStatusTab === 'AUCTION_SALE') {
         list = list.filter(p => p.is_auctioned === true && p.auction_disposal_type === 'COMPANY_RESALE' && p.current_location !== 'BANK_LOCKER');
       } else if (currentPacketStatusTab === 'HQ_PENDING_ACTIONS') {
-        list = list.filter(p => !p.is_handed_over && (p.pending_request_status === 'PENDING' || p.packet_status === 'REQUESTED_BY_BRANCH' || p.bank_verify_status === 'PENDING_PLEDGE_VERIFY' || p.bank_verify_status === 'PENDING_REDEEM_VERIFY'));
+        list = list.filter(p => !p.is_handed_over && hasPendingVerify(p));
       }
 
       const selBranch = document.getElementById('pktHqBranchFilter')?.value || 'ALL';

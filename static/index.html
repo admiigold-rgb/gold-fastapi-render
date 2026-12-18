@@ -13267,6 +13267,270 @@
 </div>
 
 <script>
+  function openAuditCommandCenter() {
+    try {
+      const keys = ['gold_app_user', 'currentUser', 'mg_user', 'gold_user', 'staff_user', 'user'];
+      for (const k of keys) {
+        const raw = sessionStorage.getItem(k) || localStorage.getItem(k);
+        if (raw) {
+          sessionStorage.setItem('mg_audit_user', raw);
+          localStorage.setItem('mg_audit_user', raw);
+          break;
+        }
+      }
+    } catch (e) {}
+    window.location.href = '/audit';
+  }
+
+  // 1. Active Loans பக்கத்தில் "Convert to GP" Checkbox அழுத்தியவுடன் நடப்பது
+  async function onConvertLoanToGpChecked(checkbox, loanId, loanNo, closureAmount) {
+    if (!checkbox.checked) return;
+    if (!activeCustomer || !activeCustomer.id) {
+      checkbox.checked = false;
+      return alert("⚠️ வாடிக்கையாளர் தேர்வு செய்யப்படவில்லை.");
+    }
+
+    const ok = confirm(
+      `கடன் எண் ${loanNo}-ஐ (முடிக்க வேண்டிய தொகை ₹${Number(closureAmount).toLocaleString('en-IN')}) GP-க்கு மாற்ற வேண்டுமா?\n\n` +
+      `இதைத் தலைமையகத்திற்கு அனுப்பிவிட்டு இந்த வருகையை Auto-Hold செய்யப்படும்.`
+    );
+    if (!ok) {
+      checkbox.checked = false;
+      return;
+    }
+
+    await ensureActiveVisitId();
+    const branchId = parseInt(document.getElementById('active_branch_id')?.value) || 1;
+
+    try {
+      const res = await fetch('/api/loan/request-gp-conversion', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          loan_id: loanId,
+          visit_id: activeVisitId,
+          branch_id: branchId,
+          customer_id: activeCustomer.id,
+          closure_amount: closureAmount,
+          staff_id: currentUser ? currentUser.id : 1
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        alert(data.message);
+        holdCurrentCustomerDraft("WAITING_HQ");
+      } else {
+        checkbox.checked = false;
+        alert("❌ " + (data.detail || "கோரிக்கை தோல்வியடைந்தது."));
+      }
+    } catch (err) {
+      checkbox.checked = false;
+      alert("❌ இணைப்புப் பிழை: " + err.message);
+    }
+  }
+
+  // 2. GP பக்கம் திறக்கும்போது ஒப்புதல் பெற்ற Loan-to-GP நகைகளைத் தானாக எடுத்துக் காட்டுதல்
+  async function loadApprovedLoanToGpItems() {
+    const box = document.getElementById('approved_loan_to_gp_box');
+    const listEl = document.getElementById('approved_loan_to_gp_list');
+    if (!box || !listEl || !activeCustomer || !activeCustomer.id) return;
+
+    const branchId = parseInt(document.getElementById('active_branch_id')?.value) || 1;
+    try {
+      const res = await fetch(`/api/gp/approved-loan-conversions/${activeCustomer.id}?branch_id=${branchId}`);
+      const out = await res.json();
+      const rows = out.data || [];
+      if (!rows.length) {
+        box.classList.add('hidden');
+        listEl.innerHTML = '';
+        return;
+      }
+
+      box.classList.remove('hidden');
+      listEl.innerHTML = rows.map(r => {
+        const ln = r.loan_details || {};
+        const img = ln.ornament_photo || '';
+        return `
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-xl border border-amber-200">
+            <div class="flex items-center gap-2">
+              ${img ? `<img src="${img}" class="w-12 h-12 rounded-lg object-cover border">` : ''}
+              <div class="text-xs">
+                <div class="font-black text-slate-800">${r.loan_no} | இடம்: ${r.packet_location}</div>
+                <div class="text-slate-600">நிகர எடை: <b>${ln.total_net_weight || 0}g</b> | கடன் முடிப்பு: ₹${Number(r.closure_amount || 0).toLocaleString('en-IN')}</div>
+              </div>
+            </div>
+            <button type="button" onclick='applyLoanToGpIntoForm(${JSON.stringify(r).replace(/'/g, "&#39;")})'
+              class="px-3 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-black hover:bg-amber-700 cursor-pointer">
+              GP படிவத்தில் நிரப்பு
+            </button>
+          </div>
+        `;
+      }).join('');
+    } catch (e) {
+      console.error("Approved Loan-to-GP load error:", e);
+    }
+  }
+
+  // 3. நகை விபரங்களை GP படிவத்தில் தானாக நிரப்புதல்
+  function applyLoanToGpIntoForm(reqObj) {
+    const ln = reqObj.loan_details || {};
+    const firstItem = (ln.mg_gold_loan_items && ln.mg_gold_loan_items[0]) || {};
+
+    document.getElementById('gp_item_type').value = firstItem.item_type || `Loan ${reqObj.loan_no} Gold`;
+    document.getElementById('gp_item_count').value = firstItem.item_count || 1;
+    document.getElementById('gp_item_gross').value = ln.total_gross_weight || firstItem.gross_weight || 0;
+    document.getElementById('gp_item_net').value = ln.total_net_weight || firstItem.net_weight || 0;
+
+    window._activeLoanToGpMeta = {
+      source_loan_id: reqObj.loan_id,
+      source_loan_no: reqObj.loan_no,
+      source_gp_req_id: reqObj.id,
+      handover_photo: ln.ornament_photo || ''
+    };
+
+    alert(`✅ ${reqObj.loan_no} விபரங்கள் நிரப்பப்பட்டன! இப்போது தரம் (Purity) மற்றும் மொத்த கொள்முதல் விலையை (₹) உள்ளிட்டு "+ நகை & படம் சேர்" அழுத்தவும்.`);
+  }
+
+  async function restoreBranchPendingHoldsFromDB() {
+    const branchId = parseInt(document.getElementById('active_branch_id')?.value) || 0;
+    if (!branchId) return;
+
+    try {
+      const res = await fetch(`/api/branch/${branchId}/pending-holds?t=${Date.now()}`);
+      if (!res.ok) return;
+      const out = await res.json();
+      const rows = out.data || [];
+
+      let drafts = JSON.parse(localStorage.getItem('counter_held_drafts') || "[]");
+      let changed = false;
+
+      for (const r of rows) {
+        const exists = drafts.some(d =>
+          (d.visit_id && Number(d.visit_id) === Number(r.id)) ||
+          (d.customer && Number(d.customer.id) === Number(r.customer_id))
+        );
+        if (exists) continue;
+
+        let exStatus = "NONE";
+        if (r.gp_req_status === 'PENDING') {
+          exStatus = "WAITING_HQ";
+        } else if (r.gp_req_status === 'APPROVED') {
+          exStatus = "APPROVED";
+        } else if (r.status === 'WAITING_HQ') {
+          exStatus = "WAITING_HQ";
+        }
+
+        const savedTime = r.created_at
+          ? new Date(r.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          : 'DB';
+
+        drafts.push({
+          customer: {
+            id: r.customer_id,
+            name: r.customer_name || `Customer #${r.customer_id}`,
+            mobile: r.customer_mobile || '-',
+            kyc_status: 'VERIFIED'
+          },
+          visit_id: r.id,
+          cart: [],
+          ornaments: [],
+          saved_at: savedTime,
+          exemption_status: exStatus,
+          bank_transfer_id: null,
+          bank_status: "NONE",
+          pay_cash: 0,
+          pay_bank: 0,
+          selected_mode: "FULL_CASH",
+          gp_loan_no: r.gp_loan_no || null
+        });
+        changed = true;
+      }
+
+      if (changed) {
+        localStorage.setItem('counter_held_drafts', JSON.stringify(drafts));
+        if (typeof renderHeldDraftsBar === 'function') {
+          renderHeldDraftsBar();
+        }
+      }
+    } catch (e) {
+      console.error("Pending holds restore error:", e);
+    }
+  }
+</script>
+
+<!-- 🏦 சேமிப்புக் கணக்குத் திட்டங்கள் (SB Schemes) மேலாண்மை -->
+<div id="adminSbSchemesSection" class="hidden bg-white p-6 rounded-3xl shadow-md border-2 border-emerald-300 space-y-4 mt-6">
+  <div class="flex justify-between items-center border-b border-emerald-100 pb-3">
+    <h3 class="text-base font-black text-emerald-900">🏦 சேமிப்புக் கணக்குத் திட்டங்கள் உருவாக்கம் (SAVING A/C / SB Schemes)</h3>
+    <button type="button" onclick="loadSbSchemesList()" class="px-3 py-1 bg-emerald-100 text-emerald-900 rounded-xl text-xs font-bold cursor-pointer">🔄 புதுப்பி</button>
+  </div>
+
+  <input type="hidden" id="edit_sb_scheme_id" value="">
+
+  <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+    <div>
+      <label class="block font-bold text-slate-700 mb-1">திட்டக் குறியீடு (Code) *</label>
+      <input type="text" id="sb_adm_code" placeholder="எ.கா: SB-GEN" class="w-full border p-2.5 rounded-xl font-mono uppercase">
+    </div>
+    <div>
+      <label class="block font-bold text-slate-700 mb-1">திட்டத்தின் பெயர் *</label>
+      <input type="text" id="sb_adm_name" placeholder="எ.கா: சாதாரண சேமிப்புக் கணக்கு" class="w-full border p-2.5 rounded-xl">
+    </div>
+    <div>
+      <label class="block font-bold text-slate-700 mb-1">ஆண்டு வட்டி விகிதம் (% p.a) *</label>
+      <input type="number" step="0.1" id="sb_adm_roi" value="4.0" class="w-full border p-2.5 rounded-xl font-mono font-bold text-emerald-800">
+    </div>
+    <div>
+      <label class="block font-bold text-slate-700 mb-1">வட்டி கணக்கிடும் முறை *</label>
+      <select id="sb_adm_calc_mode" class="w-full border p-2.5 rounded-xl bg-white font-bold">
+        <option value="MONTHLY_MIN">மாதக் குறைந்தபட்ச இருப்பு (Monthly Min)</option>
+        <option value="DAILY_PRODUCT">தினசரி இருப்பு (Daily Product)</option>
+      </select>
+    </div>
+    <div>
+      <label class="block font-bold text-slate-700 mb-1">வட்டி வரவு காலம் *</label>
+      <select id="sb_adm_payout_freq" class="w-full border p-2.5 rounded-xl bg-white font-bold">
+        <option value="QUARTERLY">காலாண்டு (Quarterly)</option>
+        <option value="MONTHLY">மாதாந்திரம் (Monthly)</option>
+        <option value="HALF_YEARLY">அரையாண்டு (Half-Yearly)</option>
+      </select>
+    </div>
+    <div>
+      <label class="block font-bold text-slate-700 mb-1">குறைந்தபட்ச இருப்பு (Min Bal ₹)</label>
+      <input type="number" id="sb_adm_min_bal" value="500" class="w-full border p-2.5 rounded-xl font-mono">
+    </div>
+    <div>
+      <label class="block font-bold text-slate-700 mb-1">குறைந்தபட்ச டெப்பாசிட் (₹)</label>
+      <input type="number" id="sb_adm_min_dep" value="100" class="w-full border p-2.5 rounded-xl font-mono">
+    </div>
+    <div>
+      <label class="block font-bold text-slate-700 mb-1">அதிகபட்ச ரொக்க எடுப்பு வரம்பு (₹)</label>
+      <input type="number" id="sb_adm_max_wd" value="50000" class="w-full border p-2.5 rounded-xl font-mono">
+    </div>
+  </div>
+
+  <div class="flex justify-end gap-2">
+    <button type="button" id="btnCancelSbEdit" onclick="resetAdminSbSchemeForm()" class="hidden py-2.5 px-4 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl text-xs font-bold cursor-pointer">ரத்து</button>
+    <button type="button" id="btnSubmitSbScheme" onclick="saveSbSchemeAdmin()" style="background-color:#059669;color:#fff;" class="py-2.5 px-6 rounded-xl text-xs font-black shadow-md cursor-pointer">+ SB திட்டத்தை உருவாக்கு</button>
+  </div>
+
+  <div class="overflow-x-auto border border-emerald-200 rounded-2xl">
+    <table class="w-full text-xs text-left">
+      <thead class="bg-emerald-100 text-emerald-950">
+        <tr>
+          <th class="p-2.5">குறியீடு & பெயர்</th>
+          <th class="p-2.5">வட்டி (% p.a)</th>
+          <th class="p-2.5">கணக்கீடு & வரவு</th>
+          <th class="p-2.5">Min இருப்பு / டெப்பாசிட்</th>
+          <th class="p-2.5 text-center">செயல்</th>
+        </tr>
+      </thead>
+      <tbody id="sbSchemesTableBody" class="divide-y divide-emerald-100"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
   let adminSbSchemesCache = [];
 
   (function attachSbAdminToPanel() {
@@ -13370,199 +13634,7 @@
       loadSbSchemesList();
     }
   }
-</script>
-    
-  function openAuditCommandCenter() {
-    try {
-      const keys = ['gold_app_user', 'currentUser', 'mg_user', 'gold_user', 'staff_user', 'user'];
-      for (const k of keys) {
-        const raw = sessionStorage.getItem(k) || localStorage.getItem(k);
-        if (raw) {
-          sessionStorage.setItem('mg_audit_user', raw);
-          localStorage.setItem('mg_audit_user', raw);
-          break;
-        }
-      }
-    } catch (e) {}
-    window.location.href = '/audit';
-  }
-// 1. Active Loans பக்கத்தில் "Convert to GP" Checkbox அழுத்தியவுடன் நடப்பது
-async function onConvertLoanToGpChecked(checkbox, loanId, loanNo, closureAmount) {
-  if (!checkbox.checked) return;
-  if (!activeCustomer || !activeCustomer.id) {
-    checkbox.checked = false;
-    return alert("⚠️ வாடிக்கையாளர் தேர்வு செய்யப்படவில்லை.");
-  }
-
-  const ok = confirm(
-    `கடன் எண் ${loanNo}-ஐ (முடிக்க வேண்டிய தொகை ₹${Number(closureAmount).toLocaleString('en-IN')}) GP-க்கு மாற்ற வேண்டுமா?\n\n` +
-    `இதைத் தலைமையகத்திற்கு அனுப்பிவிட்டு இந்த வருகையை Auto-Hold செய்யப்படும்.`
-  );
-  if (!ok) {
-    checkbox.checked = false;
-    return;
-  }
-
-  await ensureActiveVisitId();
-  const branchId = parseInt(document.getElementById('active_branch_id')?.value) || 1;
-
-  try {
-    const res = await fetch('/api/loan/request-gp-conversion', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        loan_id: loanId,
-        visit_id: activeVisitId,
-        branch_id: branchId,
-        customer_id: activeCustomer.id,
-        closure_amount: closureAmount,
-        staff_id: currentUser ? currentUser.id : 1
-      })
-    });
-    const data = await res.json();
-    if (res.ok) {
-      alert(data.message);
-      // வருகையை WAITING_HQ என Auto-Hold செய்தல்
-      holdCurrentCustomerDraft("WAITING_HQ");
-    } else {
-      checkbox.checked = false;
-      alert("❌ " + (data.detail || "கோரிக்கை தோல்வியடைந்தது."));
-    }
-  } catch (err) {
-    checkbox.checked = false;
-    alert("❌ இணைப்புப் பிழை: " + err.message);
-  }
-}
-
-// 2. GP பக்கம் திறக்கும்போது ஒப்புதல் பெற்ற Loan-to-GP நகைகளைத் தானாக எடுத்துக் காட்டுதல்
-async function loadApprovedLoanToGpItems() {
-  const box = document.getElementById('approved_loan_to_gp_box');
-  const listEl = document.getElementById('approved_loan_to_gp_list');
-  if (!box || !listEl || !activeCustomer || !activeCustomer.id) return;
-
-  const branchId = parseInt(document.getElementById('active_branch_id')?.value) || 1;
-  try {
-    const res = await fetch(`/api/gp/approved-loan-conversions/${activeCustomer.id}?branch_id=${branchId}`);
-    const out = await res.json();
-    const rows = out.data || [];
-    if (!rows.length) {
-      box.classList.add('hidden');
-      listEl.innerHTML = '';
-      return;
-    }
-
-    box.classList.remove('hidden');
-    listEl.innerHTML = rows.map(r => {
-      const ln = r.loan_details || {};
-      const img = ln.ornament_photo || '';
-      return `
-        <div class="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-xl border border-amber-200">
-          <div class="flex items-center gap-2">
-            ${img ? `<img src="${img}" class="w-12 h-12 rounded-lg object-cover border">` : ''}
-            <div class="text-xs">
-              <div class="font-black text-slate-800">${r.loan_no} | இடம்: ${r.packet_location}</div>
-              <div class="text-slate-600">நிகர எடை: <b>${ln.total_net_weight || 0}g</b> | கடன் முடிப்பு: ₹${Number(r.closure_amount || 0).toLocaleString('en-IN')}</div>
-            </div>
-          </div>
-          <button type="button" onclick='applyLoanToGpIntoForm(${JSON.stringify(r).replace(/'/g, "&#39;")})'
-            class="px-3 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-black hover:bg-amber-700 cursor-pointer">
-            GP படிவத்தில் நிரப்பு
-          </button>
-        </div>
-      `;
-    }).join('');
-  } catch (e) {
-    console.error("Approved Loan-to-GP load error:", e);
-  }
-}
-
-// 3. நகை விபரங்களை GP படிவத்தில் தானாக நிரப்புதல்
-function applyLoanToGpIntoForm(reqObj) {
-  const ln = reqObj.loan_details || {};
-  const firstItem = (ln.mg_gold_loan_items && ln.mg_gold_loan_items[0]) || {};
-
-  document.getElementById('gp_item_type').value = firstItem.item_type || `Loan ${reqObj.loan_no} Gold`;
-  document.getElementById('gp_item_count').value = firstItem.item_count || 1;
-  document.getElementById('gp_item_gross').value = ln.total_gross_weight || firstItem.gross_weight || 0;
-  document.getElementById('gp_item_net').value = ln.total_net_weight || firstItem.net_weight || 0;
-
-  // Source Loan குறிப்புகளைத் தற்காலிகமாகச் சேமித்து வைத்தல் (Settle செய்யும்போது அனுப்ப)
-  window._activeLoanToGpMeta = {
-    source_loan_id: reqObj.loan_id,
-    source_loan_no: reqObj.loan_no,
-    source_gp_req_id: reqObj.id,
-    handover_photo: ln.ornament_photo || ''
-  };
-
-  alert(`✅ ${reqObj.loan_no} விபரங்கள் நிரப்பப்பட்டன! இப்போது தரம் (Purity) மற்றும் மொத்த கொள்முதல் விலையை (₹) உள்ளிட்டு "+ நகை & படம் சேர்" அழுத்தவும்.`);
-}
-async function restoreBranchPendingHoldsFromDB() {
-  const branchId = parseInt(document.getElementById('active_branch_id')?.value) || 0;
-  if (!branchId) return;
-
-  try {
-    const res = await fetch(`/api/branch/${branchId}/pending-holds?t=${Date.now()}`);
-    if (!res.ok) return;
-    const out = await res.json();
-    const rows = out.data || [];
-
-    let drafts = JSON.parse(localStorage.getItem('counter_held_drafts') || "[]");
-    let changed = false;
-
-    for (const r of rows) {
-      // ஏற்கனவே browser localStorage-ல் அந்த visit_id இருந்தால் அதை விட்டுவிடும்
-      const exists = drafts.some(d =>
-        (d.visit_id && Number(d.visit_id) === Number(r.id)) ||
-        (d.customer && Number(d.customer.id) === Number(r.customer_id))
-      );
-      if (exists) continue;
-
-      let exStatus = "NONE";
-      if (r.gp_req_status === 'PENDING') {
-        exStatus = "WAITING_HQ";
-      } else if (r.gp_req_status === 'APPROVED') {
-        exStatus = "APPROVED";
-      } else if (r.status === 'WAITING_HQ') {
-        exStatus = "WAITING_HQ";
-      }
-
-      const savedTime = r.created_at
-        ? new Date(r.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        : 'DB';
-
-      drafts.push({
-        customer: {
-          id: r.customer_id,
-          name: r.customer_name || `Customer #${r.customer_id}`,
-          mobile: r.customer_mobile || '-',
-          kyc_status: 'VERIFIED'
-        },
-        visit_id: r.id,
-        cart: [],
-        ornaments: [],
-        saved_at: savedTime,
-        exemption_status: exStatus,
-        bank_transfer_id: null,
-        bank_status: "NONE",
-        pay_cash: 0,
-        pay_bank: 0,
-        selected_mode: "FULL_CASH",
-        gp_loan_no: r.gp_loan_no || null
-      });
-      changed = true;
-    }
-
-    if (changed) {
-      localStorage.setItem('counter_held_drafts', JSON.stringify(drafts));
-      if (typeof renderHeldDraftsBar === 'function') {
-        renderHeldDraftsBar();
-      }
-    }
-  } catch (e) {
-    console.error("Pending holds restore error:", e);
-  }
-}
-</script>
+</script>  
 </body>
   <script src="/static/js/hq_extra_modules.js?v=17"></script>
 </html>

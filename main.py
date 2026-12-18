@@ -3350,13 +3350,14 @@ def receive_packets_hq_vault(data: dict):
                 "packet_id": pkt["id"],
                 "loan_no": lno,
                 "action_type": "HQ_VAULT_VERIFIED",
-                "from_location": "TRANSIT",
+                "from_location": pkt.get("current_location") or "TRANSIT",
                 "to_location": "HQ_VAULT",
                 "verified_by_hq": True,
                 "performed_by": staff_id,
                 "remarks": "தலைமையக லாக்கரில் பாக்கெட் வாரியாகச் சரிபார்க்கப்பட்டு வைக்கப்பட்டது"
             }).execute()
-        return {"status": "success", "message": f"{len(loan_nos)} பாக்கெட்டுகள் சரிபார்க்கப்பட்டு HQ லாக்கரில் வைக்கப்பட்டன."}
+            
+            return {"status": "success", "message": f"{len(loan_nos)} பாக்கெட்டுகள் சரிபார்க்கப்பட்டு HQ லாக்கரில் வைக்கப்பட்டன."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

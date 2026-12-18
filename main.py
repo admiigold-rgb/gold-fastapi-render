@@ -3017,6 +3017,43 @@ def settle_with_otp(data: SettleWithOtpPayload):
                             }).eq("id", aid).execute()
                         )
 
+                # I. சேமிப்புக் கணக்கு பணம் எடுத்தல் (SB_WITHDRAWAL via Cart & Checkout)
+                elif item.get("is_sb_withdrawal") is True:
+                    sb_txn_id = int(item.get("sb_txn_id") or 0)
+                    sb_acc_id = int(item.get("sb_account_id") or 0)
+                    sb_amt = float(item.get("debit") or item.get("amount") or 0)
+                    if sb_txn_id > 0 and sb_acc_id > 0 and sb_amt > 0:
+                        acc_res = _retry_db_call(
+                            lambda aid=sb_acc_id: supabase.table("mg_sb_accounts")
+                            .select("id, sb_no, current_balance")
+                            .eq("id", aid)
+                            .limit(1)
+                            .execute()
+                        )
+                        if not acc_res.data:
+                            raise RuntimeError(f"SB கணக்கு (#{sb_acc_id}) கிடைக்கவில்லை!")
+                        acc_row = acc_res.data[0]
+                        old_bal = float(acc_row.get("current_balance") or 0.0)
+                        if sb_amt > old_bal:
+                            raise RuntimeError(f"போதுமான இருப்பு இல்லை! நடப்பு இருப்பு: ₹{old_bal:,.2f}")
+    
+                        new_bal = round(old_bal - sb_amt, 2)
+                        reverted_sb_balances.append({"id": sb_acc_id, "old_balance": old_bal})
+    
+                        _retry_db_call(
+                            lambda aid=sb_acc_id, nb=new_bal: supabase.table("mg_sb_accounts").update({
+                                "current_balance": nb
+                            }).eq("id", aid).execute()
+                        )
+                        _retry_db_call(
+                            lambda tid=sb_txn_id, nb=new_bal: supabase.table("mg_sb_transactions").update({
+                                "status": "APPROVED",
+                                "visit_id": target_visit_id,
+                                "txn_date": txn_date,
+                                "balance_after": nb
+                            }).eq("id", tid).execute()
+                        )
+
         # =====================================================================
         # கட்டம் 2: உண்மையான கடன் எண்களுடன் (TNG/xxxx) நாள் ஏடு & வருகையைப் பதிதல்
         # =====================================================================
@@ -4475,6 +4512,9 @@ def toggle_sb_scheme_active(scheme_id: int):
 def get_customer_sb_accounts(customer_id: int):
     try:
         res = supabase.table("mg_sb_accounts").select("*, mg_sb_schemes(scheme_code, scheme_name, interest_rate, min_balance, min_deposit_amt, max_cash_withdrawal_limit)").eq("customer_id", customer_id).order("id", desc=False).execute()
+        for a in (res.data or []):
+            w_res = supabase.table("mg_sb_transactions").select("id, amount, remarks").eq("sb_account_id", a["id"]).eq("txn_type", "WITHDRAWAL").eq("status", "HQ_APPROVED").execute()
+            a["hq_approved_withdrawals"] = w_res.data or []
         return {"status": "success", "data": res.data or []}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"SB கணக்குப் பட்டியல் பிழை: {str(e)}")
@@ -4699,23 +4739,22 @@ def approve_sb_withdrawal_hq(data: dict):
             raise HTTPException(status_code=400, detail="இந்தக் கோரிக்கை ஏற்கனவே முடிவு செய்யப்பட்டுவிட்டது.")
 
         if action == "REJECT":
-            supabase.table("mg_sb_transactions").update({"status": "REJECTED", "approved_by": admin_id}).eq("id", txn_id).execute()
+            supabase.table("mg_sb_transactions").update({
+                "status": "REJECTED",
+                "approved_by": admin_id
+            }).eq("id", txn_id).execute()
             return {"status": "success", "message": "SB பணம் எடுப்புக் கோரிக்கை நிராகரிக்கப்பட்டது."}
 
-        acc_res = supabase.table("mg_sb_accounts").select("id, sb_no, current_balance").eq("id", txn["sb_account_id"]).execute()
-        if not acc_res.data:
-            raise HTTPException(status_code=404, detail="SB கணக்கு கிடைக்கவில்லை.")
-        acc = acc_res.data[0]
-        curr_bal = float(acc.get("current_balance") or 0)
-        wd_amt = float(txn.get("amount") or 0)
-        if wd_amt > curr_bal:
-            raise HTTPException(status_code=400, detail="போதுமான இருப்பு இல்லாததால் ஒப்புதல் அளிக்க முடியாது.")
+        # பணத்தை உடனே கழிக்காமல், HQ_APPROVED நிலைக்கு மட்டும் மாற்றுதல்
+        supabase.table("mg_sb_transactions").update({
+            "status": "HQ_APPROVED",
+            "approved_by": admin_id
+        }).eq("id", txn_id).execute()
 
-        new_bal = curr_bal - wd_amt
-        supabase.table("mg_sb_accounts").update({"current_balance": new_bal}).eq("id", acc["id"]).execute()
-        supabase.table("mg_sb_transactions").update({"status": "APPROVED", "balance_after": new_bal, "approved_by": admin_id}).eq("id", txn_id).execute()
-
-        return {"status": "success", "message": f"ஒப்புதல் அளிக்கப்பட்டது! {acc['sb_no']}-ல் ₹{wd_amt:,.2f} கழிக்கப்பட்டு புதிய இருப்பு: ₹{new_bal:,.2f}"}
+        return {
+            "status": "success",
+            "message": f"✅ ஒப்புதல் அளிக்கப்பட்டது! கிளை கவுண்ட்டரில் 'Savings (SB)' சென்று ₹{float(txn.get('amount') or 0):,.2f} தொகையைக் கூடையில் சேர்த்து Checkout செய்யலாம்."
+        }
     except HTTPException:
         raise
     except Exception as e:

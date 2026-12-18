@@ -4409,6 +4409,203 @@ def toggle_sb_scheme_active(scheme_id: int):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==================== SB ACCOUNTS (COUNTER & HQ APPROVAL) APIs ====================
+
+@app.get("/api/customer/{customer_id}/sb-accounts")
+def get_customer_sb_accounts(customer_id: int):
+    try:
+        res = supabase.table("mg_sb_accounts").select("*, mg_sb_schemes(scheme_code, scheme_name, interest_rate, min_balance, min_deposit_amt, max_cash_withdrawal_limit)").eq("customer_id", customer_id).order("id", desc=False).execute()
+        return {"status": "success", "data": res.data or []}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"SB கணக்குப் பட்டியல் பிழை: {str(e)}")
+
+
+@app.post("/api/sb/open-account")
+def open_sb_account(data: dict):
+    try:
+        branch_id = int(data.get("branch_id") or 1)
+        customer_id = int(data.get("customer_id") or 0)
+        scheme_id = int(data.get("scheme_id") or 0)
+        initial_deposit = float(data.get("initial_deposit") or 0)
+        payment_mode = str(data.get("payment_mode") or "CASH").upper()
+        nominee_name = str(data.get("nominee_name") or "").strip()
+        nominee_relation = str(data.get("nominee_relation") or "").strip()
+        staff_id = int(data.get("staff_id") or 1)
+
+        if not customer_id or not scheme_id:
+            raise HTTPException(status_code=400, detail="வாடிக்கையாளர் மற்றும் SB திட்டத்தைத் தேர்வு செய்யவும்.")
+
+        # கிளை குறியீடு (Branch Code) எடுத்துத் தானியங்கி SB எண் உருவாக்குதல் (எ.கா: KMK/SB/0001)
+        br_res = supabase.table("mg_branches").select("branch_code").eq("id", branch_id).execute()
+        b_code = (br_res.data[0].get("branch_code") if br_res.data else "BR").upper()
+        cnt_res = supabase.table("mg_sb_accounts").select("id", count="exact").eq("branch_id", branch_id).execute()
+        next_num = (cnt_res.count or 0) + 1
+        sb_no = f"{b_code}/SB/{str(next_num).zfill(4)}"
+
+        acc_payload = {
+            "sb_no": sb_no,
+            "customer_id": customer_id,
+            "branch_id": branch_id,
+            "scheme_id": scheme_id,
+            "current_balance": initial_deposit,
+            "accrued_interest": 0,
+            "nominee_name": nominee_name,
+            "nominee_relation": nominee_relation,
+            "status": "ACTIVE"
+        }
+        ins = supabase.table("mg_sb_accounts").insert(acc_payload).execute()
+        new_acc = ins.data[0]
+
+        if initial_deposit > 0:
+            supabase.table("mg_sb_transactions").insert({
+                "sb_account_id": new_acc["id"],
+                "branch_id": branch_id,
+                "txn_type": "DEPOSIT",
+                "amount": initial_deposit,
+                "balance_after": initial_deposit,
+                "payment_mode": payment_mode,
+                "remarks": "புதிய சேமிப்புக் கணக்குத் துவக்க டெப்பாசிட்",
+                "status": "APPROVED",
+                "requested_by": staff_id,
+                "approved_by": staff_id
+            }).execute()
+
+        return {"status": "success", "message": f"புதிய சேமிப்புக் கணக்கு ({sb_no}) வெற்றிகரமாகத் தொடங்கப்பட்டது!", "data": new_acc}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"SB கணக்கு தொடங்கும் பிழை: {str(e)}")
+
+
+@app.post("/api/sb/deposit")
+def deposit_sb_account(data: dict):
+    try:
+        sb_account_id = int(data.get("sb_account_id") or 0)
+        amount = float(data.get("amount") or 0)
+        branch_id = int(data.get("branch_id") or 1)
+        payment_mode = str(data.get("payment_mode") or "CASH").upper()
+        remarks = str(data.get("remarks") or "கவுண்டர் டெப்பாசிட்").strip()
+        staff_id = int(data.get("staff_id") or 1)
+
+        if not sb_account_id or amount <= 0:
+            raise HTTPException(status_code=400, detail="சரியான SB கணக்கு மற்றும் டெப்பாசிட் தொகையை உள்ளிடவும்.")
+
+        acc_res = supabase.table("mg_sb_accounts").select("id, sb_no, current_balance, status").eq("id", sb_account_id).execute()
+        if not acc_res.data:
+            raise HTTPException(status_code=404, detail="SB கணக்கு கிடைக்கவில்லை.")
+        acc = acc_res.data[0]
+        if acc.get("status") != "ACTIVE":
+            raise HTTPException(status_code=400, detail="இந்த SB கணக்கு செயல்பாட்டில் இல்லை.")
+
+        new_bal = float(acc.get("current_balance") or 0) + amount
+        supabase.table("mg_sb_accounts").update({"current_balance": new_bal}).eq("id", sb_account_id).execute()
+        supabase.table("mg_sb_transactions").insert({
+            "sb_account_id": sb_account_id,
+            "branch_id": branch_id,
+            "txn_type": "DEPOSIT",
+            "amount": amount,
+            "balance_after": new_bal,
+            "payment_mode": payment_mode,
+            "remarks": remarks,
+            "status": "APPROVED",
+            "requested_by": staff_id,
+            "approved_by": staff_id
+        }).execute()
+
+        return {"status": "success", "message": f"{acc['sb_no']}-ல் ₹{amount:,.2f} வரவு வைக்கப்பட்டது! புதிய இருப்பு: ₹{new_bal:,.2f}", "new_balance": new_bal}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"SB டெப்பாசிட் பிழை: {str(e)}")
+
+
+@app.post("/api/sb/request-withdrawal")
+def request_sb_withdrawal(data: dict):
+    try:
+        sb_account_id = int(data.get("sb_account_id") or 0)
+        amount = float(data.get("amount") or 0)
+        branch_id = int(data.get("branch_id") or 1)
+        payment_mode = str(data.get("payment_mode") or "CASH").upper()
+        remarks = str(data.get("remarks") or "வாடிக்கையாளர் பணம் எடுப்புக் கோரிக்கை").strip()
+        staff_id = int(data.get("staff_id") or 1)
+
+        if not sb_account_id or amount <= 0:
+            raise HTTPException(status_code=400, detail="சரியான SB கணக்கு மற்றும் எடுக்கும் தொகையை உள்ளிடவும்.")
+
+        acc_res = supabase.table("mg_sb_accounts").select("id, sb_no, current_balance, status").eq("id", sb_account_id).execute()
+        if not acc_res.data:
+            raise HTTPException(status_code=404, detail="SB கணக்கு கிடைக்கவில்லை.")
+        acc = acc_res.data[0]
+        curr_bal = float(acc.get("current_balance") or 0)
+        if amount > curr_bal:
+            raise HTTPException(status_code=400, detail=f"போதுமான இருப்பு இல்லை! நடப்பு இருப்பு: ₹{curr_bal:,.2f}")
+
+        supabase.table("mg_sb_transactions").insert({
+            "sb_account_id": sb_account_id,
+            "branch_id": branch_id,
+            "txn_type": "WITHDRAWAL",
+            "amount": amount,
+            "balance_after": curr_bal,
+            "payment_mode": payment_mode,
+            "remarks": remarks,
+            "status": "PENDING_HQ",
+            "requested_by": staff_id
+        }).execute()
+
+        return {"status": "success", "message": f"{acc['sb_no']}-க்கு ₹{amount:,.2f} எடுப்புக் கோரிக்கை தலைமையக (HQ) ஒப்புதலுக்கு அனுப்பப்பட்டது!"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"SB எடுப்புக் கோரிக்கை பிழை: {str(e)}")
+
+
+@app.get("/api/hq/pending-sb-withdrawals")
+def get_pending_sb_withdrawals_hq():
+    try:
+        res = supabase.table("mg_sb_transactions").select("*, mg_sb_accounts(sb_no, current_balance, customer_id, mg_customers(name, mobile)), mg_branches(branch_name)").eq("txn_type", "WITHDRAWAL").eq("status", "PENDING_HQ").order("id", desc=False).execute()
+        return {"status": "success", "data": res.data or []}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"HQ SB பட்டியல் பிழை: {str(e)}")
+
+
+@app.post("/api/hq/approve-sb-withdrawal")
+def approve_sb_withdrawal_hq(data: dict):
+    try:
+        txn_id = int(data.get("txn_id") or 0)
+        action = str(data.get("action") or "APPROVE").upper()
+        admin_id = int(data.get("admin_id") or 1)
+
+        t_res = supabase.table("mg_sb_transactions").select("*").eq("id", txn_id).execute()
+        if not t_res.data:
+            raise HTTPException(status_code=404, detail="கோரிக்கை கிடைக்கவில்லை.")
+        txn = t_res.data[0]
+        if txn.get("status") != "PENDING_HQ":
+            raise HTTPException(status_code=400, detail="இந்தக் கோரிக்கை ஏற்கனவே முடிவு செய்யப்பட்டுவிட்டது.")
+
+        if action == "REJECT":
+            supabase.table("mg_sb_transactions").update({"status": "REJECTED", "approved_by": admin_id}).eq("id", txn_id).execute()
+            return {"status": "success", "message": "SB பணம் எடுப்புக் கோரிக்கை நிராகரிக்கப்பட்டது."}
+
+        acc_res = supabase.table("mg_sb_accounts").select("id, sb_no, current_balance").eq("id", txn["sb_account_id"]).execute()
+        if not acc_res.data:
+            raise HTTPException(status_code=404, detail="SB கணக்கு கிடைக்கவில்லை.")
+        acc = acc_res.data[0]
+        curr_bal = float(acc.get("current_balance") or 0)
+        wd_amt = float(txn.get("amount") or 0)
+        if wd_amt > curr_bal:
+            raise HTTPException(status_code=400, detail="போதுமான இருப்பு இல்லாததால் ஒப்புதல் அளிக்க முடியாது.")
+
+        new_bal = curr_bal - wd_amt
+        supabase.table("mg_sb_accounts").update({"current_balance": new_bal}).eq("id", acc["id"]).execute()
+        supabase.table("mg_sb_transactions").update({"status": "APPROVED", "balance_after": new_bal, "approved_by": admin_id}).eq("id", txn_id).execute()
+
+        return {"status": "success", "message": f"ஒப்புதல் அளிக்கப்பட்டது! {acc['sb_no']}-ல் ₹{wd_amt:,.2f} கழிக்கப்பட்டு புதிய இருப்பு: ₹{new_bal:,.2f}"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"HQ SB ஒப்புதல் பிழை: {str(e)}")
         
 # ==============================================================================
 # ⚡ 5-MINUTE SERVER RAM CACHE FOR MASTER DATA (BRANCHES, SCHEMES, RATES, STAFF)

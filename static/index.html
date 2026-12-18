@@ -10442,26 +10442,35 @@
     const out = await res.json();
     allGoldPacketsCache = out.data || [];
 
-    // சுருக்க அட்டைகள் எண்ணிக்கை
+    // சுருக்க அட்டைகள் எண்ணிக்கை (இரட்டைக் கணக்கு இல்லாத Split குறிப்புடன்)
     const branchCount = allGoldPacketsCache.filter(p => p.current_location === 'BRANCH' && !p.is_handed_over).length;
     const hqVaultCount = allGoldPacketsCache.filter(p => p.current_location === 'HQ_VAULT' && !p.is_handed_over).length;
     const bankLockerCount = allGoldPacketsCache.filter(p => p.current_location === 'BANK_LOCKER' && !p.is_handed_over).length;
+    const partialSplitCount = allGoldPacketsCache.filter(
+      p => !p.is_handed_over && (p.current_location === 'BANK_AND_HQ' || p.packet_status === 'PARTIAL_BANK_PLEDGED')
+    ).length;
     const transitToHqCount = allGoldPacketsCache.filter(p => p.packet_status === 'IN_TRANSIT_TO_HQ' && !p.is_handed_over).length;
+    const pendingHandover = allGoldPacketsCache.filter(p => p.is_loan_closed && !p.is_handed_over).length;
 
     document.getElementById('pkt_stat_branch').innerText = branchCount;
     if (currentPacketViewRole === 'BRANCH') {
-      document.getElementById('pkt_stat_hq').innerText = hqVaultCount + bankLockerCount + transitToHqCount;
+      const totalHqAndBank = hqVaultCount + bankLockerCount + partialSplitCount + transitToHqCount;
+      document.getElementById('pkt_stat_hq').innerText = totalHqAndBank;
     } else {
-      document.getElementById('pkt_stat_hq').innerText = hqVaultCount;
-      document.getElementById('pkt_stat_bank').innerText = bankLockerCount;
-      populateHqBranchFilterDropdown();
+      document.getElementById('pkt_stat_hq').innerText = partialSplitCount ? `${hqVaultCount} (+${partialSplitCount} Split)` : hqVaultCount;
+      const bankEl = document.getElementById('pkt_stat_bank');
+      if (bankEl) {
+        bankEl.innerText = partialSplitCount ? `${bankLockerCount} (+${partialSplitCount} Split)` : bankLockerCount;
+      }
+      if (typeof populateHqBranchFilterDropdown === 'function') {
+        populateHqBranchFilterDropdown();
+      }
     }
-    document.getElementById('pkt_stat_pending_handover').innerText = allGoldPacketsCache.filter(p => p.is_loan_closed && !p.is_handed_over).length;
+    document.getElementById('pkt_stat_pending_handover').innerText = pendingHandover;
 
     renderPacketStatusTabs();
     applyPacketFiltersAndPagination();
   }
-
   // HQ-வில் கிளை வாரியாகப் பிரித்துப் பார்க்கும் Dropdown நிரப்புதல்
   function populateHqBranchFilterDropdown() {
     const sel = document.getElementById('pktHqBranchFilter');

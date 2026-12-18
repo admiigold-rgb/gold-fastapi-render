@@ -13198,7 +13198,11 @@
 <div id="adminSbSchemesSection" class="hidden bg-white p-6 rounded-3xl shadow-md border-2 border-emerald-300 space-y-4 mt-6">
   <div class="flex justify-between items-center border-b border-emerald-100 pb-3">
     <h3 class="text-base font-black text-emerald-900">🏦 சேமிப்புக் கணக்குத் திட்டங்கள் உருவாக்கம் (SAVING A/C / SB Schemes)</h3>
-    <button type="button" onclick="loadSbSchemesList()" class="px-3 py-1 bg-emerald-100 text-emerald-900 rounded-xl text-xs font-bold cursor-pointer">🔄 புதுப்பி</button>
+    <div class="flex items-center gap-2">
+      <input type="month" id="sb_interest_month" class="border border-emerald-300 px-2.5 py-1 rounded-xl text-xs font-bold bg-white">
+      <button type="button" onclick="runSbMonthlyInterestCredit()" style="background-color:#723a91;color:#fde047;" class="px-3.5 py-1.5 rounded-xl text-xs font-black shadow cursor-pointer">💰 வட்டி வரவு வை</button>
+      <button type="button" onclick="loadSbSchemesList()" class="px-3 py-1 bg-emerald-100 text-emerald-900 rounded-xl text-xs font-bold cursor-pointer">🔄 புதுப்பி</button>
+    </div>
   </div>
 
   <input type="hidden" id="edit_sb_scheme_id" value="">
@@ -13632,6 +13636,33 @@
     if (res.ok) {
       resetAdminSbSchemeForm();
       loadSbSchemesList();
+    }
+  }
+
+  async function runSbMonthlyInterestCredit() {
+    const monthInput = document.getElementById('sb_interest_month');
+    let targetMonth = monthInput ? monthInput.value : '';
+    if (!targetMonth) {
+      const now = new Date();
+      targetMonth = now.toISOString().slice(0, 7);
+      if (monthInput) monthInput.value = targetMonth;
+    }
+
+    if (!confirm(`⚠️ ${targetMonth} மாதத்திற்கான அனைத்து Active SB கணக்குகளுக்கும் வட்டி கணக்கிட்டுத் தானாக வரவு வைக்கவா?`)) return;
+
+    try {
+      const res = await fetch('/api/admin/sb/credit-monthly-interest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          target_month: targetMonth,
+          admin_id: currentUser?.id || 1
+        })
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : '❌ ' + (out.detail || 'வட்டி வரவு பிழை'));
+    } catch (e) {
+      alert('❌ இணைப்புப் பிழை: ' + e.message);
     }
   }
 </script>

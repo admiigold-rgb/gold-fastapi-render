@@ -4344,6 +4344,71 @@ def approve_rd_benefit(data: dict):
             return {"status": "success", "message": "RD பெனிபிட் கோரிக்கை நிராகரிக்கப்பட்டது."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+# ==================== SB SCHEMES (SAVINGS A/C) ADMIN APIs ====================
+@app.get("/api/admin/sb-schemes")
+def get_sb_schemes_admin():
+    try:
+        res = supabase.table("mg_sb_schemes").select("*").order("id", desc=False).execute()
+        return {"status": "success", "data": res.data or []}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"SB திட்டப் பட்டியல் பிழை: {str(e)}")
+
+
+@app.post("/api/admin/sb-scheme/create")
+def create_sb_scheme_admin(data: dict):
+    try:
+        payload = {
+            "scheme_code": str(data.get("scheme_code") or "").strip().upper(),
+            "scheme_name": str(data.get("scheme_name") or "").strip(),
+            "interest_rate": float(data.get("interest_rate") or 0),
+            "interest_calc_mode": data.get("interest_calc_mode", "MONTHLY_MIN"),
+            "interest_payout_freq": data.get("interest_payout_freq", "QUARTERLY"),
+            "min_balance": float(data.get("min_balance") or 0),
+            "min_deposit_amt": float(data.get("min_deposit_amt") or 100),
+            "max_cash_withdrawal_limit": float(data.get("max_cash_withdrawal_limit") or 50000),
+            "is_active": True
+        }
+        supabase.table("mg_sb_schemes").insert(payload).execute()
+        return {"status": "success", "message": "புதிய SB திட்டம் வெற்றிகரமாக உருவாக்கப்பட்டது!"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"SB திட்ட உருவாக்கப் பிழை: {str(e)}")
+
+
+@app.put("/api/admin/sb-scheme/{scheme_id}")
+def update_sb_scheme_admin(scheme_id: int, data: dict):
+    try:
+        payload = {
+            "scheme_code": str(data.get("scheme_code") or "").strip().upper(),
+            "scheme_name": str(data.get("scheme_name") or "").strip(),
+            "interest_rate": float(data.get("interest_rate") or 0),
+            "interest_calc_mode": data.get("interest_calc_mode", "MONTHLY_MIN"),
+            "interest_payout_freq": data.get("interest_payout_freq", "QUARTERLY"),
+            "min_balance": float(data.get("min_balance") or 0),
+            "min_deposit_amt": float(data.get("min_deposit_amt") or 100),
+            "max_cash_withdrawal_limit": float(data.get("max_cash_withdrawal_limit") or 50000)
+        }
+        supabase.table("mg_sb_schemes").update(payload).eq("id", scheme_id).execute()
+        return {"status": "success", "message": "SB திட்டம் வெற்றிகரமாகப் புதுப்பிக்கப்பட்டது!"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"SB திட்டப் புதுப்பிப்புப் பிழை: {str(e)}")
+
+
+@app.patch("/api/admin/sb-scheme/{scheme_id}/toggle-active")
+def toggle_sb_scheme_active(scheme_id: int):
+    try:
+        res = supabase.table("mg_sb_schemes").select("is_active").eq("id", scheme_id).execute()
+        if not res.data:
+            raise HTTPException(status_code=404, detail="SB திட்டம் கிடைக்கவில்லை")
+        curr = res.data[0].get("is_active")
+        new_state = False if curr is not False else True
+        supabase.table("mg_sb_schemes").update({"is_active": new_state}).eq("id", scheme_id).execute()
+        msg = "SB திட்டம் Active செய்யப்பட்டது!" if new_state else "SB திட்டம் Deactivate செய்யப்பட்டது!"
+        return {"status": "success", "is_active": new_state, "message": msg}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
         
 # ==============================================================================
 # ⚡ 5-MINUTE SERVER RAM CACHE FOR MASTER DATA (BRANCHES, SCHEMES, RATES, STAFF)

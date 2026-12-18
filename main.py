@@ -4810,6 +4810,103 @@ def get_sb_account_passbook(sb_account_id: int):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"பாஸ்புக் அறிக்கை பிழை: {str(e)}")
+
+@app.post("/api/admin/sb/credit-monthly-interest")
+def credit_sb_monthly_interest(data: dict):
+    try:
+        target_month = str(data.get("target_month") or "").strip()[:7]  # எ.கா: "2026-12"
+        admin_id = int(data.get("admin_id") or 1)
+        if len(target_month) != 7 or "-" not in target_month:
+            raise HTTPException(status_code=400, detail="மாதத்தைச் சரியாகத் தேர்வு செய்யவும் (YYYY-MM).")
+
+        # 1. அனைத்து Active SB கணக்குகள் & திட்டங்களை எடுத்தல்
+        acc_res = (
+            supabase.table("mg_sb_accounts")
+            .select("id, sb_no, branch_id, current_balance, scheme_id, mg_sb_schemes(interest_rate, min_balance)")
+            .eq("status", "ACTIVE")
+            .execute()
+        )
+        accounts = acc_res.data or []
+        if not accounts:
+            return {"status": "success", "message": "செயல்பாட்டில் உள்ள SB கணக்குகள் எதுவும் இல்லை.", "credited_count": 0}
+
+        # 2. இந்த மாதத்திற்கு ஏற்கனவே வட்டி போடப்பட்ட கணக்குகளைக் கண்டறிதல் (Duplicate தடுப்பு)
+        remark_tag = f"SB வட்டி வரவு ({target_month})"
+        existing_res = (
+            supabase.table("mg_sb_transactions")
+            .select("sb_account_id")
+            .eq("txn_type", "INTEREST_CREDIT")
+            .eq("remarks", remark_tag)
+            .execute()
+        )
+        already_credited_ids = {int(r["sb_account_id"]) for r in (existing_res.data or []) if r.get("sb_account_id")}
+
+        today_str = datetime.now(IST).strftime("%Y-%m-%d")
+        credited_count = 0
+        skipped_count = 0
+        total_interest_paid = 0.0
+
+        for acc in accounts:
+            acc_id = int(acc["id"])
+            if acc_id in already_credited_ids:
+                skipped_count += 1
+                continue
+
+            bal = float(acc.get("current_balance") or 0.0)
+            sch = acc.get("mg_sb_schemes") or {}
+            roi = float(sch.get("interest_rate") or 0.0)
+            min_bal = float(sch.get("min_balance") or 0.0)
+
+            # இருப்பு 0 அல்லது குறைந்தபட்ச இருப்புக்குக் கீழே இருந்தால் வட்டி இல்லை
+            if bal <= 0 or roi <= 0 or bal < min_bal:
+                skipped_count += 1
+                continue
+
+            # மாதாந்திர எளிய வட்டி கணக்கீடு: (இருப்பு * ஆண்டு வட்டி %) / 1200
+            interest_amt = round((bal * roi) / 1200.0, 2)
+            if interest_amt <= 0:
+                skipped_count += 1
+                continue
+
+            new_bal = round(bal + interest_amt, 2)
+
+            supabase.table("mg_sb_accounts").update({
+                "current_balance": new_bal
+            }).eq("id", acc_id).execute()
+
+            supabase.table("mg_sb_transactions").insert({
+                "sb_account_id": acc_id,
+                "branch_id": int(acc.get("branch_id") or 1),
+                "txn_date": today_str,
+                "txn_type": "INTEREST_CREDIT",
+                "amount": interest_amt,
+                "balance_after": new_bal,
+                "payment_mode": "SYSTEM",
+                "remarks": remark_tag,
+                "status": "APPROVED",
+                "requested_by": admin_id,
+                "approved_by": admin_id
+            }).execute()
+
+            credited_count += 1
+            total_interest_paid = round(total_interest_paid + interest_amt, 2)
+
+        return {
+            "status": "success",
+            "credited_count": credited_count,
+            "skipped_count": skipped_count,
+            "total_interest_paid": total_interest_paid,
+            "message": (
+                f"✅ {target_month} மாத SB வட்டி வரவு முடிந்தது!\n"
+                f"வரவு வைக்கப்பட்ட கணக்குகள்: {credited_count}\n"
+                f"மொத்த வட்டித் தொகை: ₹{total_interest_paid:,.2f}\n"
+                f"தவிர்க்கப்பட்டவை (ஏற்கனவே போட்டவை / Min Bal): {skipped_count}"
+            )
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"SB வட்டி கணக்கீட்டுப் பிழை: {str(e)}")
         
 # ==============================================================================
 # ⚡ 5-MINUTE SERVER RAM CACHE FOR MASTER DATA (BRANCHES, SCHEMES, RATES, STAFF)

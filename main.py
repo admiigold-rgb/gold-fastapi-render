@@ -2127,6 +2127,8 @@ def settle_with_otp(data: SettleWithOtpPayload):
     created_rd_acc_ids = []
     created_si_acc_ids = []
     created_si_payout_ids = []
+    created_sb_txn_ids = []
+    reverted_sb_balances = []
     new_settle_id = None
     verified_otp_id = None
 
@@ -2178,6 +2180,12 @@ def settle_with_otp(data: SettleWithOtpPayload):
                 supabase.table("mg_si_return_payouts").delete().eq("id", pid).execute()
             for aid in created_si_acc_ids:
                 supabase.table("mg_si_accounts").delete().eq("id", aid).execute()
+            for stid in created_sb_txn_ids:
+                supabase.table("mg_sb_transactions").delete().eq("id", stid).execute()
+            for sb_snap in reverted_sb_balances:
+                supabase.table("mg_sb_accounts").update({
+                    "current_balance": sb_snap["old_balance"]
+                }).eq("id", sb_snap["id"]).execute()    
             if verified_otp_id:
                 supabase.table("mg_transaction_otps").update({"is_verified": False}).eq("id", verified_otp_id).execute()
         except Exception:
@@ -2242,6 +2250,7 @@ def settle_with_otp(data: SettleWithOtpPayload):
                     and not item.get("is_gss_account")
                     and not item.get("is_rd_account")
                     and not item.get("is_si_account")
+                    and not item.get("is_sb_deposit")
                     and (item.get("pawn_meta") or item.get("loan_no"))
                 )
             )
@@ -2332,6 +2341,7 @@ def settle_with_otp(data: SettleWithOtpPayload):
                     and not item.get("is_gss_account")
                     and not item.get("is_rd_account")
                     and not item.get("is_si_account")
+                    and not item.get("is_sb_deposit")
                     and (item.get("pawn_meta") or item.get("loan_no"))
                 )
             ):
@@ -2958,6 +2968,54 @@ def settle_with_otp(data: SettleWithOtpPayload):
                             "closed_at": datetime.now(IST).isoformat()
                         }).eq("id", acc_id).execute()
                     )
+
+                # H. சேமிப்புக் கணக்கு டெப்பாசிட் (SB_DEPOSIT via Cart & Checkout)
+                elif item.get("is_sb_deposit") is True:
+                    sb_acc_id = int(item.get("sb_account_id") or 0)
+                    sb_amt = float(item.get("credit") or item.get("amount") or 0)
+                    if sb_acc_id > 0 and sb_amt > 0:
+                        acc_res = _retry_db_call(
+                            lambda aid=sb_acc_id: supabase.table("mg_sb_accounts")
+                            .select("id, sb_no, current_balance, status")
+                            .eq("id", aid)
+                            .limit(1)
+                            .execute()
+                        )
+                        if not acc_res.data:
+                            raise RuntimeError(f"SB கணக்கு (#{sb_acc_id}) கிடைக்கவில்லை!")
+                        acc_row = acc_res.data[0]
+                        if acc_row.get("status") != "ACTIVE":
+                            raise RuntimeError(f"SB கணக்கு ({acc_row.get('sb_no')}) செயல்பாட்டில் இல்லை!")
+    
+                        old_bal = float(acc_row.get("current_balance") or 0.0)
+                        new_bal = round(old_bal + sb_amt, 2)
+                        reverted_sb_balances.append({"id": sb_acc_id, "old_balance": old_bal})
+    
+                        pay_mode_str = "BANK" if (float(data.bank_amount or 0) > 0 and float(data.cash_amount or 0) == 0) else "CASH"
+                        sb_ins = _retry_db_call(
+                            lambda: supabase.table("mg_sb_transactions").insert({
+                                "sb_account_id": sb_acc_id,
+                                "visit_id": target_visit_id,
+                                "branch_id": data.branch_id,
+                                "txn_date": txn_date,
+                                "txn_type": "DEPOSIT",
+                                "amount": sb_amt,
+                                "balance_after": new_bal,
+                                "payment_mode": pay_mode_str,
+                                "remarks": f"கவுண்டர் வருகை டெப்பாசிட் ({acc_row.get('sb_no')})",
+                                "status": "APPROVED",
+                                "requested_by": int(data.business_source_staff_id or 1),
+                                "approved_by": int(data.business_source_staff_id or 1)
+                            }).execute()
+                        )
+                        if sb_ins.data:
+                            created_sb_txn_ids.append(sb_ins.data[0]["id"])
+    
+                        _retry_db_call(
+                            lambda aid=sb_acc_id, nb=new_bal: supabase.table("mg_sb_accounts").update({
+                                "current_balance": nb
+                            }).eq("id", aid).execute()
+                        )
 
         # =====================================================================
         # கட்டம் 2: உண்மையான கடன் எண்களுடன் (TNG/xxxx) நாள் ஏடு & வருகையைப் பதிதல்

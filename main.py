@@ -3023,6 +3023,17 @@ def settle_with_otp(data: SettleWithOtpPayload):
                     sb_acc_id = int(item.get("sb_account_id") or 0)
                     sb_amt = float(item.get("debit") or item.get("amount") or 0)
                     if sb_txn_id > 0 and sb_acc_id > 0 and sb_amt > 0:
+                        # 1. ஏற்கனவே APPROVED ஆகிவிட்டதா என முதலில் சரிபார்த்தல் (Double Withdrawal தடுப்பு)
+                        txn_chk = _retry_db_call(
+                            lambda tid=sb_txn_id: supabase.table("mg_sb_transactions")
+                            .select("id, status, amount")
+                            .eq("id", tid)
+                            .limit(1)
+                            .execute()
+                        )
+                        if not txn_chk.data or txn_chk.data[0].get("status") != "HQ_APPROVED":
+                            raise RuntimeError(f"இந்த SB எடுப்புக் கோரிக்கை (#{sb_txn_id}) ஏற்கனவே பயன்படுத்தப்பட்டுவிட்டது அல்லது HQ ஒப்புதல் இல்லை!")
+    
                         acc_res = _retry_db_call(
                             lambda aid=sb_acc_id: supabase.table("mg_sb_accounts")
                             .select("id, sb_no, current_balance")

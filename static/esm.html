@@ -573,11 +573,14 @@
         const branchCount = allGoldPacketsCache.filter(p => p.current_location === 'BRANCH' && !p.is_handed_over).length;
         const hqVaultCount = allGoldPacketsCache.filter(p => p.current_location === 'HQ_VAULT' && !p.is_handed_over).length;
         const bankLockerCount = allGoldPacketsCache.filter(p => p.current_location === 'BANK_LOCKER' && !p.is_handed_over).length;
+        const partialSplitCount = allGoldPacketsCache.filter(
+          p => !p.is_handed_over && (p.current_location === 'BANK_AND_HQ' || p.packet_status === 'PARTIAL_BANK_PLEDGED')
+        ).length;
         const pendingHandover = allGoldPacketsCache.filter(p => p.is_loan_closed && !p.is_handed_over).length;
 
         document.getElementById('pkt_stat_branch').innerText = branchCount;
-        document.getElementById('pkt_stat_hq').innerText = hqVaultCount;
-        document.getElementById('pkt_stat_bank').innerText = bankLockerCount;
+        document.getElementById('pkt_stat_hq').innerText = partialSplitCount ? `${hqVaultCount} (+${partialSplitCount} Split)` : hqVaultCount;
+        document.getElementById('pkt_stat_bank').innerText = partialSplitCount ? `${bankLockerCount} (+${partialSplitCount} Split)` : bankLockerCount;
         document.getElementById('pkt_stat_pending_handover').innerText = pendingHandover;
 
         populateHqBranchFilterDropdown();
@@ -610,10 +613,20 @@
       const cAll = list.length;
       const cBranch = list.filter(p => !p.is_handed_over && p.current_location === 'BRANCH').length;
       const cTransit = list.filter(p => !p.is_handed_over && (p.current_location === 'TRANSIT' || p.packet_status === 'IN_TRANSIT_TO_HQ' || p.packet_status === 'IN_TRANSIT_TO_BRANCH')).length;
-      const cHqVault = list.filter(p => !p.is_handed_over && p.current_location === 'HQ_VAULT').length;
-      const cBankLocker = list.filter(p => !p.is_handed_over && p.current_location === 'BANK_LOCKER').length;
+
+      const isPartialPledged = (p) =>
+        p.packet_status === 'PARTIAL_BANK_PLEDGED' || p.current_location === 'BANK_AND_HQ';
+
+      const hasPendingVerify = (p) =>
+        p.pending_request_status === 'PENDING' ||
+        p.packet_status === 'REQUESTED_BY_BRANCH' ||
+        ['PENDING_PLEDGE_VERIFY', 'PENDING_REDEEM_VERIFY', 'PENDING_VERIFY'].includes(p.bank_verify_status);
+
+      const cHqVault = list.filter(p => !p.is_handed_over && (p.current_location === 'HQ_VAULT' || isPartialPledged(p))).length;
+      const cBankLocker = list.filter(p => !p.is_handed_over && (p.current_location === 'BANK_LOCKER' || isPartialPledged(p))).length;
+      const cPartialPledged = list.filter(p => !p.is_handed_over && isPartialPledged(p)).length;
       const cHanded = list.filter(p => p.is_handed_over === true).length;
-      const cActionNeeded = list.filter(p => !p.is_handed_over && (p.pending_request_status === 'PENDING' || p.packet_status === 'REQUESTED_BY_BRANCH' || p.bank_verify_status === 'PENDING_PLEDGE_VERIFY' || p.bank_verify_status === 'PENDING_REDEEM_VERIFY')).length;
+      const cActionNeeded = list.filter(p => !p.is_handed_over && hasPendingVerify(p)).length;
 
       const cAuctionSale = (allGoldPacketsCache || []).filter(
         p => p.is_auctioned && p.auction_disposal_type === 'COMPANY_RESALE' && p.current_location !== 'BANK_LOCKER'
@@ -638,7 +651,8 @@
 
       container.innerHTML = tabs.map(t => {
         const isActive = currentPacketStatusTab === t.key;
-        return `<button type="button" onclick="selectPacketStatusTab('${t.key}')" class="px-3 py-1.5 rounded-xl font-bold cursor-pointer transition ${isActive ? t.activeCls + ' shadow-sm' : t.idleCls}">${t.label}</button>`;
+        const activeStyle = (isActive && t.key === 'PARTIAL_BANK_PLEDGED') ? ' style="background-color:#c2410c;color:#fff;"' : '';
+        return `<button type="button" onclick="selectPacketStatusTab('${t.key}')"${activeStyle} class="px-3 py-1.5 rounded-xl font-bold cursor-pointer transition ${isActive ? t.activeCls + ' shadow-sm' : t.idleCls}">${t.label}</button>`;
       }).join('');
     }
 

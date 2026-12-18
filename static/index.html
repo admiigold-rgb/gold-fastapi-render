@@ -13796,15 +13796,31 @@
     const val = prompt(`${sbNo} — டெப்பாசிட் செய்ய வேண்டிய தொகை (₹):`);
     const amt = parseFloat(val || 0);
     if (!amt || amt <= 0) return;
-    const branchId = parseInt(document.getElementById('active_branch_id')?.value) || currentUser?.branch_id || 1;
-    const res = await fetch('/api/sb/deposit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sb_account_id: accId, branch_id: branchId, amount: amt, payment_mode: 'CASH', staff_id: currentUser?.id || 1 })
-    });
-    const out = await res.json();
-    alert(res.ok ? '✅ ' + out.message : '❌ ' + (out.detail || 'பிழை'));
-    if (res.ok) loadCustomerSbAccountsInModal();
+
+    // 1. பரிவர்த்தனை கூடையில் (Transaction Cart) சேர்த்தல்
+    if (typeof cartItems !== 'undefined' && Array.isArray(cartItems)) {
+      cartItems.push({
+        is_sb_deposit: true,
+        sb_account_id: accId,
+        sb_no: sbNo,
+        title: `SB டெப்பாசிட் (${sbNo})`,
+        details: `சேமிப்புக் கணக்கு வரவு | கணக்கு எண்: ${sbNo}`,
+        debit: 0,
+        credit: amt,
+        type: 'SB_DEPOSIT',
+        amount: amt
+      });
+
+      // கூடைத் திரையை உடனே புதுப்பித்தல்
+      if (typeof window.renderCart === 'function') window.renderCart();
+      else if (typeof window.updateCartUI === 'function') window.updateCartUI();
+
+      // SB சாரளத்தை மூடிவிட்டுக் கூடையைக் காட்டுதல்
+      closeSbCounterModal();
+      alert(`✅ ${sbNo}-க்கு ₹${amt.toLocaleString('en-IN')} பரிவர்த்தனை கூடையில் (Transaction Cart) சேர்க்கப்பட்டது!\n\nபிற நடவடிக்கைகள் ஏதேனும் இருந்தால் சேர்த்துவிட்டு 'Checkout & Settle' அழுத்தவும்.`);
+    } else {
+      alert("❌ பரிவர்த்தனை கூடை (Cart) இன்னும் தயாராகவில்லை. ஒருமுறை பக்கத்தை Refresh செய்து முயற்சிக்கவும்.");
+    }
   }
 
   async function promptSbWithdrawReq(accId, sbNo, currBal) {

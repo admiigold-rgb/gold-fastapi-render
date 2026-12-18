@@ -4770,6 +4770,46 @@ def approve_sb_withdrawal_hq(data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"HQ SB ஒப்புதல் பிழை: {str(e)}")
+
+@app.get("/api/sb/{sb_account_id}/passbook")
+def get_sb_account_passbook(sb_account_id: int):
+    try:
+        acc_res = (
+            supabase.table("mg_sb_accounts")
+            .select("*, mg_sb_schemes(scheme_code, scheme_name, interest_rate)")
+            .eq("id", sb_account_id)
+            .limit(1)
+            .execute()
+        )
+        if not acc_res.data:
+            raise HTTPException(status_code=404, detail="SB கணக்கு கிடைக்கவில்லை.")
+        acc = acc_res.data[0]
+
+        cust_res = supabase.table("mg_customers").select("name, mobile, address").eq("id", acc["customer_id"]).limit(1).execute()
+        cust = cust_res.data[0] if cust_res.data else {}
+
+        br_res = supabase.table("mg_branches").select("branch_name, branch_code, city, phone").eq("id", acc["branch_id"]).limit(1).execute()
+        br = br_res.data[0] if br_res.data else {}
+
+        txns_res = (
+            supabase.table("mg_sb_transactions")
+            .select("id, txn_date, txn_type, amount, balance_after, payment_mode, remarks, status, created_at")
+            .eq("sb_account_id", sb_account_id)
+            .in_("status", ["APPROVED", "HQ_APPROVED", "PENDING_HQ"])
+            .order("id", desc=False)
+            .execute()
+        )
+        return {
+            "status": "success",
+            "account": acc,
+            "customer": cust,
+            "branch": br,
+            "transactions": txns_res.data or []
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"பாஸ்புக் அறிக்கை பிழை: {str(e)}")
         
 # ==============================================================================
 # ⚡ 5-MINUTE SERVER RAM CACHE FOR MASTER DATA (BRANCHES, SCHEMES, RATES, STAFF)

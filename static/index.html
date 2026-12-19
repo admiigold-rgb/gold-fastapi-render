@@ -10585,7 +10585,7 @@
     } else if (currentPacketStatusTab === 'HANDED_OVER') {
       list = list.filter(p => p.is_handed_over === true);
     } else if (currentPacketStatusTab === 'PENDING_HANDOVER') {
-      list = list.filter(p => p.is_loan_closed && !p.is_handed_over);
+      list = list.filter(p => p.is_loan_closed && !p.is_handed_over && !p.is_converted_to_gp && p.packet_status !== 'CONVERTED_TO_GP_SOLD' && p.packet_status !== 'GP_SOLD_IN_BANK_LOCKER');
     } else if (currentPacketStatusTab === 'HQ_PENDING_ACTIONS') {
       list = list.filter(p => !p.is_handed_over && (p.pending_request_status === 'PENDING' || p.packet_status === 'REQUESTED_BY_BRANCH' || p.bank_verify_status === 'PENDING_PLEDGE_VERIFY' || p.bank_verify_status === 'PENDING_REDEEM_VERIFY'));
     }
@@ -10707,11 +10707,14 @@
       const isHanded = Boolean(p.is_handed_over);
       const loc = p.current_location;
       const st = p.packet_status;
+      const isGpSold = Boolean(p.is_converted_to_gp) || st === 'CONVERTED_TO_GP_SOLD' || st === 'GP_SOLD_IN_BANK_LOCKER';
       const bVer = p.bank_verify_status || 'NONE';
       const branchName = p.mg_branches?.branch_name || '';
 
       let statusBadge = `<span class="px-2 py-0.5 bg-blue-50 text-blue-800 rounded font-bold text-[10px]">நடப்புக் கடன் (Active)</span>`;
-      if (isHanded) {
+      if (isGpSold) {
+        statusBadge = `<span class="px-2 py-0.5 bg-purple-100 text-purple-900 border border-purple-300 rounded font-black text-[10px]">🪙 GP ஆக விற்கப்பட்டது (${p.converted_gp_no || 'GP'})</span>`;
+      } else if (isHanded) {
         statusBadge = `<span class="px-2 py-0.5 bg-emerald-100 text-emerald-900 border border-emerald-300 rounded font-black text-[10px]">✅ வாடிக்கையாளரிடம் ஒப்படைக்கப்பட்டது</span>`;
       } else if (isClosed) {
         statusBadge = `<span class="px-2 py-0.5 bg-rose-100 text-rose-800 border border-rose-300 rounded font-black text-[10px] animate-pulse">⚠️ கடன் முடிந்தது - ஒப்படைப்பு நிலுவை!</span>`;
@@ -10755,7 +10758,9 @@
         : `<span class="text-slate-300">🔒</span>`;
 
       let actionBtns = '';
-      if (isHanded) {
+      if (isGpSold) {
+        actionBtns = `<span class="text-[11px] font-black text-purple-700">🔒 GP ஆக மாற்றப்பட்டது (ஒப்படைப்பு இல்லை)</span>`;
+      } else if (isHanded) {
         actionBtns = `<span class="text-[11px] font-bold text-slate-400">🔒 நிறைவடைந்தது</span>`;
       } else if (currentPacketViewRole === 'BRANCH') {
         if (loc === 'HQ_VAULT' || loc === 'BANK_LOCKER' || st === 'IN_TRANSIT_TO_HQ') {

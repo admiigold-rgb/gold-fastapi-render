@@ -4631,6 +4631,67 @@
         renderHeldDraftsBar();
       }
     }, 5000);
+
+    let activeRepledgeSource = null;
+
+    async function startOneClickRepledge(loanId) {
+      if (isDraftLocked) {
+        return alert("⚠️ நிறுத்தி வைக்கப்பட்ட வருகையில் மறு-அடகு (Re-pledge) செய்ய முடியாது!");
+      }
+      const loan = (customerActiveLoansCache || []).find(l => Number(l.id) === Number(loanId));
+      if (!loan) return alert("கடன் விபரம் கிடைக்கவில்லை.");
+
+      if (cartItems.some(c => Number(c.loan_id) === Number(loan.id) && c.is_repayment === true)) {
+        return alert(`⚠️ கடன் எண் ${loan.loan_no} ஏற்கனவே கூடையில் சேர்க்கப்பட்டுள்ளது!`);
+      }
+
+      // 1. பழைய கடனின் முழு முடிப்புத் தொகையைத் தானாகக் கணக்கிட்டு கூடையில் சேர்த்தல்
+      openLoanRepaymentModal(loan.id, 'FULL_CLOSURE');
+      await addRepaymentItemToCart();
+
+      // 2. பழைய கடனின் நகைகள் & எடைகளை அப்படியே புதிய நகைக்கடன் பட்டியலுக்கு நகலெடுத்தல்
+      const oldItems = Array.isArray(loan.mg_gold_loan_items) ? loan.mg_gold_loan_items : [];
+      ornamentList = oldItems.map(i => ({
+        item_type: i.item_type || 'Gold',
+        item_count: parseInt(i.item_count || i.quantity || i.count || 1) || 1,
+        gross_weight: parseFloat(i.gross_weight || i.net_weight || 0) || 0,
+        net_weight: parseFloat(i.net_weight || 0) || 0,
+        purity: i.purity || '916'
+      }));
+      renderOrnamentsTable();
+
+      // 3. பழைய நகையின் புகைப்படம் மற்றும் மூல கடன் எண்ணை நினைவில் வைத்தல்
+      const oldPhoto = loan.ornament_photo || loan.photo_url || null;
+      activeRepledgeSource = {
+        loan_id: loan.id,
+        loan_no: loan.loan_no,
+        ornament_photo: oldPhoto
+      };
+
+      const photoElem = document.getElementById('ornament_photo_preview');
+      if (photoElem && oldPhoto) {
+        photoElem.src = oldPhoto;
+        photoElem.classList.remove('hidden');
+      }
+
+      // 4. புதிய நகைக்கடன் (New Pawn) பகுதிக்குத் தானாகச் செல்லுதல்
+      const newPawnBtn = Array.from(document.querySelectorAll('button')).find(
+        b => (b.innerText || '').includes('New Pawn') || (b.innerText || '').includes('புதிய அடகு')
+      );
+      if (newPawnBtn) newPawnBtn.click();
+
+      const schemeEl = document.getElementById('scheme_name');
+      if (schemeEl) {
+        if (typeof onSchemeSelected === 'function') onSchemeSelected();
+        schemeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+
+      alert(
+        `✅ ${loan.loan_no} முழு முடிப்பு கூடையில் சேர்க்கப்பட்டது!\n\n` +
+        `பழைய நகை விபரங்கள், எடை மற்றும் படம் புதிய நகைக்கடனில் நிரப்பப்பட்டுள்ளன.\n` +
+        `இப்போது புதிய திட்டம் & கடன் தொகையை உள்ளிட்டு கூடையில் சேர்க்கவும்.`
+      );
+    }
     
    // 6. Cart & Loan Submission
 // 6. Cart & Loan Submission (தற்காலிகமாக Cart-ல் மட்டும் சேர்க்கும் முறை - OTP பிறகே DB-ல் சேரும்)
@@ -4654,7 +4715,8 @@
 
       const ornamentPhotoInput = document.getElementById('ornament_photo_input');
       const ornamentPhotoFile = ornamentPhotoInput && ornamentPhotoInput.files ? ornamentPhotoInput.files[0] : null;
-      if (!ornamentPhotoFile) {
+      const repledgePhotoFallback = activeRepledgeSource ? activeRepledgeSource.ornament_photo : null;
+      if (!ornamentPhotoFile && !repledgePhotoFallback) {
         return alert("📸 தயவுசெய்து நகையின் புகைப்படத்தை இணைக்கவும்!");
       }
 
@@ -4667,12 +4729,16 @@
         }
       }
 
-      const ornamentPhotoBase64 = await readFileAsBase64(ornamentPhotoInput);
+      const ornamentPhotoBase64 = ornamentPhotoFile
+        ? await readFileAsBase64(ornamentPhotoInput)
+        : repledgePhotoFallback;
       const totGross = ornamentList.reduce((s, x) => s + (parseFloat(x.gross_weight) || 0), 0);
       const totNet = ornamentList.reduce((s, x) => s + (parseFloat(x.net_weight) || 0), 0);
 
       const newPawnCount = cartItems.filter(c => c.is_new_pawn).length + 1;
-      const tempRef = `புதிய அடகு #${newPawnCount}`;
+      const repledgeFromNo = activeRepledgeSource ? activeRepledgeSource.loan_no : null;
+      const repledgeFromId = activeRepledgeSource ? activeRepledgeSource.loan_id : null;
+      const tempRef = repledgeFromNo ? `மறு-அடகு (${repledgeFromNo})` : `புதிய அடகு #${newPawnCount}`;
 
       cartItems.push({
         is_new_pawn: true,
@@ -4690,10 +4756,13 @@
           total_gross_weight: Number(totGross.toFixed(3)),
           total_net_weight: Number(totNet.toFixed(3)),
           ornament_photo: ornamentPhotoBase64,
+          repledge_from_loan_no: repledgeFromNo,
+          repledge_from_loan_id: repledgeFromId,
           items: [...ornamentList]
         }
       });
 
+      activeRepledgeSource = null;
       renderCart();
       alert(`✅ ${tempRef} கூடையில் சேர்க்கப்பட்டது! (வாடிக்கையாளர் OTP முடித்தவுடன் தொடர் கடன் எண் தானாக உருவாகும்)`);
 
@@ -7278,6 +7347,9 @@
                   <input type="checkbox" onchange="onConvertLoanToGpChecked(this, ${loan.id}, '${loan.loan_no}', ${principal})">
                   🔄 GP-க்கு மாற்று (Convert to GP)
                 </label>
+                <button type="button" onclick="startOneClickRepledge(${loan.id})" style="background-color:#7c3aed;color:#ffffff;" class="text-[11px] font-black px-2.5 py-1 rounded-lg shadow-sm cursor-pointer hover:opacity-90 transition">
+                  🔄 Re-pledge (மறு-அடகு)
+                </button>
               </div>
             </div>
           `;

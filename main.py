@@ -2617,8 +2617,49 @@ def settle_with_otp(data: SettleWithOtpPayload):
 
                     # 🔄 Loan-to-GP எனில், நகை இருக்கும் இடத்தைப் பொறுத்து stock_status & பாக்கெட் நிலையை மாற்றுதல்
                     pkt_loc_for_gp = "BRANCH"
+                    gp_target_loan_nos = set()
                     if src_loan_no:
-                        pkt_chk = supabase.table("mg_gold_packets").select("*").eq("loan_no", src_loan_no).execute().data or []
+                        gp_target_loan_nos.add(src_loan_no)
+
+                    # அதே கூடையில் FULL_CLOSURE ஆகும் கடன்களுக்கு HQ GP Convert ஒப்புதல் உள்ளதா எனத் தானாகச் சரிபார்த்தல்
+                    closed_loan_ids_in_cart = [
+                        int(ci.get("loan_id"))
+                        for ci in cart_list
+                        if ci.get("is_repayment") is True
+                        and ci.get("action_type") == "FULL_CLOSURE"
+                        and ci.get("loan_id")
+                    ]
+                    if closed_loan_ids_in_cart:
+                        try:
+                            appr_gp_reqs = (
+                                supabase.table("mg_loan_to_gp_requests")
+                                .select("id, loan_id")
+                                .eq("customer_id", data.customer_id)
+                                .eq("status", "APPROVED")
+                                .in_("loan_id", closed_loan_ids_in_cart)
+                                .execute()
+                                .data or []
+                            )
+                            appr_loan_ids = [int(r["loan_id"]) for r in appr_gp_reqs if r.get("loan_id")]
+                            if appr_loan_ids:
+                                ln_rows = (
+                                    supabase.table("mg_gold_loans")
+                                    .select("loan_no")
+                                    .in_("id", appr_loan_ids)
+                                    .execute()
+                                    .data or []
+                                )
+                                for lr in ln_rows:
+                                    lno_str = str(lr.get("loan_no") or "").strip().upper()
+                                    if lno_str:
+                                        gp_target_loan_nos.add(lno_str)
+                                for r in appr_gp_reqs:
+                                    supabase.table("mg_loan_to_gp_requests").update({"status": "COMPLETED"}).eq("id", int(r["id"])).execute()
+                        except Exception:
+                            pass
+
+                    for target_lno in gp_target_loan_nos:
+                        pkt_chk = supabase.table("mg_gold_packets").select("*").eq("loan_no", target_lno).execute().data or []
                         if pkt_chk:
                             pkt_row = pkt_chk[0]
                             pkt_loc_for_gp = str(pkt_row.get("current_location") or "BRANCH").upper()
@@ -2640,7 +2681,7 @@ def settle_with_otp(data: SettleWithOtpPayload):
 
                             supabase.table("mg_gold_packet_movements").insert({
                                 "packet_id": pkt_row["id"],
-                                "loan_no": src_loan_no,
+                                "loan_no": target_lno,
                                 "action_type": "CONVERTED_TO_GP_SOLD",
                                 "from_location": pkt_loc_for_gp,
                                 "to_location": pkt_loc_for_gp,
@@ -2651,8 +2692,7 @@ def settle_with_otp(data: SettleWithOtpPayload):
 
                     if src_req_id:
                         supabase.table("mg_loan_to_gp_requests").update({"status": "COMPLETED"}).eq("id", int(src_req_id)).execute()
-
-                    # HQ_VAULT-ல் இருந்தால் நேரடியாக Bullion Hub (SENT_TO_HQ) பட்டியலில் சேரும்
+                        
                     initial_stock_st = "SENT_TO_HQ" if pkt_loc_for_gp == "HQ_VAULT" else "AT_BRANCH"
                     total_cnt = len(gp_items)
                     items_to_save = []

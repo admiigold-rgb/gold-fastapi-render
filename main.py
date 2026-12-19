@@ -4234,6 +4234,22 @@ def create_packet_special_request(data: dict):
         if req_type in ["DIRECT_RELEASE", "REPLEDGE_TRANSFER"] and not pkt.get("is_loan_closed"):
             raise HTTPException(status_code=400, detail="❌ முதலில் கவுண்ட்டரில் நகைக்கடனை முழுமையாக முடித்த பின்னரே இந்தக் கோரிக்கையை அனுப்ப முடியும்!")
 
+        if req_type == "REPLEDGE_TRANSFER":
+            if not new_lno or new_lno.upper() == lno.upper():
+                raise HTTPException(status_code=400, detail="❌ சரியான புதிய நகைக்கடன் எண்ணைத் தேர்வு செய்யவும்!")
+
+            new_ln_res = supabase.table("mg_gold_loans").select("id, loan_no, customer_id, branch_id, status").eq("loan_no", new_lno).limit(1).execute()
+            if not new_ln_res.data:
+                raise HTTPException(status_code=404, detail=f"❌ புதிய கடன் எண் ({new_lno}) கணினியில் இல்லை!")
+            new_ln = new_ln_res.data[0]
+
+            if str(new_ln.get("status") or "").upper() != "ACTIVE":
+                raise HTTPException(status_code=400, detail=f"❌ புதிய கடன் ({new_lno}) நடப்பு நிலையில் (ACTIVE) இல்லை!")
+            if int(new_ln.get("customer_id") or 0) != int(pkt.get("customer_id") or 0):
+                raise HTTPException(status_code=400, detail="❌ பாதுகாப்புத் தடை: வேறு வாடிக்கையாளரின் கடன் எண்ணை இந்தப் பாக்கெட்டுடன் இணைக்க முடியாது!")
+            if int(new_ln.get("branch_id") or 0) != int(pkt.get("branch_id") or 0):
+                raise HTTPException(status_code=400, detail="❌ பாதுகாப்புத் தடை: வேறு கிளையின் கடன் எண்ணை இணைக்க முடியாது!")
+
         if req_type == "REQUEST_FROM_HQ":
             supabase.table("mg_gold_packets").update({
                 "packet_status": "REQUESTED_BY_BRANCH",

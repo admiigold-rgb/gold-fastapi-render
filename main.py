@@ -2972,171 +2972,171 @@ def settle_with_otp(data: SettleWithOtpPayload):
                         }).eq("id", acc_id).execute()
                     )
 
-                # H. சேமிப்புக் கணக்கு டெப்பாசிட் (SB_DEPOSIT via Cart & Checkout)
-                elif item.get("is_sb_deposit") is True:
-                    sb_acc_id = int(item.get("sb_account_id") or 0)
-                    sb_amt = float(item.get("credit") or item.get("amount") or 0)
-                    if sb_acc_id > 0 and sb_amt > 0:
-                        acc_res = _retry_db_call(
-                            lambda aid=sb_acc_id: supabase.table("mg_sb_accounts")
-                            .select("id, sb_no, current_balance, status")
-                            .eq("id", aid)
-                            .limit(1)
-                            .execute()
-                        )
-                        if not acc_res.data:
-                            raise RuntimeError(f"SB கணக்கு (#{sb_acc_id}) கிடைக்கவில்லை!")
-                        acc_row = acc_res.data[0]
-                        if acc_row.get("status") != "ACTIVE":
-                            raise RuntimeError(f"SB கணக்கு ({acc_row.get('sb_no')}) செயல்பாட்டில் இல்லை!")
-    
-                        old_bal = float(acc_row.get("current_balance") or 0.0)
-                        new_bal = round(old_bal + sb_amt, 2)
-                        reverted_sb_balances.append({"id": sb_acc_id, "old_balance": old_bal})
-    
-                        pay_mode_str = "BANK" if (float(data.bank_amount or 0) > 0 and float(data.cash_amount or 0) == 0) else "CASH"
-                        sb_ins = _retry_db_call(
-                            lambda: supabase.table("mg_sb_transactions").insert({
-                                "sb_account_id": sb_acc_id,
-                                "visit_id": target_visit_id,
-                                "branch_id": data.branch_id,
-                                "txn_date": txn_date,
-                                "txn_type": "DEPOSIT",
-                                "amount": sb_amt,
-                                "balance_after": new_bal,
-                                "payment_mode": pay_mode_str,
-                                "remarks": f"கவுண்டர் வருகை டெப்பாசிட் ({acc_row.get('sb_no')})",
-                                "status": "APPROVED",
-                                "requested_by": int(data.business_source_staff_id or 1),
-                                "approved_by": int(data.business_source_staff_id or 1)
-                            }).execute()
-                        )
-                        if sb_ins.data:
-                            created_sb_txn_ids.append(sb_ins.data[0]["id"])
-    
-                        _retry_db_call(
-                            lambda aid=sb_acc_id, nb=new_bal: supabase.table("mg_sb_accounts").update({
-                                "current_balance": nb
-                            }).eq("id", aid).execute()
-                        )
-    
-                # I. சேமிப்புக் கணக்கு பணம் எடுத்தல் (SB_WITHDRAWAL via Cart & Checkout)
-                elif item.get("is_sb_withdrawal") is True:
-                    sb_txn_id = int(item.get("sb_txn_id") or 0)
-                    sb_acc_id = int(item.get("sb_account_id") or 0)
-                    sb_amt = float(item.get("debit") or item.get("amount") or 0)
-                    if sb_txn_id > 0 and sb_acc_id > 0 and sb_amt > 0:
-                        txn_chk = _retry_db_call(
-                            lambda tid=sb_txn_id: supabase.table("mg_sb_transactions")
-                            .select("id, status, amount")
-                            .eq("id", tid)
-                            .limit(1)
-                            .execute()
-                        )
-                        if not txn_chk.data or txn_chk.data[0].get("status") != "HQ_APPROVED":
-                            raise RuntimeError(f"இந்த SB எடுப்புக் கோரிக்கை (#{sb_txn_id}) ஏற்கனவே பயன்படுத்தப்பட்டுவிட்டது அல்லது HQ ஒப்புதல் இல்லை!")
-    
-                        acc_res = _retry_db_call(
-                            lambda aid=sb_acc_id: supabase.table("mg_sb_accounts")
-                            .select("id, sb_no, current_balance")
-                            .eq("id", aid)
-                            .limit(1)
-                            .execute()
-                        )
-                        if not acc_res.data:
-                            raise RuntimeError(f"SB கணக்கு (#{sb_acc_id}) கிடைக்கவில்லை!")
-                        acc_row = acc_res.data[0]
-                        old_bal = float(acc_row.get("current_balance") or 0.0)
-                        if sb_amt > old_bal:
-                            raise RuntimeError(f"போதுமான இருப்பு இல்லை! நடப்பு இருப்பு: ₹{old_bal:,.2f}")
-    
-                        new_bal = round(old_bal - sb_amt, 2)
-                        reverted_sb_balances.append({"id": sb_acc_id, "old_balance": old_bal})
-    
-                        _retry_db_call(
-                            lambda aid=sb_acc_id, nb=new_bal: supabase.table("mg_sb_accounts").update({
-                                "current_balance": nb
-                            }).eq("id", aid).execute()
-                        )
-                        _retry_db_call(
-                            lambda tid=sb_txn_id, nb=new_bal: supabase.table("mg_sb_transactions").update({
-                                "status": "APPROVED",
-                                "visit_id": target_visit_id,
-                                "txn_date": txn_date,
-                                "balance_after": nb
-                            }).eq("id", tid).execute()
-                        )
-    
-                # J. புதிய சேமிப்புக் கணக்கு துவக்கம் (NEW_SB_ACCOUNT via Cart & Checkout)
-                elif item.get("is_new_sb_account") is True:
-                    sb_scheme_id = int(item.get("scheme_id") or 0)
-                    sb_init_amt = float(item.get("credit") or item.get("amount") or 0)
-                    if sb_scheme_id > 0 and sb_init_amt > 0:
-                        br_res = _retry_db_call(
-                            lambda: supabase.table("mg_branches").select("branch_code").eq("id", data.branch_id).execute()
-                        )
-                        b_code = br_res.data[0]["branch_code"].strip().upper() if br_res.data else "BR"
-    
-                        all_sbs = _fetch_all_rows_paginated("mg_sb_accounts", "sb_no", eq_filters={"branch_id": data.branch_id})
-                        max_sb = 0
-                        for s_row in all_sbs:
-                            m = re.search(r"/(\d+)$", str(s_row.get("sb_no") or "").strip())
-                            if m:
-                                max_sb = max(max_sb, int(m.group(1)))
-    
-                        new_sb_row = None
-                        final_sb_no = ""
-                        last_sb_err = None
-                        for sb_try in range(15):
-                            candidate_sb = f"{b_code}/SB/{max_sb + 1 + sb_try:04d}"
-                            try:
-                                ins_res = _retry_db_call(
-                                    lambda sno=candidate_sb: supabase.table("mg_sb_accounts").insert({
-                                        "sb_no": sno,
-                                        "customer_id": data.customer_id,
-                                        "branch_id": data.branch_id,
-                                        "scheme_id": sb_scheme_id,
-                                        "current_balance": round(sb_init_amt, 2),
-                                        "nominee_name": (item.get("nominee_name") or "").strip(),
-                                        "nominee_relation": (item.get("nominee_relation") or "Spouse").strip(),
-                                        "status": "ACTIVE"
-                                    }).execute()
-                                )
-                                if ins_res.data:
-                                    new_sb_row = ins_res.data[0]
-                                    final_sb_no = candidate_sb
-                                    break
-                            except Exception as sb_err:
-                                last_sb_err = sb_err
-                                if "duplicate" in str(sb_err).lower() or "23505" in str(sb_err):
-                                    continue
-                                raise
-    
-                        if not new_sb_row:
-                            raise RuntimeError(f"புதிய SB கணக்கு உருவாக்க முடியவில்லை: {last_sb_err}")
-    
-                        new_sb_id = new_sb_row["id"]
-                        created_sb_acc_ids.append(new_sb_id)
-    
-                        pay_mode_str = "BANK" if (float(data.bank_amount or 0) > 0 and float(data.cash_amount or 0) == 0) else "CASH"
-                        sb_t_ins = _retry_db_call(
-                            lambda: supabase.table("mg_sb_transactions").insert({
-                                "sb_account_id": new_sb_id,
-                                "visit_id": target_visit_id,
-                                "branch_id": data.branch_id,
-                                "txn_date": txn_date,
-                                "txn_type": "DEPOSIT",
-                                "amount": round(sb_init_amt, 2),
-                                "balance_after": round(sb_init_amt, 2),
-                                "payment_mode": pay_mode_str,
-                                "remarks": f"புதிய SB கணக்கு துவக்க டெப்பாசிட் ({final_sb_no})",
-                                "status": "APPROVED",
-                                "requested_by": int(data.business_source_staff_id or 1),
-                                "approved_by": int(data.business_source_staff_id or 1)
-                            }).execute()
-                        )
-                        if sb_t_ins.data:
-                            created_sb_txn_ids.append(sb_t_ins.data[0]["id"])
+            # H. சேமிப்புக் கணக்கு டெப்பாசிட் (SB_DEPOSIT via Cart & Checkout)
+            elif item.get("is_sb_deposit") is True:
+                sb_acc_id = int(item.get("sb_account_id") or 0)
+                sb_amt = float(item.get("credit") or item.get("amount") or 0)
+                if sb_acc_id > 0 and sb_amt > 0:
+                    acc_res = _retry_db_call(
+                        lambda aid=sb_acc_id: supabase.table("mg_sb_accounts")
+                        .select("id, sb_no, current_balance, status")
+                        .eq("id", aid)
+                        .limit(1)
+                        .execute()
+                    )
+                    if not acc_res.data:
+                        raise RuntimeError(f"SB கணக்கு (#{sb_acc_id}) கிடைக்கவில்லை!")
+                    acc_row = acc_res.data[0]
+                    if acc_row.get("status") != "ACTIVE":
+                        raise RuntimeError(f"SB கணக்கு ({acc_row.get('sb_no')}) செயல்பாட்டில் இல்லை!")
+
+                    old_bal = float(acc_row.get("current_balance") or 0.0)
+                    new_bal = round(old_bal + sb_amt, 2)
+                    reverted_sb_balances.append({"id": sb_acc_id, "old_balance": old_bal})
+
+                    pay_mode_str = "BANK" if (float(data.bank_amount or 0) > 0 and float(data.cash_amount or 0) == 0) else "CASH"
+                    sb_ins = _retry_db_call(
+                        lambda: supabase.table("mg_sb_transactions").insert({
+                            "sb_account_id": sb_acc_id,
+                            "visit_id": target_visit_id,
+                            "branch_id": data.branch_id,
+                            "txn_date": txn_date,
+                            "txn_type": "DEPOSIT",
+                            "amount": sb_amt,
+                            "balance_after": new_bal,
+                            "payment_mode": pay_mode_str,
+                            "remarks": f"கவுண்டர் வருகை டெப்பாசிட் ({acc_row.get('sb_no')})",
+                            "status": "APPROVED",
+                            "requested_by": int(data.business_source_staff_id or 1),
+                            "approved_by": int(data.business_source_staff_id or 1)
+                        }).execute()
+                    )
+                    if sb_ins.data:
+                        created_sb_txn_ids.append(sb_ins.data[0]["id"])
+
+                    _retry_db_call(
+                        lambda aid=sb_acc_id, nb=new_bal: supabase.table("mg_sb_accounts").update({
+                            "current_balance": nb
+                        }).eq("id", aid).execute()
+                    )
+
+            # I. சேமிப்புக் கணக்கு பணம் எடுத்தல் (SB_WITHDRAWAL via Cart & Checkout)
+            elif item.get("is_sb_withdrawal") is True:
+                sb_txn_id = int(item.get("sb_txn_id") or 0)
+                sb_acc_id = int(item.get("sb_account_id") or 0)
+                sb_amt = float(item.get("debit") or item.get("amount") or 0)
+                if sb_txn_id > 0 and sb_acc_id > 0 and sb_amt > 0:
+                    txn_chk = _retry_db_call(
+                        lambda tid=sb_txn_id: supabase.table("mg_sb_transactions")
+                        .select("id, status, amount")
+                        .eq("id", tid)
+                        .limit(1)
+                        .execute()
+                    )
+                    if not txn_chk.data or txn_chk.data[0].get("status") != "HQ_APPROVED":
+                        raise RuntimeError(f"இந்த SB எடுப்புக் கோரிக்கை (#{sb_txn_id}) ஏற்கனவே பயன்படுத்தப்பட்டுவிட்டது அல்லது HQ ஒப்புதல் இல்லை!")
+
+                    acc_res = _retry_db_call(
+                        lambda aid=sb_acc_id: supabase.table("mg_sb_accounts")
+                        .select("id, sb_no, current_balance")
+                        .eq("id", aid)
+                        .limit(1)
+                        .execute()
+                    )
+                    if not acc_res.data:
+                        raise RuntimeError(f"SB கணக்கு (#{sb_acc_id}) கிடைக்கவில்லை!")
+                    acc_row = acc_res.data[0]
+                    old_bal = float(acc_row.get("current_balance") or 0.0)
+                    if sb_amt > old_bal:
+                        raise RuntimeError(f"போதுமான இருப்பு இல்லை! நடப்பு இருப்பு: ₹{old_bal:,.2f}")
+
+                    new_bal = round(old_bal - sb_amt, 2)
+                    reverted_sb_balances.append({"id": sb_acc_id, "old_balance": old_bal})
+
+                    _retry_db_call(
+                        lambda aid=sb_acc_id, nb=new_bal: supabase.table("mg_sb_accounts").update({
+                            "current_balance": nb
+                        }).eq("id", aid).execute()
+                    )
+                    _retry_db_call(
+                        lambda tid=sb_txn_id, nb=new_bal: supabase.table("mg_sb_transactions").update({
+                            "status": "APPROVED",
+                            "visit_id": target_visit_id,
+                            "txn_date": txn_date,
+                            "balance_after": nb
+                        }).eq("id", tid).execute()
+                    )
+
+            # J. புதிய சேமிப்புக் கணக்கு துவக்கம் (NEW_SB_ACCOUNT via Cart & Checkout)
+            elif item.get("is_new_sb_account") is True:
+                sb_scheme_id = int(item.get("scheme_id") or 0)
+                sb_init_amt = float(item.get("credit") or item.get("amount") or 0)
+                if sb_scheme_id > 0 and sb_init_amt > 0:
+                    br_res = _retry_db_call(
+                        lambda: supabase.table("mg_branches").select("branch_code").eq("id", data.branch_id).execute()
+                    )
+                    b_code = br_res.data[0]["branch_code"].strip().upper() if br_res.data else "BR"
+
+                    all_sbs = _fetch_all_rows_paginated("mg_sb_accounts", "sb_no", eq_filters={"branch_id": data.branch_id})
+                    max_sb = 0
+                    for s_row in all_sbs:
+                        m = re.search(r"/(\d+)$", str(s_row.get("sb_no") or "").strip())
+                        if m:
+                            max_sb = max(max_sb, int(m.group(1)))
+
+                    new_sb_row = None
+                    final_sb_no = ""
+                    last_sb_err = None
+                    for sb_try in range(15):
+                        candidate_sb = f"{b_code}/SB/{max_sb + 1 + sb_try:04d}"
+                        try:
+                            ins_res = _retry_db_call(
+                                lambda sno=candidate_sb: supabase.table("mg_sb_accounts").insert({
+                                    "sb_no": sno,
+                                    "customer_id": data.customer_id,
+                                    "branch_id": data.branch_id,
+                                    "scheme_id": sb_scheme_id,
+                                    "current_balance": round(sb_init_amt, 2),
+                                    "nominee_name": (item.get("nominee_name") or "").strip(),
+                                    "nominee_relation": (item.get("nominee_relation") or "Spouse").strip(),
+                                    "status": "ACTIVE"
+                                }).execute()
+                            )
+                            if ins_res.data:
+                                new_sb_row = ins_res.data[0]
+                                final_sb_no = candidate_sb
+                                break
+                        except Exception as sb_err:
+                            last_sb_err = sb_err
+                            if "duplicate" in str(sb_err).lower() or "23505" in str(sb_err):
+                                continue
+                            raise
+
+                    if not new_sb_row:
+                        raise RuntimeError(f"புதிய SB கணக்கு உருவாக்க முடியவில்லை: {last_sb_err}")
+
+                    new_sb_id = new_sb_row["id"]
+                    created_sb_acc_ids.append(new_sb_id)
+
+                    pay_mode_str = "BANK" if (float(data.bank_amount or 0) > 0 and float(data.cash_amount or 0) == 0) else "CASH"
+                    sb_t_ins = _retry_db_call(
+                        lambda: supabase.table("mg_sb_transactions").insert({
+                            "sb_account_id": new_sb_id,
+                            "visit_id": target_visit_id,
+                            "branch_id": data.branch_id,
+                            "txn_date": txn_date,
+                            "txn_type": "DEPOSIT",
+                            "amount": round(sb_init_amt, 2),
+                            "balance_after": round(sb_init_amt, 2),
+                            "payment_mode": pay_mode_str,
+                            "remarks": f"புதிய SB கணக்கு துவக்க டெப்பாசிட் ({final_sb_no})",
+                            "status": "APPROVED",
+                            "requested_by": int(data.business_source_staff_id or 1),
+                            "approved_by": int(data.business_source_staff_id or 1)
+                        }).execute()
+                    )
+                    if sb_t_ins.data:
+                        created_sb_txn_ids.append(sb_t_ins.data[0]["id"])
 
         # =====================================================================
         # கட்டம் 2: உண்மையான கடன் எண்களுடன் (TNG/xxxx) நாள் ஏடு & வருகையைப் பதிதல்

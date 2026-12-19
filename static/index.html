@@ -13852,6 +13852,8 @@
     const initAmt = parseFloat(document.getElementById('sb_new_init_amt').value) || 0;
     if (!schemeId) return alert('SB திட்டத்தைத் தேர்வு செய்யவும்.');
     const branchId = parseInt(document.getElementById('active_branch_id')?.value) || currentUser?.branch_id || 1;
+
+    // 1. முதலில் SB கணக்கை ₹0 இருப்பில் உருவாக்குதல் (துவக்கத் தொகை Cart வழியாக வரவு வைக்கப்படும்)
     const res = await fetch('/api/sb/open-account', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -13859,15 +13861,44 @@
         customer_id: activeCustomer.id,
         branch_id: branchId,
         scheme_id: schemeId,
-        initial_deposit: initAmt,
+        initial_deposit: 0,
         nominee_name: document.getElementById('sb_new_nominee').value.trim(),
         nominee_relation: document.getElementById('sb_new_nom_rel').value,
         staff_id: currentUser?.id || 1
       })
     });
     const out = await res.json();
-    alert(res.ok ? '✅ ' + out.message : '❌ ' + (out.detail || 'பிழை'));
-    if (res.ok) loadCustomerSbAccountsInModal();
+    if (!res.ok) {
+      return alert('❌ ' + (out.detail || 'SB கணக்கு உருவாக்குவதில் பிழை'));
+    }
+
+    // 2. துவக்கத் தொகை (Initial Deposit) இருந்தால் பரிவர்த்தனை கூடையில் (Cart) சேர்த்தல்
+    const newAcc = out.data || out.account || {};
+    const newAccId = newAcc.id || out.sb_account_id;
+    const newSbNo = newAcc.sb_no || out.sb_no || 'NEW-SB';
+
+    if (initAmt > 0 && newAccId && typeof cartItems !== 'undefined' && Array.isArray(cartItems)) {
+      cartItems.push({
+        is_sb_deposit: true,
+        sb_account_id: newAccId,
+        sb_no: newSbNo,
+        title: `SB துவக்க டெப்பாசிட் (${newSbNo})`,
+        details: `புதிய சேமிப்புக் கணக்கு துவக்க வரவு | கணக்கு எண்: ${newSbNo}`,
+        debit: 0,
+        credit: initAmt,
+        type: 'SB_DEPOSIT',
+        amount: initAmt
+      });
+
+      if (typeof window.renderCart === 'function') window.renderCart();
+      else if (typeof window.updateCartUI === 'function') window.updateCartUI();
+
+      closeSbCounterModal();
+      alert(`✅ புதிய SB கணக்கு (${newSbNo}) உருவாக்கப்பட்டது!\n\nதுவக்கத் தொகை ₹${initAmt.toLocaleString('en-IN')} பரிவர்த்தனை கூடையில் (Transaction Cart) சேர்க்கப்பட்டுள்ளது. இப்போது 'Checkout & Settle' அழுத்தி முடிக்கவும்.`);
+    } else {
+      alert('✅ ' + (out.message || 'புதிய SB கணக்கு உருவாக்கப்பட்டது!'));
+      loadCustomerSbAccountsInModal();
+    }
   }
 
   async function promptSbDeposit(accId, sbNo) {

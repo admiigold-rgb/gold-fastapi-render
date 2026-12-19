@@ -2557,6 +2557,7 @@ def settle_with_otp(data: SettleWithOtpPayload):
                             continue
 
                     all_gps = _fetch_all_rows_paginated("mg_gold_purchases", "gp_no")
+                    all_gp_tags = _fetch_all_rows_paginated("mg_gold_purchase_items", "item_tag_no")
                     max_gp = 0
                     for g_row in all_gps:
                         g_no_str = str(g_row.get("gp_no") or "").strip().upper()
@@ -2564,6 +2565,12 @@ def settle_with_otp(data: SettleWithOtpPayload):
                             tail = g_no_str.split("/")[-1]
                             if tail.isdigit():
                                 max_gp = max(max_gp, int(tail))
+                    for t_row in all_gp_tags:
+                        t_str = str(t_row.get("item_tag_no") or "").strip().upper()
+                        if t_str.startswith(f"{b_code}/GP/"):
+                            parts = t_str.split("/")
+                            if len(parts) >= 3 and parts[2].isdigit():
+                                max_gp = max(max_gp, int(parts[2]))
 
                     tot_gross = sum(float(x.get("gross_weight") or 0) for x in gp_items)
                     tot_net = sum(float(x.get("net_weight") or 0) for x in gp_items)

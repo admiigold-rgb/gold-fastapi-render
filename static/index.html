@@ -4912,9 +4912,8 @@
         }
       }
 
-      // 🔒 ரத்து செய்துவிட்டு மீண்டும் திறந்தாலும், ஒப்புதல் பெற்ற (APPROVED / BANK_APPROVED) கணக்குகளுக்கு ஃப்ரீஸ் தொடருதல்
+      // 🔒 வங்கி ஒப்புதல் (BANK_APPROVED) முடிந்த கணக்குகளுக்கு மட்டுமே ஃப்ரீஸ் தொடருதல்
       if (
-        isAlreadyApproved ||
         window.currentActiveExemptionStatus === 'BANK_APPROVED' ||
         window.currentActiveBankStatus === 'APPROVED'
       ) {

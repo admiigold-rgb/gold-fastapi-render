@@ -2427,19 +2427,47 @@ def settle_with_otp(data: SettleWithOtpPayload):
                             ]).execute()
                         )
 
-                    pkt_ins = _retry_db_call(
-                        lambda: supabase.table("mg_gold_packets").insert({
-                            "loan_id": l_id,
-                            "loan_no": l_no,
-                            "customer_id": data.customer_id,
-                            "branch_id": data.branch_id,
-                            "packet_status": "AT_BRANCH_NEW",
-                            "current_location": "BRANCH",
-                            "is_loan_closed": False
-                        }).execute()
-                    )
-                    if pkt_ins.data:
-                        created_packet_ids.append(pkt_ins.data[0]["id"])
+                    repledge_from_lno = str(p_meta.get("repledge_from_loan_no") or "").strip().upper()
+                    repledge_linked = False
+                    if repledge_from_lno:
+                        old_pkt_chk = _retry_db_call(
+                            lambda rlno=repledge_from_lno: supabase.table("mg_gold_packets")
+                            .select("id, loan_no, current_location")
+                            .eq("loan_no", rlno)
+                            .limit(1)
+                            .execute()
+                        )
+                        if old_pkt_chk.data:
+                            old_pkt_id = old_pkt_chk.data[0]["id"]
+                            _retry_db_call(
+                                lambda pid=old_pkt_id, nlno=l_no, nlid=l_id, olno=repledge_from_lno: supabase.table("mg_gold_packets").update({
+                                    "pending_request_type": "REPLEDGE_TRANSFER",
+                                    "pending_request_status": "PENDING",
+                                    "pending_request_data": {
+                                        "new_loan_no": nlno,
+                                        "new_loan_id": nlid,
+                                        "remarks": f"1-Click மறு-அடகு ({olno} ➔ {nlno}) — HQ ஒப்புதல் தேவை"
+                                    },
+                                    "audit_notes": f"🔄 மறு-அடகு எண் மாற்றம் ({olno} ➔ {nlno}) — HQ ஒப்புதல் நிலுவை",
+                                    "updated_at": datetime.now(IST).isoformat()
+                                }).eq("id", pid).execute()
+                            )
+                            repledge_linked = True
+
+                    if not repledge_linked:
+                        pkt_ins = _retry_db_call(
+                            lambda: supabase.table("mg_gold_packets").insert({
+                                "loan_id": l_id,
+                                "loan_no": l_no,
+                                "customer_id": data.customer_id,
+                                "branch_id": data.branch_id,
+                                "packet_status": "AT_BRANCH_NEW",
+                                "current_location": "BRANCH",
+                                "is_loan_closed": False
+                            }).execute()
+                        )
+                        if pkt_ins.data:
+                            created_packet_ids.append(pkt_ins.data[0]["id"])
 
                 if loan_amt_val > 0 and l_no:
                     pending_incentives.append({
@@ -3190,7 +3218,7 @@ def settle_with_otp(data: SettleWithOtpPayload):
         # =====================================================================
         final_summary = data.actions_summary or "நகைக்கடன் பரிவர்த்தனை நிறைவுற்றது"
         for real_lno in created_loan_nos:
-            final_summary = re.sub(r"புதிய அடகு #\d+", real_lno, final_summary, count=1)
+            final_summary = re.sub(r"(?:புதிய அடகு #\d+|மறு-அடகு \([^)]+\))", real_lno, final_summary, count=1)
 
         if "புதிய அடகு #" in final_summary:
             raise RuntimeError("புதிய கடன் எண் உருவாக்கம் முழுமையடையவில்லை; பணப்புழக்கப் பதிவு தடுக்கப்பட்டது.")

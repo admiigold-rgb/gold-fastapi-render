@@ -717,6 +717,8 @@
       } else if (currentPacketStatusTab === 'GP_SOLD') {
         list = list.filter(p => Boolean(p.is_converted_to_gp) || p.packet_status === 'CONVERTED_TO_GP_SOLD' || p.packet_status === 'GP_SOLD_IN_BANK_LOCKER');
       } else if (currentPacketStatusTab === 'HQ_PENDING_ACTIONS') {
+        list = list.filter(p => !p.is_handed_over && hasPendingVerify(p));
+      }
 
       const selBranch = document.getElementById('pktHqBranchFilter')?.value || 'ALL';
       if (selBranch !== 'ALL') list = list.filter(p => String(p.branch_id) === String(selBranch));

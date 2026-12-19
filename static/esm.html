@@ -576,7 +576,10 @@
         const partialSplitCount = allGoldPacketsCache.filter(
           p => !p.is_handed_over && (p.current_location === 'BANK_AND_HQ' || p.packet_status === 'PARTIAL_BANK_PLEDGED')
         ).length;
-        const pendingHandover = allGoldPacketsCache.filter(p => p.is_loan_closed && !p.is_handed_over).length;
+        const pendingHandover = allGoldPacketsCache.filter(
+          p => p.is_loan_closed && !p.is_handed_over && !p.is_converted_to_gp &&
+               p.packet_status !== 'CONVERTED_TO_GP_SOLD' && p.packet_status !== 'GP_SOLD_IN_BANK_LOCKER'
+        ).length;
 
         document.getElementById('pkt_stat_branch').innerText = branchCount;
         document.getElementById('pkt_stat_hq').innerText = partialSplitCount ? `${hqVaultCount} (+${partialSplitCount} Split)` : hqVaultCount;
@@ -632,6 +635,10 @@
         p => p.is_auctioned && p.auction_disposal_type === 'COMPANY_RESALE' && p.current_location !== 'BANK_LOCKER'
       ).length;
 
+      const cGpSold = list.filter(
+        p => Boolean(p.is_converted_to_gp) || p.packet_status === 'CONVERTED_TO_GP_SOLD' || p.packet_status === 'GP_SOLD_IN_BANK_LOCKER'
+      ).length;
+
       const tabs = [
         { key: 'ALL', label: `அனைத்தும் (${cAll})`, activeCls: 'bg-slate-800 text-white', idleCls: 'bg-slate-100 text-slate-800' },
         { key: 'AT_BRANCH', label: `🏢 கிளையில் உள்ளவை (${cBranch})`, activeCls: 'bg-purple-700 text-white', idleCls: 'bg-purple-50 text-purple-900 border border-purple-200' },
@@ -645,17 +652,22 @@
           idleCls: 'bg-orange-50 text-orange-950 border border-orange-300 font-bold'
         },
         { key: 'HANDED_OVER', label: `✅ ஒப்படைக்கப்பட்டவை (${cHanded})`, activeCls: 'bg-emerald-700 text-white', idleCls: 'bg-emerald-50 text-emerald-900 border border-emerald-200' },
-        { key: 'AUCTION_SALE', label: `🏷️ விற்பனைக்கு எடுக்கப்பட்டது (${cAuctionSale})`, activeCls: 'bg-fuchsia-700 text-white', idleCls: 'bg-fuchsia-50 text-fuchsia-900 border border-fuchsia-300 font-bold' },
+        { key: 'AUCTION_SALE', label: `🔨 Auction Sold (${cAuctionSale})`, activeCls: 'bg-fuchsia-700 text-white', idleCls: 'bg-fuchsia-50 text-fuchsia-900 border border-fuchsia-300 font-bold' },
+        { key: 'GP_SOLD', label: `🪙 GP Sold (${cGpSold})`, activeCls: 'bg-purple-700 text-white', idleCls: 'bg-purple-100 text-purple-900 border border-purple-300 font-bold' },
         { key: 'HQ_PENDING_ACTIONS', label: `🛡️ ஒப்புதல் & கிளை கோரியவை (${cActionNeeded})`, activeCls: 'bg-rose-700 text-white', idleCls: 'bg-rose-100 text-rose-900 border border-rose-300 font-black' }
       ];
 
       container.innerHTML = tabs.map(t => {
         const isActive = currentPacketStatusTab === t.key;
-        const activeStyle = (isActive && t.key === 'PARTIAL_BANK_PLEDGED') ? ' style="background-color:#c2410c;color:#fff;"' : '';
+        const activeStyle = (isActive && t.key === 'PARTIAL_BANK_PLEDGED')
+          ? ' style="background-color:#c2410c;color:#fff;"'
+          : (isActive && t.key === 'GP_SOLD')
+          ? ' style="background-color:#6b21a8;color:#fde047;"'
+          : '';
         return `<button type="button" onclick="selectPacketStatusTab('${t.key}')"${activeStyle} class="px-3 py-1.5 rounded-xl font-bold cursor-pointer transition ${isActive ? t.activeCls + ' shadow-sm' : t.idleCls}">${t.label}</button>`;
       }).join('');
     }
-
+      
     function selectPacketStatusTab(tabKey) {
       currentPacketStatusTab = tabKey;
       currentPacketPage = 1;
@@ -702,9 +714,9 @@
         list = list.filter(p => p.is_handed_over === true);
       } else if (currentPacketStatusTab === 'AUCTION_SALE') {
         list = list.filter(p => p.is_auctioned === true && p.auction_disposal_type === 'COMPANY_RESALE' && p.current_location !== 'BANK_LOCKER');
+      } else if (currentPacketStatusTab === 'GP_SOLD') {
+        list = list.filter(p => Boolean(p.is_converted_to_gp) || p.packet_status === 'CONVERTED_TO_GP_SOLD' || p.packet_status === 'GP_SOLD_IN_BANK_LOCKER');
       } else if (currentPacketStatusTab === 'HQ_PENDING_ACTIONS') {
-        list = list.filter(p => !p.is_handed_over && hasPendingVerify(p));
-      }
 
       const selBranch = document.getElementById('pktHqBranchFilter')?.value || 'ALL';
       if (selBranch !== 'ALL') list = list.filter(p => String(p.branch_id) === String(selBranch));
@@ -817,11 +829,18 @@
         const isAuctioned = Boolean(p.is_auctioned);
         const loc = p.current_location;
         const st = p.packet_status;
+        const isGpSold = Boolean(p.is_converted_to_gp) || st === 'CONVERTED_TO_GP_SOLD' || st === 'GP_SOLD_IN_BANK_LOCKER';
         const bVer = p.bank_verify_status || 'NONE';
         const branchName = p.mg_branches?.branch_name || '';
 
         let statusBadge = `<span class="px-2 py-0.5 bg-blue-50 text-blue-800 rounded font-bold text-[10px]">நடப்புக் கடன் (Active)</span>`;
-        if (isAuctioned) {
+        if (isGpSold) {
+          if (loc === 'BANK_LOCKER' || st === 'GP_SOLD_IN_BANK_LOCKER') {
+            statusBadge = `<span class="px-2 py-0.5 bg-amber-100 text-amber-950 border border-amber-400 rounded font-black text-[10px]">🪙 GP Sold — வங்கி லாக்கரில் உள்ளது (${p.converted_gp_no || 'GP'})</span>`;
+          } else {
+            statusBadge = `<span class="px-2 py-0.5 bg-purple-100 text-purple-900 border border-purple-300 rounded font-black text-[10px]">🪙 GP Sold (${p.converted_gp_no || 'GP'})</span>`;
+          }
+        } else if (isAuctioned) {
           if (loc === 'BANK_LOCKER') {
             statusBadge = `<span class="px-2 py-0.5 bg-rose-100 text-rose-950 border border-rose-400 rounded font-black text-[10px]">🔨 ஏலம் விடப்பட்டது (வங்கி லாக்கரில் உள்ளது)</span>`;
           } else if (isHanded) {

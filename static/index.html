@@ -7444,6 +7444,32 @@
       const isFirstTimePayment = (historyList.length === 0 && !hasPaidAfterLoanDate);
       const lastDateStr = hasPaidAfterLoanDate ? lastPaidDate : origLoanDateStr;
 
+      // 🔒 முந்தைய கட்டணத்தில் குறைந்தபட்ச நாட்கள் (Min Days) கவர் ஆகியிருந்தால், கவர் ஆன கடைசி நாளைக் கணக்கிடுதல்
+      let effectivePaidUptoStr = lastDateStr;
+      if (historyList.length > 0) {
+        for (const rec of historyList) {
+          const recDateRaw =
+            rec.interest_paid_upto ||
+            rec.paid_upto_date ||
+            rec.payment_date ||
+            rec.transaction_date ||
+            (rec.created_at ? rec.created_at.split('T')[0] : null);
+          const recDate = recDateRaw ? String(recDateRaw).slice(0, 10) : null;
+          const recDays = parseInt(rec.days_calculated || rec.days || 0);
+          if (recDate && recDays > 0) {
+            const baseStart = (recDate > origLoanDateStr) ? recDate : origLoanDateStr;
+            const coveredUntilDt = new Date(baseStart + 'T00:00:00Z');
+            coveredUntilDt.setUTCDate(coveredUntilDt.getUTCDate() + recDays);
+            const coveredUntilStr = coveredUntilDt.toISOString().slice(0, 10);
+            if (coveredUntilStr > effectivePaidUptoStr) {
+              effectivePaidUptoStr = coveredUntilStr;
+            }
+          }
+        }
+      }
+
+      const d1 = new Date(effectivePaidUptoStr + 'T00:00:00Z');
+
       // தேதி வித்தியாசத்தைத் துல்லியமாக (UTC நாட்கள் அடிப்படையில்) கணக்கிடுதல்
       const d1 = new Date(lastDateStr + 'T00:00:00Z');
       const d2 = new Date(txnDateStr + 'T00:00:00Z');

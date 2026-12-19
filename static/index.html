@@ -11158,17 +11158,109 @@
   }
 
   async function requestRepledgeTransfer(oldLoanNo) {
-    const newLoanNo = prompt(`பழைய கடன் (${oldLoanNo}) முடித்து மறு-அடகு வைக்கப்பட்ட புதிய நகைக்கடன் எண்ணை (New Loan No) உள்ளிடவும்:`);
-    if (!newLoanNo || !newLoanNo.trim()) return;
-    const res = await fetch('/api/packets/special-request', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ loan_no: oldLoanNo, request_type: 'REPLEDGE_TRANSFER', new_loan_no: newLoanNo.trim(), staff_id: currentUser?.id || 1 })
-    });
-    const out = await res.json();
-    if (res.ok) {
-      alert("✅ " + out.message);
-      loadGoldPacketsList();
-    } else alert("❌ " + (out.detail || "பிழை"));
+    const oldPkt = (allGoldPacketsCache || []).find(p => p.loan_no === oldLoanNo);
+    if (!oldPkt) return alert("பழைய பாக்கெட் விபரம் கிடைக்கவில்லை.");
+
+    let activeLoans = [];
+    try {
+      const res = await fetch(`/api/customer/${oldPkt.customer_id}/active-loans?t=${Date.now()}`);
+      const out = await res.json();
+      activeLoans = (out.data || []).filter(l =>
+        String(l.status || '').toUpperCase() === 'ACTIVE' &&
+        String(l.loan_no || '').toUpperCase() !== String(oldLoanNo).toUpperCase() &&
+        Number(l.branch_id) === Number(oldPkt.branch_id)
+      );
+    } catch (e) {
+      return alert("❌ புதிய கடன்களை எடுப்பதில் பிழை: " + e.message);
+    }
+
+    if (activeLoans.length === 0) {
+      return alert(`⚠️ ${oldPkt.mg_customers?.name || 'இந்த வாடிக்கையாளர்'} பெயரில் இந்தக் கிளையில் புதிய நடப்பு (ACTIVE) நகைக்கடன் எதுவும் இல்லை!\n\nமுதலில் புதிய நகைக்கடன் போட்ட பிறகே மறு-அடகு எண் மாற்றம் செய்ய முடியும்.`);
+    }
+
+    let modal = document.getElementById('backupRepledgeDropdownModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'backupRepledgeDropdownModal';
+      modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.75);z-index:999999;display:none;align-items:center;justify-content:center;padding:14px;';
+      document.body.appendChild(modal);
+    }
+
+    const optsHtml = activeLoans.map(l => {
+      const netWt = Number(l.total_net_weight || 0).toFixed(3);
+      const amt = Number(l.loan_amount || 0).toLocaleString('en-IN');
+      return `<option value="${l.loan_no}">${l.loan_no} | நிகர எடை: ${netWt}g | கடன்: ₹${amt} (${l.scheme_name || ''})</option>`;
+    }).join('');
+
+    modal.innerHTML = `
+      <div style="background:#fff;border:2px solid #7c3aed;border-radius:20px;max-width:460px;width:100%;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,0.35);font-size:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e9d5ff;padding-bottom:10px;margin-bottom:12px;">
+          <b style="font-size:14px;color:#581c87;">🔄 மறு-அடகு லாக்கர் எண் மாற்றம் (Backup)</b>
+          <button type="button" onclick="document.getElementById('backupRepledgeDropdownModal').style.display='none'" style="background:#f1f5f9;border:none;border-radius:8px;padding:4px 9px;font-weight:900;cursor:pointer;">✕</button>
+        </div>
+
+        <div style="background:#faf5ff;border:1px solid #d8b4fe;border-radius:12px;padding:10px;margin-bottom:12px;">
+          <div>வாடிக்கையாளர்: <b style="color:#4c1d95;">${oldPkt.mg_customers?.name || '-'}</b> (${oldPkt.mg_customers?.mobile || '-'})</div>
+          <div style="margin-top:4px;">பழைய கடன் எண் (முடிந்தது): <b style="font-family:monospace;color:#be123c;">${oldLoanNo}</b></div>
+        </div>
+
+        <div style="margin-bottom:12px;">
+          <label style="display:block;font-weight:800;color:#334155;margin-bottom:5px;">இதே வாடிக்கையாளரின் புதிய நகைக்கடன் எண்ணைத் தேர்வு செய்க *</label>
+          <select id="bkp_repledge_new_loan_sel" style="width:100%;border:2px solid #7c3aed;border-radius:10px;padding:8px;font-weight:800;color:#1e1b4b;background:#fff;">
+            <option value="">-- புதிய கடன் எண்ணைத் தேர்வு செய்க --</option>
+            ${optsHtml}
+          </select>
+        </div>
+
+        <div style="margin-bottom:14px;">
+          <label style="display:block;font-weight:800;color:#334155;margin-bottom:5px;">குறிப்பு (Remarks):</label>
+          <input type="text" id="bkp_repledge_remarks" placeholder="எ.கா: பழைய பாக்கெட் மறு-அடகு இணைப்பு" style="width:100%;border:1.5px solid #cbd5e1;border-radius:10px;padding:8px;">
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" onclick="document.getElementById('backupRepledgeDropdownModal').style.display='none'" style="padding:8px 14px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;font-weight:700;cursor:pointer;">ரத்து</button>
+          <button type="button" id="btnSubmitBkpRepledge" style="padding:8px 16px;border:none;border-radius:10px;background:#7c3aed;color:#fff;font-weight:900;cursor:pointer;">🚀 HQ ஒப்புதலுக்கு அனுப்பு</button>
+        </div>
+      </div>
+    `;
+
+    modal.style.display = 'flex';
+
+    document.getElementById('btnSubmitBkpRepledge').onclick = async () => {
+      const newLoanNo = document.getElementById('bkp_repledge_new_loan_sel').value.trim();
+      const remarks = document.getElementById('bkp_repledge_remarks').value.trim();
+      if (!newLoanNo) return alert("தயவுசெய்து புதிய நகைக்கடன் எண்ணைத் தேர்வு செய்யவும்!");
+
+      const btn = document.getElementById('btnSubmitBkpRepledge');
+      btn.disabled = true;
+      btn.innerText = "அனுப்பப்படுகிறது...";
+      try {
+        const res = await fetch('/api/packets/special-request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            loan_no: oldLoanNo,
+            request_type: 'REPLEDGE_TRANSFER',
+            new_loan_no: newLoanNo,
+            remarks: remarks || `Backup மறு-அடகு (${oldLoanNo} ➔ ${newLoanNo})`,
+            staff_id: currentUser?.id || 1
+          })
+        });
+        const out = await res.json();
+        if (res.ok) {
+          alert("✅ " + out.message);
+          modal.style.display = 'none';
+          loadGoldPacketsList();
+        } else {
+          alert("❌ " + (out.detail || "பிழை"));
+        }
+      } catch (err) {
+        alert("❌ இணைப்புப் பிழை: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerText = "🚀 HQ ஒப்புதலுக்கு அனுப்பு";
+      }
+    };
   }
 
   async function hqApproveSpecial(loanNo, actionType) {

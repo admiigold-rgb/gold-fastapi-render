@@ -2128,6 +2128,7 @@ def settle_with_otp(data: SettleWithOtpPayload):
     created_si_acc_ids = []
     created_si_payout_ids = []
     created_sb_txn_ids = []
+    created_sb_acc_ids = []
     reverted_sb_balances = []
     new_settle_id = None
     verified_otp_id = None

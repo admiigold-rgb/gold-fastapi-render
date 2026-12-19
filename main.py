@@ -5338,7 +5338,7 @@ def toggle_staff_active_status(staff_id: int):
 def create_bank_transfer(data: BankTransferPayload):
     record = data.model_dump()
     record["status"] = "PENDING"
-    res = supabase.table("mg_bank_transfers").insert(record).execute()
+    res = _retry_db_call(lambda: supabase.table("mg_bank_transfers").insert(record).execute())
     return {"status": "success", "message": "வங்கி பரிவர்த்தனை வேண்டுகோள் தலைமையகத்திற்கு அனுப்பப்பட்டது.", "data": res.data}
 
 @app.get("/api/bank/transfer-status/{transfer_id}")

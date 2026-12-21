@@ -2506,29 +2506,15 @@ def settle_with_otp(data: SettleWithOtpPayload):
                     "transaction_date": txn_date
                 }
 
-                rep_existing = _retry_db_call(
-                    lambda: supabase.table("mg_loan_repayments")
-                    .select("id")
-                    .eq("visit_id", target_visit_id)
-                    .eq("loan_id", loan_id)
-                    .eq("action_type", action_type)
-                    .limit(1)
+                rep_res = _retry_db_call(
+                    lambda pl=rep_payload: supabase.table("mg_loan_repayments")
+                    .upsert(pl, on_conflict="visit_id,loan_id,action_type")
                     .execute()
                 )
-                if rep_existing.data:
-                    existing_rep_id = rep_existing.data[0]["id"]
-                    _retry_db_call(
-                        lambda rid=existing_rep_id, pl=rep_payload: supabase.table("mg_loan_repayments")
-                        .update(pl)
-                        .eq("id", rid)
-                        .execute()
-                    )
-                else:
-                    rep_ins = _retry_db_call(
-                        lambda pl=rep_payload: supabase.table("mg_loan_repayments").insert(pl).execute()
-                    )
-                    if rep_ins.data:
-                        created_repayment_ids.append(rep_ins.data[0]["id"])
+                if rep_res.data:
+                    rid = rep_res.data[0].get("id")
+                    if rid and rid not in created_repayment_ids:
+                        created_repayment_ids.append(rid)
 
                 loan_res = _retry_db_call(
                     lambda: supabase.table("mg_gold_loans").select("*").eq("id", loan_id).execute()

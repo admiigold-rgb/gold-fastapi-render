@@ -2490,25 +2490,45 @@ def settle_with_otp(data: SettleWithOtpPayload):
                 prin_paid = float(meta.get("principal_paid", 0))
                 disc_amt = float(meta.get("discount_amount", 0))
 
-                rep_ins = _retry_db_call(
-                    lambda: supabase.table("mg_loan_repayments").insert({
-                        "visit_id": target_visit_id,
-                        "loan_id": loan_id,
-                        "customer_id": data.customer_id,
-                        "branch_id": data.branch_id,
-                        "action_type": action_type,
-                        "interest_paid": int_paid,
-                        "principal_paid": prin_paid,
-                        "discount_amount": disc_amt,
-                        "other_charges": float(meta.get("other_charges", 0)) + float(meta.get("hq_notice_charge", 0)),
-                        "auction_notice_charges": float(meta.get("auction_charges", 0)) + float(meta.get("hq_penal_interest", 0)),
-                        "days_calculated": meta.get("days_calculated", 0),
-                        "rate_applied": meta.get("rate_applied", 0),
-                        "transaction_date": txn_date
-                    }).execute()
+                rep_payload = {
+                    "visit_id": target_visit_id,
+                    "loan_id": loan_id,
+                    "customer_id": data.customer_id,
+                    "branch_id": data.branch_id,
+                    "action_type": action_type,
+                    "interest_paid": int_paid,
+                    "principal_paid": prin_paid,
+                    "discount_amount": disc_amt,
+                    "other_charges": float(meta.get("other_charges", 0)) + float(meta.get("hq_notice_charge", 0)),
+                    "auction_notice_charges": float(meta.get("auction_charges", 0)) + float(meta.get("hq_penal_interest", 0)),
+                    "days_calculated": meta.get("days_calculated", 0),
+                    "rate_applied": meta.get("rate_applied", 0),
+                    "transaction_date": txn_date
+                }
+
+                rep_existing = _retry_db_call(
+                    lambda: supabase.table("mg_loan_repayments")
+                    .select("id")
+                    .eq("visit_id", target_visit_id)
+                    .eq("loan_id", loan_id)
+                    .eq("action_type", action_type)
+                    .limit(1)
+                    .execute()
                 )
-                if rep_ins.data:
-                    created_repayment_ids.append(rep_ins.data[0]["id"])
+                if rep_existing.data:
+                    existing_rep_id = rep_existing.data[0]["id"]
+                    _retry_db_call(
+                        lambda rid=existing_rep_id, pl=rep_payload: supabase.table("mg_loan_repayments")
+                        .update(pl)
+                        .eq("id", rid)
+                        .execute()
+                    )
+                else:
+                    rep_ins = _retry_db_call(
+                        lambda pl=rep_payload: supabase.table("mg_loan_repayments").insert(pl).execute()
+                    )
+                    if rep_ins.data:
+                        created_repayment_ids.append(rep_ins.data[0]["id"])
 
                 loan_res = _retry_db_call(
                     lambda: supabase.table("mg_gold_loans").select("*").eq("id", loan_id).execute()

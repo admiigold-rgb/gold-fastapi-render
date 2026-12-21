@@ -3263,18 +3263,52 @@ def settle_with_otp(data: SettleWithOtpPayload):
                 }).execute()
             )
 
+        visit_update_payload = {
+            "status": "PENDING_HQ",
+            "transaction_date": txn_date,
+            "net_amount": data.net_amount,
+            "cash_amount": data.cash_amount,
+            "bank_amount": data.bank_amount,
+            "direction": data.direction,
+            "actions_summary": final_summary
+        }
         if target_visit_id:
             _retry_db_call(
-                lambda vid=target_visit_id, fs=final_summary: supabase.table("mg_customer_visits").update({
-                    "status": "PENDING_HQ",
-                    "transaction_date": txn_date,
-                    "net_amount": data.net_amount,
-                    "cash_amount": data.cash_amount,
-                    "bank_amount": data.bank_amount,
-                    "direction": data.direction,
-                    "actions_summary": fs
-                }).eq("id", vid).execute()
+                lambda vid=target_visit_id, vp=visit_update_payload: supabase.table("mg_customer_visits")
+                .update(vp)
+                .eq("id", vid)
+                .execute()
             )
+        else:
+            v_ins = _retry_db_call(
+                lambda vp=visit_update_payload: supabase.table("mg_customer_visits").insert({
+                    "customer_id": data.customer_id,
+                    "branch_id": data.branch_id,
+                    "purpose": "REGULAR_TRANSACTION",
+                    "audit_status": "PENDING",
+                    "otp_exemption_status": "APPROVED" if data.is_exempted else "NONE",
+                    "otp_exempted": bool(data.is_exempted),
+                    "created_at": datetime.now(IST).isoformat(),
+                    **vp
+                }).execute()
+            )
+            if v_ins.data:
+                target_visit_id = v_ins.data[0]["id"]
+
+        # அதே வாடிக்கையாளருக்கு அதே கிளையில் தங்கியிருக்கும் மற்ற வெற்று IN_PROGRESS வருகைகளை நீக்குதல்
+        try:
+            q_clean = (
+                supabase.table("mg_customer_visits")
+                .update({"status": "CANCELLED"})
+                .eq("customer_id", data.customer_id)
+                .eq("branch_id", data.branch_id)
+                .eq("status", "IN_PROGRESS")
+            )
+            if target_visit_id:
+                q_clean = q_clean.neq("id", target_visit_id)
+            _retry_db_call(lambda: q_clean.execute())
+        except Exception:
+            pass
 
         warnings_list = []
         for inc_kw in pending_incentives:

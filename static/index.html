@@ -3293,6 +3293,33 @@
       }
     }
 
+    function applyActiveCustomerCardUI(cust) {
+      if (!cust) return;
+      document.getElementById('cardName').innerText = cust.name || '-';
+      document.getElementById('cardMobile').innerText = cust.mobile || '-';
+      document.getElementById('cardRelation').innerText = (cust.relation_type || 'உறவினர்') + ": " + (cust.guardian_name || '-');
+      document.getElementById('cardProofNo').innerText = cust.id_proof_no || '-';
+      document.getElementById('cardAddress').innerText = cust.address || 'முகவரி இல்லை';
+
+      const imgElem = document.getElementById('cardCustomerImg');
+      const placeholder = document.getElementById('cardCustomerPlaceholder');
+      if (cust.customer_photo) {
+        imgElem.src = cust.customer_photo;
+        imgElem.classList.remove('hidden');
+        placeholder.classList.add('hidden');
+      } else {
+        imgElem.classList.add('hidden');
+        placeholder.classList.remove('hidden');
+      }
+
+      const badge = document.getElementById('cardKycBadge');
+      const kycVal = cust.kyc_status || 'PENDING';
+      badge.innerText = kycVal;
+      badge.className = (kycVal === 'VERIFIED')
+        ? "text-[10px] px-2 py-0.5 rounded font-black bg-emerald-100 text-emerald-800 border border-emerald-300"
+        : "text-[10px] px-2 py-0.5 rounded font-black bg-amber-100 text-amber-900 border border-yellow-300";
+    }
+
     function restoreActiveSessionOnLoad() {
       const savedSession = localStorage.getItem('active_counter_session');
       if (!savedSession) return;
@@ -3308,28 +3335,7 @@
         selectedMode = target.selected_mode || "FULL_CASH";
         window.currentActiveExemptionStatus = target.exemption_status || "NONE";
 
-        document.getElementById('cardName').innerText = activeCustomer.name;
-        document.getElementById('cardMobile').innerText = activeCustomer.mobile;
-        document.getElementById('cardRelation').innerText = (activeCustomer.relation_type || 'உறவினர்') + ": " + (activeCustomer.guardian_name || '-');
-        document.getElementById('cardProofNo').innerText = activeCustomer.id_proof_no || '-';
-        document.getElementById('cardAddress').innerText = activeCustomer.address || 'முகவரி இல்லை';
-
-        const imgElem = document.getElementById('cardCustomerImg');
-        const placeholder = document.getElementById('cardCustomerPlaceholder');
-        if (activeCustomer.customer_photo) {
-          imgElem.src = activeCustomer.customer_photo;
-          imgElem.classList.remove('hidden');
-          placeholder.classList.add('hidden');
-        } else {
-          imgElem.classList.add('hidden');
-          placeholder.classList.remove('hidden');
-        }
-
-        const badge = document.getElementById('cardKycBadge');
-        badge.innerText = activeCustomer.kyc_status || 'VERIFIED';
-        badge.className = (activeCustomer.kyc_status === 'VERIFIED') 
-          ? "text-[10px] px-2 py-0.5 rounded font-black bg-emerald-100 text-emerald-800 border border-emerald-300" 
-          : "text-[10px] px-2 py-0.5 rounded font-black bg-amber-100 text-amber-900 border border-yellow-300";
+        applyActiveCustomerCardUI(activeCustomer);
 
         document.getElementById('searchSection').classList.add('hidden');
         document.getElementById('activeCustomerSection').classList.remove('hidden');
@@ -3342,6 +3348,18 @@
 
         if (target.is_locked) {
           toggleDraftLockMode(true);
+        }
+
+        // ரீலோடுக்குப் பின் புகைப்படம் மற்றும் முழு KYC விவரங்களை Supabase-ல் இருந்து மீட்டெடுத்தல்
+        const expectedId = activeCustomer.id;
+        if (expectedId && typeof hydrateActiveCustomerProfile === 'function') {
+          hydrateActiveCustomerProfile(expectedId, activeCustomer).then(fullCust => {
+            if (!activeCustomer || Number(activeCustomer.id) !== Number(expectedId)) return;
+            if (!fullCust) return;
+            activeCustomer = fullCust;
+            applyActiveCustomerCardUI(activeCustomer);
+            saveActiveSessionToStorage();
+          });
         }
       } catch (e) {
         console.error("Session restore error:", e);
@@ -13607,6 +13625,20 @@
       console.error("Pending holds restore error:", e);
     }
   }
+
+  async function hydrateActiveCustomerProfile(customerId, fallbackCustomer) {
+    try {
+      const res = await fetch(`/api/customer/${customerId}/profile?t=${Date.now()}`);
+      if (!res.ok) return fallbackCustomer;
+      const json = await res.json();
+      if (json && json.data) {
+        return json.data;
+      }
+    } catch (err) {
+      console.warn("Customer profile reload note:", err);
+    }
+    return fallbackCustomer;
+  }
 </script>
   <!-- 🏦 சேமிப்புக் கணக்குத் திட்டங்கள் (SB Schemes) மேலாண்மை -->
 <div id="adminSbSchemesSection" class="hidden bg-white p-6 rounded-3xl shadow-md border-2 border-emerald-300 space-y-4 mt-6">
@@ -14148,6 +14180,7 @@
 </div>
 
 <script>
+  
   let currentSbPassbookData = null;
 
   async function openSbPassbookModal(accId) {

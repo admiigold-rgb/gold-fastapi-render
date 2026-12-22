@@ -4483,7 +4483,10 @@
       badgesContainer.innerHTML = '';
 
       drafts.forEach(d => {
-        const isWaitingHq = (d.exemption_status === 'WAITING_BANK_HQ' || d.exemption_status === 'WAITING_HQ');
+        const isWaitingHq =
+          d.exemption_status !== 'APPROVED' &&
+          d.exemption_status !== 'BANK_APPROVED' &&
+          (d.exemption_status === 'WAITING_BANK_HQ' || d.exemption_status === 'WAITING_HQ');
         const itemCnt = Number(d.draft_item_count || (d.cart ? d.cart.length : 0));
         const cartChip = itemCnt > 0
           ? `<span class="text-[10px] bg-purple-100 text-purple-900 border border-purple-300 px-1.5 py-0.5 rounded font-black">🛒 ${itemCnt}</span>`
@@ -4817,7 +4820,7 @@
               d.exemption_status = 'NONE';
               updated = true;
             }
-          } catch(e) {}
+          } catch (e) {}
         }
 
         if (d.exemption_status === 'WAITING_HQ') {
@@ -4833,7 +4836,7 @@
                 d.exemption_status = 'NONE';
                 updated = true;
               }
-            } catch(e) {}
+            } catch (e) {}
           } else if (d.visit_id) {
             try {
               const res = await fetch(`/api/otp/exemption-status?visit_id=${d.visit_id}`);
@@ -4845,14 +4848,16 @@
                 d.exemption_status = 'NONE';
                 updated = true;
               }
-            } catch(e) {}
+            } catch (e) {}
           }
         }
       }
 
       if (updated) {
         localStorage.setItem('counter_held_drafts', JSON.stringify(drafts));
-        renderHeldDraftsBar();
+        if (typeof renderHeldDraftsBar === 'function') {
+          renderHeldDraftsBar();
+        }
       }
     }, 5000);
 
@@ -13845,7 +13850,12 @@
           if (exStatus === 'APPROVED' && cur.exemption_status !== 'APPROVED') {
             cur.exemption_status = 'APPROVED';
             changed = true;
-          } else if (exStatus === 'WAITING_HQ' && cur.exemption_status === 'NONE') {
+          } else if (
+            exStatus === 'WAITING_HQ' &&
+            cur.exemption_status !== 'APPROVED' &&
+            cur.exemption_status !== 'BANK_APPROVED' &&
+            (cur.exemption_status === 'NONE' || !cur.exemption_status)
+          ) {
             cur.exemption_status = 'WAITING_HQ';
             changed = true;
           }

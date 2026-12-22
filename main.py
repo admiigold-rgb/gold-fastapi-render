@@ -13501,12 +13501,38 @@ def get_visit_draft_cart(visit_id: int):
                 draft = json.loads(draft)
             except Exception:
                 draft = {}
+        if not isinstance(draft, dict):
+            draft = {}
+
+        # mg_bank_transfers அட்டவணையில் உள்ள நேரடி ஒப்புதல் நிலையை எடுத்தல்
+        live_bank_status = None
+        bt_id = draft.get("bank_transfer_id")
+        if bt_id:
+            try:
+                bt_res = (
+                    supabase.table("mg_bank_transfers")
+                    .select("status")
+                    .eq("id", int(bt_id))
+                    .limit(1)
+                    .execute()
+                )
+                if bt_res.data:
+                    live_bank_status = str(bt_res.data[0].get("status") or "").strip().upper()
+                    draft["bank_status"] = live_bank_status
+                    if live_bank_status == "APPROVED" and draft.get("exemption_status") == "WAITING_BANK_HQ":
+                        draft["exemption_status"] = "BANK_APPROVED"
+                    elif live_bank_status == "REJECTED" and draft.get("exemption_status") == "WAITING_BANK_HQ":
+                        draft["exemption_status"] = "NONE"
+            except Exception:
+                pass
+
         return {
             "status": "success",
             "visit_status": row.get("status"),
             "otp_exemption_status": row.get("otp_exemption_status"),
             "otp_exempted": bool(row.get("otp_exempted")),
-            "draft": draft if isinstance(draft, dict) else {}
+            "bank_status": live_bank_status,
+            "draft": draft
         }
     except HTTPException:
         raise
@@ -13530,31 +13556,75 @@ def get_branch_pending_holds(branch_id: int):
         if not rows:
             return {"status": "success", "data": []}
 
-        c_map = get_cached_customer_map()
+        parsed_drafts = {}
+        bt_ids = []
         for r in rows:
-            c = c_map.get(r.get("customer_id"), {})
-            r["customer_name"] = c.get("name", f"Customer #{r.get('customer_id')}")
-            r["customer_mobile"] = c.get("mobile", "-")
-
             draft = r.pop("draft_cart_json", None) or {}
             if isinstance(draft, str):
                 try:
                     draft = json.loads(draft)
                 except Exception:
                     draft = {}
+            if not isinstance(draft, dict):
+                draft = {}
+            parsed_drafts[r["id"]] = draft
+            if draft.get("bank_transfer_id"):
+                try:
+                    bt_ids.append(int(draft["bank_transfer_id"]))
+                except Exception:
+                    pass
+
+        # அனைத்து ஹோல்டு வங்கி ஒப்புதல்களின் நேரடி நிலையை ஒரே குவெரியில் எடுத்தல்
+        bt_status_map = {}
+        if bt_ids:
+            try:
+                bt_rows = (
+                    supabase.table("mg_bank_transfers")
+                    .select("id, status")
+                    .in_("id", list(set(bt_ids)))
+                    .execute()
+                    .data or []
+                )
+                for btr in bt_rows:
+                    bt_status_map[int(btr["id"])] = str(btr.get("status") or "").strip().upper()
+            except Exception:
+                pass
+
+        c_map = get_cached_customer_map()
+        for r in rows:
+            c = c_map.get(r.get("customer_id"), {})
+            r["customer_name"] = c.get("name", f"Customer #{r.get('customer_id')}")
+            r["customer_mobile"] = c.get("mobile", "-")
+
+            draft = parsed_drafts.get(r["id"], {})
             draft_cart = draft.get("cart") if isinstance(draft, dict) else []
             if not isinstance(draft_cart, list):
                 draft_cart = []
 
+            bt_id = draft.get("bank_transfer_id")
+            live_bt_st = None
+            if bt_id is not None:
+                try:
+                    live_bt_st = bt_status_map.get(int(bt_id))
+                except Exception:
+                    live_bt_st = None
+
+            final_bt_st = live_bt_st or draft.get("bank_status")
+            final_ex_st = draft.get("exemption_status")
+            if live_bt_st == "APPROVED" and final_ex_st == "WAITING_BANK_HQ":
+                final_ex_st = "BANK_APPROVED"
+            elif live_bt_st == "REJECTED" and final_ex_st in ("WAITING_BANK_HQ", "BANK_APPROVED"):
+                final_ex_st = "NONE"
+
             r["has_draft_cart"] = len(draft_cart) > 0
             r["draft_item_count"] = len(draft_cart)
-            r["draft_exemption_status"] = draft.get("exemption_status") if isinstance(draft, dict) else None
-            r["draft_bank_transfer_id"] = draft.get("bank_transfer_id") if isinstance(draft, dict) else None
-            r["draft_bank_status"] = draft.get("bank_status") if isinstance(draft, dict) else None
-            r["draft_selected_mode"] = draft.get("selected_mode") if isinstance(draft, dict) else None
-            r["draft_pay_cash"] = float(draft.get("pay_cash") or 0) if isinstance(draft, dict) else 0
-            r["draft_pay_bank"] = float(draft.get("pay_bank") or 0) if isinstance(draft, dict) else 0
-            r["draft_saved_at"] = draft.get("saved_at") if isinstance(draft, dict) else None
+            r["draft_exemption_status"] = final_ex_st
+            r["draft_bank_transfer_id"] = bt_id
+            r["draft_bank_status"] = final_bt_st
+            r["draft_selected_mode"] = draft.get("selected_mode")
+            r["draft_pay_cash"] = float(draft.get("pay_cash") or 0)
+            r["draft_pay_bank"] = float(draft.get("pay_bank") or 0)
+            r["draft_saved_at"] = draft.get("saved_at")
 
             # Loan-to-GP கோரிக்கை உள்ளதா எனச் சரிபார்த்தல்
             gp_req = (

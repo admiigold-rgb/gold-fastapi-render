@@ -3335,6 +3335,7 @@
         cartItems = target.cart || [];
         ornamentList = target.ornaments || [];
         selectedMode = target.selected_mode || "FULL_CASH";
+        window.currentActiveExemptionStatus = target.exemption_status || "NONE";
         window.currentActiveBankTransferId = target.bank_transfer_id || null;
         window.currentActiveBankStatus = target.bank_status || "NONE";
 
@@ -3351,14 +3352,20 @@
               const btSt = String(btData.transfer_status || '').toUpperCase();
               if (btSt === 'APPROVED') {
                 target.bank_status = 'APPROVED';
+                window.currentActiveBankStatus = 'APPROVED';
                 if (target.exemption_status === 'WAITING_BANK_HQ') {
                   target.exemption_status = 'BANK_APPROVED';
+                  window.currentActiveExemptionStatus = 'BANK_APPROVED';
                 }
+                saveActiveSessionToStorage();
               } else if (btSt === 'REJECTED') {
                 target.bank_status = 'REJECTED';
+                window.currentActiveBankStatus = 'REJECTED';
                 if (target.exemption_status === 'WAITING_BANK_HQ' || target.exemption_status === 'BANK_APPROVED') {
                   target.exemption_status = 'NONE';
+                  window.currentActiveExemptionStatus = 'NONE';
                 }
+                saveActiveSessionToStorage();
               }
             }
           } catch (btErr) {}

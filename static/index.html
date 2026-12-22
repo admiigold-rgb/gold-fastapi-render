@@ -7409,7 +7409,6 @@
         }
       }
 
-     // 2. கடன் ஆரம்பத் தேதி & கடைசி வட்டி தேதி கணக்கீடு
       // 2. கடன் ஆரம்பத் தேதி & கடைசி வட்டி தேதி கணக்கீடு
       const txnDateStr = document.getElementById('txn_date')?.value || new Date().toISOString().split('T')[0];
       const origLoanDateStr = String(
@@ -7428,11 +7427,19 @@
       const migratedPaidDate = rawMigratedDate ? String(rawMigratedDate).slice(0, 10) : null;
 
       let lastPaidDate = migratedPaidDate;
-      let effectivePaidUptoStr = origLoanDateStr;
+      let effectivePaidUptoStr = (migratedPaidDate && migratedPaidDate > origLoanDateStr)
+        ? migratedPaidDate
+        : origLoanDateStr;
 
       if (historyList.length > 0) {
+        const sortedHistory = [...historyList].sort((a, b) => {
+          const da = String(a.payment_date || a.transaction_date || (a.created_at ? a.created_at.split('T')[0] : '')).slice(0, 10);
+          const db = String(b.payment_date || b.transaction_date || (b.created_at ? b.created_at.split('T')[0] : '')).slice(0, 10);
+          if (da !== db) return da.localeCompare(db);
+          return (Number(a.id) || 0) - (Number(b.id) || 0);
+        });
         let coveredBaseStr = origLoanDateStr;
-        for (const rec of historyList) {
+        for (const rec of sortedHistory) {
           const recDateRaw =
             rec.payment_date ||
             rec.transaction_date ||
@@ -7442,14 +7449,21 @@
             lastPaidDate = recDate;
           }
 
+          // 1. வட்டி கட்டிய தேதி (recDate) எப்போதும் குறைந்தபட்சம் அன்று வரை கவர் ஆகும்
+          if (recDate && recDate > effectivePaidUptoStr) {
+            effectivePaidUptoStr = recDate;
+          }
+
+          // 2. explicit interest_paid_upto இருந்தால் அதையும் ஒப்பிடுதல்
           const explicitUpto = rec.interest_paid_upto || rec.paid_upto_date || null;
           if (explicitUpto) {
             const uptoStr = String(explicitUpto).slice(0, 10);
             if (uptoStr > effectivePaidUptoStr) effectivePaidUptoStr = uptoStr;
-            coveredBaseStr = uptoStr;
+            coveredBaseStr = effectivePaidUptoStr;
             continue;
           }
 
+          // 3. முதல் முறை Min Days கவர் ஆகியிருந்தால் (recDate-ஐ விடப் பின்பு இருந்தால் மட்டும்) அதை எடுத்தல்
           const recDays = parseInt(rec.days_calculated || rec.days || 0);
           if (recDays > 0) {
             const startAnchor = (coveredBaseStr > origLoanDateStr) ? coveredBaseStr : origLoanDateStr;
@@ -7459,14 +7473,9 @@
             if (coveredUntilStr > effectivePaidUptoStr) {
               effectivePaidUptoStr = coveredUntilStr;
             }
-            coveredBaseStr = coveredUntilStr;
-          } else if (recDate && recDate > effectivePaidUptoStr) {
-            effectivePaidUptoStr = recDate;
-            coveredBaseStr = recDate;
           }
+          coveredBaseStr = effectivePaidUptoStr;
         }
-      } else if (migratedPaidDate && migratedPaidDate > origLoanDateStr) {
-        effectivePaidUptoStr = migratedPaidDate;
       }
 
       const hasPaidAfterLoanDate = Boolean(lastPaidDate && lastPaidDate > origLoanDateStr);
@@ -7807,7 +7816,6 @@
       renderCart();
       closeLoanRepaymentModal();
     }
-
     // 🔄 HQ: நிலுவையில் உள்ள Loan-to-GP கோரிக்கைகளை ஏற்றுதல்
     async function loadPendingLoanToGpHQ() {
       const section = document.getElementById('hqLoanToGpSection');

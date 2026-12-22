@@ -13814,6 +13814,8 @@
           exStatus = "APPROVED";
         } else if (r.otp_exemption_status === 'REQUESTED') {
           exStatus = "WAITING_HQ";
+        } else if (r.ltv_status === 'APPROVED' || r.deviation_status === 'APPROVED') {
+          exStatus = "NONE"; // 🔓 LTV அப்ரூவல் ஆனதும் பூட்டைத் திறக்கவும்
         } else if (r.draft_exemption_status && r.draft_exemption_status !== 'NONE') {
           exStatus = r.draft_exemption_status;
         } else if (r.status === 'WAITING_HQ') {
@@ -13849,6 +13851,10 @@
           }
           if (exStatus === 'APPROVED' && cur.exemption_status !== 'APPROVED') {
             cur.exemption_status = 'APPROVED';
+            changed = true;
+          } else if (exStatus === 'NONE' && cur.exemption_status === 'WAITING_HQ') {
+            // 🔓 HQ ஒப்புதல் முடிந்ததும் WAITING_HQ பூட்டை ரீலீஸ் செய்தல்
+            cur.exemption_status = 'NONE';
             changed = true;
           } else if (
             exStatus === 'WAITING_HQ' &&

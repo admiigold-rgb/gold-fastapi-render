@@ -2225,6 +2225,13 @@ def settle_with_otp(data: SettleWithOtpPayload):
         if not out or out.get("status") != "success":
             raise RuntimeError(f"பரிவர்த்தனை முடிவு கிடைக்கவில்லை: {out}")
 
+        settled_vid = out.get("visit_id")
+        if settled_vid and not out.get("idempotent_replay"):
+            try:
+                supabase.table("mg_customer_visits").update({"draft_cart_json": None}).eq("id", int(settled_vid)).execute()
+            except Exception:
+                pass
+
         warnings_list = []
         if not out.get("idempotent_replay"):
             for inc_kw in (out.get("pending_incentives") or []):
@@ -13435,12 +13442,84 @@ def get_approved_loan_to_gp_for_customer(customer_id: int, branch_id: int = 0):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.post("/api/visit/{visit_id}/save-draft")
+def save_visit_draft_cart(visit_id: int, data: dict):
+    try:
+        v_res = (
+            supabase.table("mg_customer_visits")
+            .select("id, status")
+            .eq("id", visit_id)
+            .limit(1)
+            .execute()
+        )
+        if not v_res.data:
+            raise HTTPException(status_code=404, detail="வருகைப் பதிவு கிடைக்கவில்லை.")
+        curr_st = str(v_res.data[0].get("status") or "").upper()
+        if curr_st in ("PENDING_HQ", "VERIFIED", "CANCELLED"):
+            raise HTTPException(status_code=409, detail="இந்த வருகை ஏற்கனவே முடிந்துவிட்டது அல்லது ரத்து செய்யப்பட்டுள்ளது.")
+
+        draft_obj = {
+            "cart": data.get("cart") or [],
+            "ornaments": data.get("ornaments") or [],
+            "exemption_status": str(data.get("exemption_status") or "NONE").strip().upper(),
+            "bank_transfer_id": data.get("bank_transfer_id"),
+            "bank_status": str(data.get("bank_status") or "NONE").strip().upper(),
+            "pay_cash": float(data.get("pay_cash") or 0),
+            "pay_bank": float(data.get("pay_bank") or 0),
+            "selected_mode": str(data.get("selected_mode") or "FULL_CASH").strip().upper(),
+            "saved_at": str(data.get("saved_at") or "").strip(),
+            "updated_at": datetime.now(IST).isoformat()
+        }
+
+        supabase.table("mg_customer_visits").update({
+            "draft_cart_json": draft_obj
+        }).eq("id", visit_id).execute()
+
+        return {"status": "success", "message": "கூடை விவரங்கள் பாதுகாப்பாகச் சேமிக்கப்பட்டன."}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Draft சேமிப்புப் பிழை: {str(e)}")
+
+
+@app.get("/api/visit/{visit_id}/draft")
+def get_visit_draft_cart(visit_id: int):
+    try:
+        v_res = (
+            supabase.table("mg_customer_visits")
+            .select("id, status, otp_exemption_status, otp_exempted, draft_cart_json")
+            .eq("id", visit_id)
+            .limit(1)
+            .execute()
+        )
+        if not v_res.data:
+            raise HTTPException(status_code=404, detail="வருகைப் பதிவு கிடைக்கவில்லை.")
+        row = v_res.data[0]
+        draft = row.get("draft_cart_json") or {}
+        if isinstance(draft, str):
+            try:
+                draft = json.loads(draft)
+            except Exception:
+                draft = {}
+        return {
+            "status": "success",
+            "visit_status": row.get("status"),
+            "otp_exemption_status": row.get("otp_exemption_status"),
+            "otp_exempted": bool(row.get("otp_exempted")),
+            "draft": draft if isinstance(draft, dict) else {}
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Draft மீட்டெடுப்புப் பிழை: {str(e)}")
+
+
 @app.get("/api/branch/{branch_id}/pending-holds")
 def get_branch_pending_holds(branch_id: int):
     try:
         rows = (
             supabase.table("mg_customer_visits")
-            .select("id, customer_id, branch_id, status, audit_status, purpose, created_at")
+            .select("id, customer_id, branch_id, status, audit_status, purpose, otp_exemption_status, otp_exempted, draft_cart_json, created_at")
             .eq("branch_id", branch_id)
             .in_("status", ["IN_PROGRESS", "HOLD", "WAITING_HQ"])
             .order("id", desc=True)
@@ -13456,6 +13535,27 @@ def get_branch_pending_holds(branch_id: int):
             c = c_map.get(r.get("customer_id"), {})
             r["customer_name"] = c.get("name", f"Customer #{r.get('customer_id')}")
             r["customer_mobile"] = c.get("mobile", "-")
+
+            draft = r.pop("draft_cart_json", None) or {}
+            if isinstance(draft, str):
+                try:
+                    draft = json.loads(draft)
+                except Exception:
+                    draft = {}
+            draft_cart = draft.get("cart") if isinstance(draft, dict) else []
+            if not isinstance(draft_cart, list):
+                draft_cart = []
+
+            r["has_draft_cart"] = len(draft_cart) > 0
+            r["draft_item_count"] = len(draft_cart)
+            r["draft_exemption_status"] = draft.get("exemption_status") if isinstance(draft, dict) else None
+            r["draft_bank_transfer_id"] = draft.get("bank_transfer_id") if isinstance(draft, dict) else None
+            r["draft_bank_status"] = draft.get("bank_status") if isinstance(draft, dict) else None
+            r["draft_selected_mode"] = draft.get("selected_mode") if isinstance(draft, dict) else None
+            r["draft_pay_cash"] = float(draft.get("pay_cash") or 0) if isinstance(draft, dict) else 0
+            r["draft_pay_bank"] = float(draft.get("pay_bank") or 0) if isinstance(draft, dict) else 0
+            r["draft_saved_at"] = draft.get("saved_at") if isinstance(draft, dict) else None
+
             # Loan-to-GP கோரிக்கை உள்ளதா எனச் சரிபார்த்தல்
             gp_req = (
                 supabase.table("mg_loan_to_gp_requests")

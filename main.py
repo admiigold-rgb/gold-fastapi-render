@@ -13638,6 +13638,27 @@ def get_branch_pending_holds(branch_id: int):
             )
             r["gp_req_status"] = gp_req[0]["status"] if gp_req else None
             r["gp_loan_no"] = gp_req[0]["loan_no"] if gp_req else None
+            # 🔓 LTV Deviation அப்ரூவல் ஆனதா எனச் சரிபார்த்து WAITING_HQ பூட்டை ரீலீஸ் செய்தல்
+            r["ltv_status"] = None
+            try:
+                ltv_req = (
+                    supabase.table("mg_loan_deviation_approvals")
+                    .select("*")
+                    .eq("customer_id", r.get("customer_id"))
+                    .eq("branch_id", branch_id)
+                    .order("id", desc=True)
+                    .limit(1)
+                    .execute()
+                    .data or []
+                )
+                if ltv_req:
+                    ltv_st = str(ltv_req[0].get("status") or ltv_req[0].get("approval_status") or "").strip().upper()
+                    r["ltv_status"] = ltv_st
+                    if ltv_st in ("APPROVED", "REJECTED") and final_ex_st == "WAITING_HQ":
+                        if r.get("otp_exemption_status") != "REQUESTED" and r.get("gp_req_status") != "PENDING":
+                            r["draft_exemption_status"] = "NONE"
+            except Exception:
+                pass
         return {"status": "success", "data": rows}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

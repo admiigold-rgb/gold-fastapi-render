@@ -7419,17 +7419,29 @@
       const minDays = schemeObj?.min_interest_days || 7;
 
       // வரலாறு அல்லது மைக்ரேஷன் வழியாக ஏற்றப்பட்ட last_interest_paid_date உள்ளதா எனச் சரிபார்த்தல்
-      const rawMigratedDate =
-        loan.last_interest_paid_date ||
-        loan.interest_paid_upto ||
-        loan.last_paid_date ||
-        null;
-      const migratedPaidDate = rawMigratedDate ? String(rawMigratedDate).slice(0, 10) : null;
+      // வரலாறு அல்லது மைக்ரேஷன் வழியாக ஏற்றப்பட்ட last_interest_paid_date உள்ளதா எனச் சரிபார்த்தல்
+      const rawMigratedDate = [
+        loan.last_interest_paid_date,
+        loan.interest_paid_upto,
+        loan.paid_upto_date,
+        loan.last_paid_date
+      ]
+        .filter(v => v && /^\d{4}-\d{2}-\d{2}/.test(String(v)))
+        .map(v => String(v).slice(0, 10))
+        .sort()
+        .pop() || null;
+      const migratedPaidDate = rawMigratedDate;
 
       let lastPaidDate = migratedPaidDate;
       let effectivePaidUptoStr = (migratedPaidDate && migratedPaidDate > origLoanDateStr)
         ? migratedPaidDate
         : origLoanDateStr;
+
+      // கடன் ஆரம்பத் தேதியிலிருந்து குறைந்தபட்ச வட்டி நாட்கள் (minDays) கவர் ஆகும் கடைசி தேதி
+      const minDaysNum = parseInt(minDays, 10) || 7;
+      const minCoveredDt = new Date(origLoanDateStr + 'T00:00:00Z');
+      minCoveredDt.setUTCDate(minCoveredDt.getUTCDate() + minDaysNum);
+      const minCoveredUntilStr = minCoveredDt.toISOString().slice(0, 10);
 
       if (historyList.length > 0) {
         const sortedHistory = [...historyList].sort((a, b) => {
@@ -7464,7 +7476,7 @@
           }
 
           // 3. முதல் முறை Min Days கவர் ஆகியிருந்தால் (recDate-ஐ விடப் பின்பு இருந்தால் மட்டும்) அதை எடுத்தல்
-          const recDays = parseInt(rec.days_calculated || rec.days || 0);
+          const recDays = parseInt(rec.days_calculated || rec.days || 0, 10);
           if (recDays > 0) {
             const startAnchor = (coveredBaseStr > origLoanDateStr) ? coveredBaseStr : origLoanDateStr;
             const coveredUntilDt = new Date(startAnchor + 'T00:00:00Z');
@@ -7475,6 +7487,11 @@
             }
           }
           coveredBaseStr = effectivePaidUptoStr;
+        }
+      } else if (migratedPaidDate && migratedPaidDate > origLoanDateStr) {
+        // மைக்ரேஷன் காரணமாக history காலியாக இருந்தாலும், முதல் கட்டணம் minDays-க்குள் கட்டியிருந்தால் minDays வரை கவர் ஆகும்
+        if (minCoveredUntilStr > effectivePaidUptoStr) {
+          effectivePaidUptoStr = minCoveredUntilStr;
         }
       }
 

@@ -4269,23 +4269,40 @@
       saveActiveSessionToStorage();
     }
 
+    function clearLtvDeviationBanner() {
+      window.activeApprovedDeviationData = null;
+      window.currentApprovedDeviationId = null;
+    
+      document.querySelectorAll('[id*="deviation"], [id*="Deviation"]').forEach(el => {
+        const txt = (el.innerText || '');
+        if (txt.includes('LTV Deviation') || txt.includes('Add to Cart')) {
+          el.classList.add('hidden');
+          el.style.display = 'none';
+        }
+      });
+    }
+
     function resetCustomer() {
       toggleDraftLockMode(false); // 🔓 அடுத்த வாடிக்கையாளருக்கு லாக் ரத்து செய்யப்படுகிறது
       activeCustomer = null;
+      window._loansLoadedForCustId = null;
+      customerActiveLoansCache = [];
       localStorage.removeItem('active_counter_session');
       activeVisitId = null;
       ornamentList = [];
       cartItems = [];
-      selectedMode = "FULL_CASH"; // 👈 அடுத்த வாடிக்கையாளருக்கு இயல்புநிலை கட்டண முற
+      selectedMode = "FULL_CASH"; // 👈 அடுத்த வாடிக்கையாளருக்கு இயல்புநிலை கட்டண முறை
       window.currentActiveExemptionStatus = "NONE";
       window.currentActiveBankTransferId = null;
       window.currentActiveBankStatus = "NONE";
       renderOrnamentsTable();
       renderCart();
       document.getElementById('activeCustomerSection').classList.add('hidden');
+      document.getElementById('searchResults')?.classList.add('hidden');
       document.getElementById('searchSection').classList.remove('hidden');
       document.getElementById('rdFormSection')?.classList.add('hidden');
       document.getElementById('siFormSection')?.classList.add('hidden');
+      if (typeof clearLtvDeviationBanner === 'function') clearLtvDeviationBanner();
     }
 
     // ========================================================

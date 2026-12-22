@@ -3285,7 +3285,9 @@
           ornaments: ornamentList,
           is_locked: isDraftLocked,
           selected_mode: selectedMode,
-          exemption_status: window.currentActiveExemptionStatus || "NONE"
+          exemption_status: window.currentActiveExemptionStatus || "NONE",
+          bank_transfer_id: window.currentActiveBankTransferId || null,
+          bank_status: window.currentActiveBankStatus || "NONE"
         };
         localStorage.setItem('active_counter_session', JSON.stringify(sessionData));
       } catch (e) {
@@ -3333,12 +3335,34 @@
         cartItems = target.cart || [];
         ornamentList = target.ornaments || [];
         selectedMode = target.selected_mode || "FULL_CASH";
-        window.currentActiveExemptionStatus = target.exemption_status || "NONE";
+        window.currentActiveBankTransferId = target.bank_transfer_id || null;
+        window.currentActiveBankStatus = target.bank_status || "NONE";
 
         applyActiveCustomerCardUI(activeCustomer);
 
         document.getElementById('searchSection').classList.add('hidden');
         document.getElementById('activeCustomerSection').classList.remove('hidden');
+
+        if (target.bank_transfer_id && target.bank_status !== 'APPROVED') {
+          try {
+            const btRes = await fetch(`/api/bank/transfer-status/${target.bank_transfer_id}?t=${Date.now()}`);
+            if (btRes.ok) {
+              const btData = await btRes.json();
+              const btSt = String(btData.transfer_status || '').toUpperCase();
+              if (btSt === 'APPROVED') {
+                target.bank_status = 'APPROVED';
+                if (target.exemption_status === 'WAITING_BANK_HQ') {
+                  target.exemption_status = 'BANK_APPROVED';
+                }
+              } else if (btSt === 'REJECTED') {
+                target.bank_status = 'REJECTED';
+                if (target.exemption_status === 'WAITING_BANK_HQ' || target.exemption_status === 'BANK_APPROVED') {
+                  target.exemption_status = 'NONE';
+                }
+              }
+            }
+          } catch (btErr) {}
+        }
 
         renderOrnamentsTable();
         renderCart();
@@ -4532,8 +4556,23 @@
                 }
                 if (dbDraft.pay_cash !== undefined) target.pay_cash = dbDraft.pay_cash;
                 if (dbDraft.pay_bank !== undefined) target.pay_bank = dbDraft.pay_bank;
-                if (dbDraft.bank_transfer_id) target.bank_transfer_id = dbDraft.bank_transfer_id;
-                if (dbDraft.bank_status) target.bank_status = dbDraft.bank_status;
+                if (dbDraft.bank_transfer_id && !target.bank_transfer_id) {
+                  target.bank_transfer_id = dbDraft.bank_transfer_id;
+                }
+                const liveBankSt = String(dJson.bank_status || dbDraft.bank_status || '').toUpperCase();
+                if (liveBankSt === 'APPROVED' || target.bank_status === 'APPROVED') {
+                  target.bank_status = 'APPROVED';
+                  if (target.exemption_status === 'WAITING_BANK_HQ') {
+                    target.exemption_status = 'BANK_APPROVED';
+                  }
+                } else if (liveBankSt === 'REJECTED') {
+                  target.bank_status = 'REJECTED';
+                  if (target.exemption_status === 'WAITING_BANK_HQ' || target.exemption_status === 'BANK_APPROVED') {
+                    target.exemption_status = 'NONE';
+                  }
+                } else if ((!target.bank_status || target.bank_status === 'NONE') && liveBankSt) {
+                  target.bank_status = liveBankSt;
+                }
               }
               if (dJson.otp_exempted === true) {
                 target.exemption_status = 'APPROVED';
@@ -5084,72 +5123,92 @@
         const el = document.getElementById(id);
         if (el) el.value = 0;
       });
+
+      // வங்கி ஒப்புதல் இருந்தால், பட்டன் மாறும் முன்பே நேரடி நிலையைச் சரிபார்த்தல்
+      if (window.currentActiveBankTransferId && window.currentActiveBankStatus !== 'APPROVED') {
+        try {
+          const btChk = await fetch(`/api/bank/transfer-status/${window.currentActiveBankTransferId}?t=${Date.now()}`);
+          if (btChk.ok) {
+            const btJson = await btChk.json();
+            const btSt = String(btJson.transfer_status || '').toUpperCase();
+            if (btSt === 'APPROVED') {
+              window.currentActiveBankStatus = 'APPROVED';
+              if (window.currentActiveExemptionStatus === 'WAITING_BANK_HQ') {
+                window.currentActiveExemptionStatus = 'BANK_APPROVED';
+              }
+              saveActiveSessionToStorage();
+            } else if (btSt === 'REJECTED') {
+              window.currentActiveBankStatus = 'REJECTED';
+              if (window.currentActiveExemptionStatus === 'WAITING_BANK_HQ' || window.currentActiveExemptionStatus === 'BANK_APPROVED') {
+                window.currentActiveExemptionStatus = 'NONE';
+              }
+              saveActiveSessionToStorage();
+            }
+          }
+        } catch (e) {}
+      }
       
       const modeToSet = defaultMode || selectedMode || 'FULL_CASH';
       if (typeof setPaymentMode === 'function') {
         setPaymentMode(modeToSet);
       }
       
-      // 3. சாளரத்தை (Modal) உடனடியாகத் திறத்தல்
-      const modalEl = document.getElementById('checkoutModal');
-      if (modalEl) {
-        modalEl.classList.remove('hidden');
-        modalEl.style.display = 'flex';
-      }
+    // 3. சாளரத்தை (Modal) உடனடியாகத் திறத்தல்
+    const modalEl = document.getElementById('checkoutModal');
+    if (modalEl) {
+      modalEl.classList.remove('hidden');
+      modalEl.style.display = 'flex';
+    }
 
-      // 4. இந்த வருகைக்கு ஏற்கனவே OTP விலக்கு / தள்ளுபடி ஒப்புதல் கிடைத்துள்ளதா எனச் சரிபார்த்தல்
-      let isAlreadyApproved = (window.currentActiveExemptionStatus === 'APPROVED');
+    // 4. இந்த வருகைக்கு ஏற்கனவே OTP விலக்கு / தள்ளுபடி ஒப்புதல் கிடைத்துள்ளதா எனச் சரிபார்த்தல்
+    let isAlreadyApproved = (window.currentActiveExemptionStatus === 'APPROVED');
 
-      if (!isAlreadyApproved && activeVisitId) {
-        try {
-          const res = await fetch(`/api/otp/exemption-status?visit_id=${activeVisitId}`);
-          const data = await res.json();
-          if (data.data?.otp_exempted === true) {
-            isAlreadyApproved = true;
-            window.currentActiveExemptionStatus = 'APPROVED';
-            saveActiveSessionToStorage();
-          }
-        } catch(e) {}
-      }
-
-      const rebateItem = (cartItems || []).find(item => item.rebate_req_id);
-      if (!isAlreadyApproved && rebateItem) {
-        try {
-          const rRes = await fetch(`/api/rebate/status/${rebateItem.rebate_req_id}`);
-          const rData = await rRes.json();
-          if (rData.approval_status === 'APPROVED') {
-            isAlreadyApproved = true;
-            window.currentActiveExemptionStatus = 'APPROVED';
-            saveActiveSessionToStorage();
-          }
-        } catch(e) {}
-      }
-
-      // 5. ஒப்புதல் கிடைத்திருந்தால் உடனடியாக நிறைவு செய்யும் பட்டனைக் காட்டுதல்
-      // 5. ஒப்புதல் (OTP விலக்கு / தள்ளுபடி) கிடைத்திருந்தால் நிறைவு செய்யும் பட்டனைக் காட்டி ஃப்ரீஸ் செய்தல்
-      if (isAlreadyApproved) {
-        if (btnExempt) btnExempt.classList.add('hidden');
-        if (btnOtp) {
-          btnOtp.innerText = "✓ ஒப்புதலுடன் நிறைவு செய் (Complete)";
-          btnOtp.style.backgroundColor = "#059669";
-          btnOtp.style.color = "#ffffff";
-          btnOtp.className = "px-5 py-2.5 rounded-xl text-xs font-black shadow-md cursor-pointer";
-          btnOtp.onclick = () => {
-            if (!validatePaymentAndDenomMatch()) return;
-            closeCheckoutModal();
-            confirmSettleWithOtp(true);
-          };
+    if (!isAlreadyApproved && activeVisitId) {
+      try {
+        const res = await fetch(`/api/otp/exemption-status?visit_id=${activeVisitId}`);
+        const data = await res.json();
+        if (data.data?.otp_exempted === true) {
+          isAlreadyApproved = true;
+          window.currentActiveExemptionStatus = 'APPROVED';
+          saveActiveSessionToStorage();
         }
-      }
+      } catch(e) {}
+    }
 
-      // 🔒 வங்கி ஒப்புதல் (BANK_APPROVED) முடிந்த கணக்குகளுக்கு மட்டுமே ஃப்ரீஸ் தொடருதல்
-      if (
-        window.currentActiveExemptionStatus === 'BANK_APPROVED' ||
-        window.currentActiveBankStatus === 'APPROVED'
-      ) {
-        if (typeof setCheckoutFinalStepFreeze === 'function') {
-          setCheckoutFinalStepFreeze(true);
+    const rebateItem = (cartItems || []).find(item => item.rebate_req_id);
+    if (!isAlreadyApproved && rebateItem) {
+      try {
+        const rRes = await fetch(`/api/rebate/status/${rebateItem.rebate_req_id}`);
+        const rData = await rRes.json();
+        if (rData.approval_status === 'APPROVED') {
+          isAlreadyApproved = true;
+          window.currentActiveExemptionStatus = 'APPROVED';
+          saveActiveSessionToStorage();
         }
+      } catch(e) {}
+    }
+
+    // 5. ஒப்புதல் (OTP விலக்கு / தள்ளுபடி) கிடைத்திருந்தால் நிறைவு செய்யும் பட்டனைக் காட்டி ஃப்ரீஸ் செய்தல்
+    const bValAfter = parseFloat(document.getElementById('pay_bank')?.value) || 0;
+    if (isAlreadyApproved && !(bValAfter > 0 && window.currentActiveBankStatus !== 'APPROVED')) {
+      if (btnExempt) btnExempt.classList.add('hidden');
+      if (btnOtp) {
+        btnOtp.innerText = "✓ ஒப்புதலுடன் நிறைவு செய் (Complete)";
+        btnOtp.style.backgroundColor = "#059669";
+        btnOtp.style.color = "#ffffff";
+        btnOtp.className = "px-5 py-2.5 rounded-xl text-xs font-black shadow-md cursor-pointer";
+        btnOtp.onclick = () => {
+          if (!validatePaymentAndDenomMatch()) return;
+          closeCheckoutModal();
+          confirmSettleWithOtp(true);
+        };
+      }
+    }
+
+    // 🔒 வங்கி ஒப்புதல் உண்மையாகவே APPROVED ஆன கணக்குகளுக்கு மட்டுமே ஃப்ரீஸ் தொடருதல்
+    if (window.currentActiveBankStatus === 'APPROVED') {
+      if (typeof setCheckoutFinalStepFreeze === 'function') {
+        setCheckoutFinalStepFreeze(true);
       }
     }
     function setPaymentMode(mode) {
@@ -13744,6 +13803,21 @@
             cur.draft_item_count = r.draft_item_count || 0;
             changed = true;
           }
+          if (r.draft_bank_transfer_id && !cur.bank_transfer_id) {
+            cur.bank_transfer_id = r.draft_bank_transfer_id;
+            changed = true;
+          }
+          if (r.draft_bank_status === 'APPROVED' && cur.bank_status !== 'APPROVED') {
+            cur.bank_status = 'APPROVED';
+            if (cur.exemption_status === 'WAITING_BANK_HQ') {
+              cur.exemption_status = 'BANK_APPROVED';
+            }
+            changed = true;
+          }
+          if (exStatus === 'BANK_APPROVED' && cur.exemption_status !== 'APPROVED' && cur.exemption_status !== 'BANK_APPROVED') {
+            cur.exemption_status = 'BANK_APPROVED';
+            changed = true;
+          }
           if (exStatus === 'APPROVED' && cur.exemption_status !== 'APPROVED') {
             cur.exemption_status = 'APPROVED';
             changed = true;
@@ -13792,7 +13866,6 @@
       console.error("Pending holds restore error:", e);
     }
   }
-
   async function hydrateActiveCustomerProfile(customerId, fallbackCustomer) {
     try {
       const res = await fetch(`/api/customer/${customerId}/profile?t=${Date.now()}`);

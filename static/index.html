@@ -4261,41 +4261,143 @@
     // ⏸️ மேம்படுத்தப்பட்ட ஆட்டோ-ஹோல்ட், பேட்ஜ் ஸ்டேட்டஸ் & லாக்
     // ========================================================
     // 1. நடப்பு வாடிக்கையாளரை நிறுத்தி வைத்தல் (Quota Safe)
-    function holdCurrentCustomerDraft(exemptionStatus = "NONE") {
+    function _stripHeavyPhotosForLocalStorage(obj) {
+      if (Array.isArray(obj)) return obj.map(_stripHeavyPhotosForLocalStorage);
+      if (obj && typeof obj === 'object') {
+        const copy = {};
+        for (const [k, v] of Object.entries(obj)) {
+          if (typeof v === 'string' && v.startsWith('data:image') && v.length > 500) {
+            copy[k] = null;
+          } else {
+            copy[k] = _stripHeavyPhotosForLocalStorage(v);
+          }
+        }
+        return copy;
+      }
+      return obj;
+    }
+
+    function _safeApplyCustomerCard(cust) {
+      if (typeof applyActiveCustomerCardUI === 'function') {
+        applyActiveCustomerCardUI(cust);
+        return;
+      }
+      document.getElementById('cardName').innerText = cust.name || '-';
+      document.getElementById('cardMobile').innerText = cust.mobile || '-';
+      document.getElementById('cardRelation').innerText = (cust.relation_type || 'உறவினர்') + ": " + (cust.guardian_name || '-');
+      document.getElementById('cardProofNo').innerText = cust.id_proof_no || '-';
+      document.getElementById('cardAddress').innerText = cust.address || 'முகவரி இல்லை';
+
+      const imgElem = document.getElementById('cardCustomerImg');
+      const placeholder = document.getElementById('cardCustomerPlaceholder');
+      if (cust.customer_photo) {
+        imgElem.src = cust.customer_photo;
+        imgElem.classList.remove('hidden');
+        placeholder.classList.add('hidden');
+      } else {
+        imgElem.classList.add('hidden');
+        placeholder.classList.remove('hidden');
+      }
+
+      const badge = document.getElementById('cardKycBadge');
+      if (badge) {
+        const kycVal = cust.kyc_status || 'PENDING';
+        badge.innerText = kycVal;
+        badge.className = (kycVal === 'VERIFIED')
+          ? "text-[10px] px-2 py-0.5 rounded font-black bg-emerald-100 text-emerald-800 border border-emerald-300"
+          : "text-[10px] px-2 py-0.5 rounded font-black bg-amber-100 text-amber-900 border border-yellow-300";
+      }
+    }
+
+    // 1. நடப்பு வாடிக்கையாளரை நிறுத்தி வைத்தல் (DB Draft Backup + Quota Safe)
+    async function holdCurrentCustomerDraft(exemptionStatus = "NONE") {
       if (!activeCustomer || !activeCustomer.id) {
         return alert("நிறுத்தி வைப்பதற்கு செயலில் உள்ள வாடிக்கையாளர் இல்லை.");
       }
 
+      if (!activeVisitId && (cartItems.length > 0 || exemptionStatus !== "NONE") && typeof ensureActiveVisitId === 'function') {
+        try { await ensureActiveVisitId(); } catch (e) {}
+      }
+
       const cVal = parseFloat(document.getElementById('pay_cash')?.value) || 0;
       const bVal = parseFloat(document.getElementById('pay_bank')?.value) || 0;
+      const savedAtStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const activeBankTxnId = window.currentActiveBankTransferId || null;
+      const activeBankSt = window.currentActiveBankStatus || "NONE";
 
       const lightCustomer = { ...activeCustomer };
       delete lightCustomer.customer_photo;
       delete lightCustomer.signature_photo;
       delete lightCustomer.id_proof_photo;
 
+      // Supabase-ல் முழுக் கூடை (GP, SI, LTV + படங்கள்) பாதுகாப்பாகச் சேமித்தல்
+      let savedToDb = false;
+      if (activeVisitId) {
+        try {
+          const saveRes = await fetch(`/api/visit/${activeVisitId}/save-draft`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              cart: cartItems,
+              ornaments: ornamentList,
+              exemption_status: exemptionStatus,
+              bank_transfer_id: activeBankTxnId,
+              bank_status: activeBankSt,
+              pay_cash: cVal,
+              pay_bank: bVal,
+              selected_mode: selectedMode,
+              saved_at: savedAtStr
+            })
+          });
+          savedToDb = saveRes.ok;
+          if (!saveRes.ok && cartItems.length > 0) {
+            console.warn("Draft DB save failed:", saveRes.status);
+          }
+        } catch (err) {
+          console.warn("Draft DB save network error:", err);
+        }
+      }
+
+      if (!savedToDb && cartItems.length > 0) {
+        alert("⚠️ எச்சரிக்கை: கூடை விவரங்களை சர்வரில் சேமிக்க முடியவில்லை. தயவுசெய்து பக்கத்தை Logout/Reload செய்ய வேண்டாம்.");
+      }
+
+      const localCart = savedToDb ? _stripHeavyPhotosForLocalStorage(cartItems) : [...cartItems];
       const draftSession = {
         customer: lightCustomer,
         visit_id: activeVisitId,
-        cart: [...cartItems],
+        cart: localCart,
         ornaments: [...ornamentList],
-        saved_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        exemption_status: exemptionStatus, // NONE | WAITING_HQ | APPROVED
-        bank_transfer_id: window.currentActiveBankTransferId || null,
-        bank_status: window.currentActiveBankStatus || "NONE",
+        draft_item_count: cartItems.length,
+        has_db_draft: savedToDb && cartItems.length > 0,
+        _photos_stripped_local: savedToDb && cartItems.length > 0,
+        saved_at: savedAtStr,
+        exemption_status: exemptionStatus, // NONE | WAITING_HQ | APPROVED | WAITING_BANK_HQ | BANK_APPROVED
+        bank_transfer_id: activeBankTxnId,
+        bank_status: activeBankSt,
         pay_cash: cVal,
         pay_bank: bVal,
         selected_mode: selectedMode
       };
 
+      let drafts = JSON.parse(localStorage.getItem('counter_held_drafts') || "[]");
+      drafts = drafts.filter(d => Number(d.customer?.id) !== Number(activeCustomer.id));
+      drafts.push(draftSession);
+
       try {
-        let drafts = JSON.parse(localStorage.getItem('counter_held_drafts') || "[]");
-        drafts = drafts.filter(d => d.customer.id !== activeCustomer.id);
-        drafts.push(draftSession);
         localStorage.setItem('counter_held_drafts', JSON.stringify(drafts));
       } catch (err) {
-        localStorage.removeItem('counter_held_drafts');
-        localStorage.setItem('counter_held_drafts', JSON.stringify([draftSession]));
+        // Quota நிரம்பினாலும் மற்ற வாடிக்கையாளர்களின் ஹோல்டுகளை அழிக்காமல் படங்களை மட்டும் நீக்கிச் சேமித்தல்
+        const slimDrafts = drafts.map(d => ({
+          ...d,
+          cart: _stripHeavyPhotosForLocalStorage(d.cart || []),
+          _photos_stripped_local: true
+        }));
+        try {
+          localStorage.setItem('counter_held_drafts', JSON.stringify(slimDrafts));
+        } catch (err2) {
+          console.warn("Local draft storage skipped:", err2);
+        }
       }
 
       toggleDraftLockMode(false);
@@ -4304,6 +4406,7 @@
       activeVisitId = null;
       window.currentActiveBankTransferId = null;
       window.currentActiveBankStatus = "NONE";
+      window.currentActiveExemptionStatus = "NONE";
       cartItems = [];
       ornamentList = [];
       renderOrnamentsTable();
@@ -4313,6 +4416,7 @@
 
       renderHeldDraftsBar();
     }
+
     // 2. மேலே உள்ள மஞ்சள் பட்டையில் வாடிக்கையாளர் நிலையைப் புதுப்பித்தல்
     function renderHeldDraftsBar() {
       const container = document.getElementById('heldDraftsContainer');
@@ -4332,6 +4436,10 @@
 
       drafts.forEach(d => {
         const isWaitingHq = (d.exemption_status === 'WAITING_BANK_HQ' || d.exemption_status === 'WAITING_HQ');
+        const itemCnt = Number(d.draft_item_count || (d.cart ? d.cart.length : 0));
+        const cartChip = itemCnt > 0
+          ? `<span class="text-[10px] bg-purple-100 text-purple-900 border border-purple-300 px-1.5 py-0.5 rounded font-black">🛒 ${itemCnt}</span>`
+          : '';
 
         let statusBadgeHtml = '';
         if (d.exemption_status === 'WAITING_BANK_HQ') {
@@ -4350,7 +4458,6 @@
         btn.type = 'button';
 
         if (isWaitingHq) {
-          // 🔒 தலைமையக ஒப்புதல் / மறுப்பு வரும் வரை பட்டனை முடக்கி வைத்தல்
           btn.disabled = true;
           btn.title = "தலைமையகம் அனுமதி அல்லது மறுப்பு தெரிவித்த பின்னரே இதைத் திறக்க முடியும்.";
           btn.className = "flex items-center gap-2 px-3 py-1.5 bg-slate-100 border-2 border-slate-300 rounded-xl text-xs font-black text-slate-500 opacity-70 cursor-not-allowed";
@@ -4359,128 +4466,164 @@
           btn.onclick = () => restoreCustomerDraft(d.customer.id);
         }
 
-        btn.innerHTML = `<span>👤 ${d.customer.name}</span> ${statusBadgeHtml}`;
+        btn.innerHTML = `<span>👤 ${d.customer.name}</span> ${cartChip} ${statusBadgeHtml}`;
         badgesContainer.appendChild(btn);
       });
     }
-    // 3. நிறுத்தி வைக்கப்பட்ட வாடிக்கையாளரை மீட்டெடுத்தல் & லாக் செய்தல்
-    function restoreCustomerDraft(customerId) {
-      if (activeCustomer && activeCustomer.id) {
-        if (!confirm(`தற்போது திரையில் உள்ள ${activeCustomer.name} அவர்களின் விபரங்களை நிறுத்தி வைத்துவிட்டு, தேர்வு செய்த வாடிக்கையாளரைத் திறக்கவா?`)) {
+
+    // 3. நிறுத்தி வைக்கப்பட்ட வாடிக்கையாளரை மீட்டெடுத்தல் (முழு KYC + DB Cart + Race-Safe)
+    async function restoreCustomerDraft(customerId) {
+      if (window._isResumingDraft) return;
+      window._isResumingDraft = true;
+
+      try {
+        if (activeCustomer && activeCustomer.id) {
+          if (!confirm(`தற்போது திரையில் உள்ள ${activeCustomer.name} அவர்களின் விபரங்களை நிறுத்தி வைத்துவிட்டு, தேர்வு செய்த வாடிக்கையாளரைத் திறக்கவா?`)) {
+            return;
+          }
+          await holdCurrentCustomerDraft(window.currentActiveExemptionStatus || "NONE");
+        }
+
+        let drafts = JSON.parse(localStorage.getItem('counter_held_drafts') || "[]");
+        const target = drafts.find(d => Number(d.customer?.id) === Number(customerId));
+        if (!target) return alert("இந்த வாடிக்கையாளர் விபரம் கிடைக்கவில்லை.");
+
+        drafts = drafts.filter(d => Number(d.customer?.id) !== Number(customerId));
+        localStorage.setItem('counter_held_drafts', JSON.stringify(drafts));
+
+        activeCustomer = target.customer;
+        activeVisitId = target.visit_id;
+        cartItems = Array.isArray(target.cart) ? [...target.cart] : [];
+        ornamentList = Array.isArray(target.ornaments) ? [...target.ornaments] : [];
+        if (target.selected_mode) {
+          selectedMode = target.selected_mode;
+        }
+
+        _safeApplyCustomerCard(activeCustomer);
+        document.getElementById('searchSection').classList.add('hidden');
+        document.getElementById('activeCustomerSection').classList.remove('hidden');
+        renderHeldDraftsBar();
+
+        // 1) முழு KYC விபரங்கள், VERIFIED நிலை மற்றும் புகைப்படத்தை Supabase-ல் இருந்து மீட்டெடுத்தல்
+        const expectedId = activeCustomer.id;
+        if (expectedId && typeof hydrateActiveCustomerProfile === 'function') {
+          const fullCust = await hydrateActiveCustomerProfile(expectedId, activeCustomer);
+          if (!activeCustomer || Number(activeCustomer.id) !== Number(expectedId)) return;
+          activeCustomer = fullCust;
+          _safeApplyCustomerCard(activeCustomer);
+        }
+
+        // 2) Supabase-ல் சேமித்த முழுக் கூடை (GP, SI, LTV + படங்கள்) மீட்டெடுத்தல்
+        if (activeVisitId && (target.has_db_draft || target._photos_stripped_local || cartItems.length === 0)) {
+          try {
+            const dRes = await fetch(`/api/visit/${activeVisitId}/draft?t=${Date.now()}`);
+            if (dRes.ok) {
+              const dJson = await dRes.json();
+              if (!activeCustomer || Number(activeCustomer.id) !== Number(expectedId)) return;
+              const dbDraft = dJson.draft || {};
+              if (Array.isArray(dbDraft.cart) && dbDraft.cart.length > 0) {
+                cartItems = dbDraft.cart;
+                if (Array.isArray(dbDraft.ornaments) && dbDraft.ornaments.length > 0) {
+                  ornamentList = dbDraft.ornaments;
+                }
+                if (dbDraft.selected_mode) {
+                  target.selected_mode = dbDraft.selected_mode;
+                  selectedMode = dbDraft.selected_mode;
+                }
+                if (dbDraft.pay_cash !== undefined) target.pay_cash = dbDraft.pay_cash;
+                if (dbDraft.pay_bank !== undefined) target.pay_bank = dbDraft.pay_bank;
+                if (dbDraft.bank_transfer_id) target.bank_transfer_id = dbDraft.bank_transfer_id;
+                if (dbDraft.bank_status) target.bank_status = dbDraft.bank_status;
+              }
+              if (dJson.otp_exempted === true) {
+                target.exemption_status = 'APPROVED';
+              } else if (
+                target.exemption_status !== 'APPROVED' &&
+                target.exemption_status !== 'BANK_APPROVED' &&
+                dbDraft.exemption_status
+              ) {
+                target.exemption_status = dbDraft.exemption_status;
+              }
+            }
+          } catch (dErr) {
+            console.warn("Draft DB restore note:", dErr);
+          }
+        }
+
+        renderOrnamentsTable();
+        renderCart();
+        fetchAutoLoanNumber();
+        onSchemeSelected();
+        fetchAutoGpNumber();
+        fetchAutoGsNumber();
+        loadBranchSaleStock();
+        if (typeof loadCustomerActiveLoans === 'function') loadCustomerActiveLoans();
+
+        // 🔒 அடகு படிவம் மற்றும் "முடி / மாற்று" பட்டனை முடக்குதல்
+        toggleDraftLockMode(true);
+        window.currentActiveExemptionStatus = target.exemption_status || "NONE";
+        window.currentActiveBankTransferId = target.bank_transfer_id || null;
+        window.currentActiveBankStatus = target.bank_status || "NONE";
+        saveActiveSessionToStorage();
+
+        // கூடை காலியாக இருந்து (Loan-to-GP வருகை), HQ ஒப்புதல் பெற்றிருந்தால் GP தாவலைத் திறந்து Unlock செய்தல்
+        if (target.exemption_status === 'APPROVED' && (!cartItems || cartItems.length === 0)) {
+          toggleDraftLockMode(false);
+          if (typeof switchCounterActionPanel === 'function') {
+            switchCounterActionPanel('gp');
+          }
           return;
         }
-        holdCurrentCustomerDraft();
-      }
 
-      let drafts = JSON.parse(localStorage.getItem('counter_held_drafts') || "[]");
-      const target = drafts.find(d => d.customer.id === customerId);
-      if (!target) return alert("இந்த வாடிக்கையாளர் விபரம் கிடைக்கவில்லை.");
+        const savedSum = (parseFloat(target.pay_cash) || 0) + (parseFloat(target.pay_bank) || 0);
 
-      drafts = drafts.filter(d => d.customer.id !== customerId);
-      localStorage.setItem('counter_held_drafts', JSON.stringify(drafts));
+        if (target.exemption_status === 'APPROVED' && cartItems.length > 0) {
+          await openCheckoutModal(selectedMode);
 
-      activeCustomer = target.customer;
-      activeVisitId = target.visit_id;
-      cartItems = target.cart || [];
-      ornamentList = target.ornaments || [];
+          if (savedSum > 0 && Math.abs(savedSum - (currentNetAbs || 0)) <= 1) {
+            const pCash = document.getElementById('pay_cash');
+            const pBank = document.getElementById('pay_bank');
+            if (pCash) pCash.value = target.pay_cash;
+            if (pBank) pBank.value = target.pay_bank;
+            toggleBankSections();
+            calcDenom();
+          }
 
-      document.getElementById('cardName').innerText = activeCustomer.name;
-      document.getElementById('cardMobile').innerText = activeCustomer.mobile;
-      document.getElementById('cardRelation').innerText = (activeCustomer.relation_type || 'உறவினர்') + ": " + (activeCustomer.guardian_name || '-');
-      document.getElementById('cardProofNo').innerText = activeCustomer.id_proof_no || '-';
-      document.getElementById('cardAddress').innerText = activeCustomer.address || 'முகவரி இல்லை';
+          setCheckoutFinalStepFreeze(true);
 
-      const imgElem = document.getElementById('cardCustomerImg');
-      const placeholder = document.getElementById('cardCustomerPlaceholder');
-      if (activeCustomer.customer_photo) {
-        imgElem.src = activeCustomer.customer_photo;
-        imgElem.classList.remove('hidden');
-        placeholder.classList.add('hidden');
-      } else {
-        imgElem.classList.add('hidden');
-        placeholder.classList.remove('hidden');
-      }
+          const bValNow = parseFloat(document.getElementById('pay_bank')?.value) || 0;
+          if (!(bValNow > 0 && window.currentActiveBankStatus !== 'APPROVED')) {
+            const btnOtp = document.getElementById('btn_send_otp');
+            const btnExempt = document.getElementById('btnExemptOtpTrigger');
+            if (btnExempt) btnExempt.classList.add('hidden');
+            if (btnOtp) {
+              btnOtp.innerText = "✓ OTP விலக்குடன் நிறைவு செய் (Complete)";
+              btnOtp.style.backgroundColor = "#059669";
+              btnOtp.style.color = "#ffffff";
+              btnOtp.className = "px-5 py-2.5 rounded-xl text-xs font-black shadow-md cursor-pointer";
+              btnOtp.onclick = () => {
+                if (!validatePaymentAndDenomMatch()) return;
+                closeCheckoutModal();
+                confirmSettleWithOtp(true);
+              };
+            }
+          }
+        } else if (target.exemption_status === 'BANK_APPROVED' && cartItems.length > 0) {
+          await openCheckoutModal(selectedMode);
 
-      document.getElementById('searchSection').classList.add('hidden');
-      document.getElementById('activeCustomerSection').classList.remove('hidden');
-    
-      renderOrnamentsTable();
-      renderCart();
-      renderHeldDraftsBar();
-      fetchAutoLoanNumber();
-      onSchemeSelected();
-      fetchAutoGpNumber();
-      fetchAutoGsNumber();
-      loadBranchSaleStock();
+          if (savedSum > 0 && Math.abs(savedSum - (currentNetAbs || 0)) <= 1) {
+            const pCash = document.getElementById('pay_cash');
+            const pBank = document.getElementById('pay_bank');
+            if (pCash) pCash.value = target.pay_cash;
+            if (pBank) pBank.value = target.pay_bank;
+            toggleBankSections();
+            calcDenom();
+          }
 
-      // 🔒 அடகு படிவம் மற்றும் "முடி / மாற்று" பட்டனை முடக்குதல்
-      toggleDraftLockMode(true);
-      window.currentActiveExemptionStatus = target.exemption_status || "NONE";
-      window.currentActiveBankTransferId = target.bank_transfer_id || null;
-      window.currentActiveBankStatus = target.bank_status || "NONE";
-      saveActiveSessionToStorage();
-
-      // தலைமையகம் அனுமதி அளித்திருந்தால் உடனே செக்அவுட்டில் முடிக்க வாய்ப்பளித்தல்
-      // 3. கார்ட்டில் சேமித்து வைத்திருந்த கட்டண முறையை (BANK / CASH) மீட்டெடுத்தல்
-      if (target.selected_mode) {
-        selectedMode = target.selected_mode;
-      }
-
-      // கூடை காலியாக இருந்து (DB-லிருந்து மீட்கப்பட்ட Loan-to-GP வருகை), HQ ஒப்புதல் பெற்றிருந்தால் GP தாவலைத் திறந்து படிவத்தை Unlock செய்தல்
-      if (target.exemption_status === 'APPROVED' && (!cartItems || cartItems.length === 0)) {
-        toggleDraftLockMode(false);
-        if (typeof switchCounterActionPanel === 'function') {
-          switchCounterActionPanel('gp');
+          setCheckoutFinalStepFreeze(true);
         }
-        return;
-      }
-      
-      // 4. தலைமையகம் அனுமதி அளித்திருந்தால் (கூடையில் உருப்படிகள் இருந்தால் மட்டும்), செக்அவுட் சாளரத்தைத் திறந்து மற்ற ஃபீல்டுகளை ஃப்ரீஸ் செய்தல்
-      if (target.exemption_status === 'APPROVED' && cartItems.length > 0) {
-        openCheckoutModal(selectedMode);
-
-        if (target.pay_cash !== undefined) {
-          const pCash = document.getElementById('pay_cash');
-          const pBank = document.getElementById('pay_bank');
-          if (pCash) pCash.value = target.pay_cash;
-          if (pBank) pBank.value = target.pay_bank;
-          toggleBankSections();
-          calcDenom();
-        }
-
-        // 🔒 மற்ற அனைத்து பட்டன்களையும் ஃபீல்டுகளையும் ஃப்ரீஸ் செய்தல்
-        setCheckoutFinalStepFreeze(true);
-
-        const btnOtp = document.getElementById('btn_send_otp');
-        const btnExempt = document.getElementById('btnExemptOtpTrigger');
-        if (btnExempt) btnExempt.classList.add('hidden');
-        
-        if (btnOtp) {
-          btnOtp.innerText = "✓ OTP விலக்குடன் நிறைவு செய் (Complete)";
-          btnOtp.style.backgroundColor = "#059669";
-          btnOtp.style.color = "#ffffff";
-          btnOtp.className = "px-5 py-2.5 rounded-xl text-xs font-black shadow-md cursor-pointer";
-          btnOtp.onclick = () => {
-            if (!validatePaymentAndDenomMatch()) return;
-            closeCheckoutModal();
-            confirmSettleWithOtp(true);
-          };
-        }
-      } else if (target.exemption_status === 'BANK_APPROVED') {
-        // ✅ வங்கி ஒப்புதல் முடிந்தவுடன் நேரடியாக OTP / OTP விலக்கு சாளரத்தைத் திறந்து மற்றவற்றை ஃப்ரீஸ் செய்தல்
-        openCheckoutModal(selectedMode);
-
-        if (target.pay_cash !== undefined) {
-          const pCash = document.getElementById('pay_cash');
-          const pBank = document.getElementById('pay_bank');
-          if (pCash) pCash.value = target.pay_cash;
-          if (pBank) pBank.value = target.pay_bank;
-          toggleBankSections();
-          calcDenom();
-        }
-
-        // 🔒 மற்ற அனைத்து பட்டன்களையும் ஃபீல்டுகளையும் ஃப்ரீஸ் செய்தல் (OTP / OTP விலக்கு மட்டும் இயங்கும்)
-        setCheckoutFinalStepFreeze(true);
+      } finally {
+        window._isResumingDraft = false;
       }
     }
     // 4. படிவம் & "முடி / மாற்று" பட்டனை லாக் செய்யும் செயல்பாடு
@@ -4581,7 +4724,7 @@
           closeCheckoutModal();
 
           // ⏸️ ஆட்டோ-ஹோல்டு செய்தல் (WAITING_HQ நிலையுடன்)
-          holdCurrentCustomerDraft("WAITING_HQ");
+          await holdCurrentCustomerDraft("WAITING_HQ");
         } else {
           alert("❌ பிழை: " + (data.detail || data.message || "கோரிக்கை தோல்வியடைந்தது"));
         }
@@ -5178,7 +5321,7 @@
           window.currentActiveBankStatus = "PENDING";
           alert("✅ " + data.message + "\nதலைமையகம் வங்கிப் பரிவர்த்தனைக்கு ஒப்புதல் அளித்த பின்பே OTP அனுப்ப முடியும். கணக்கு Auto-Hold செய்யப்படுகிறது.");
           closeCheckoutModal();
-          holdCurrentCustomerDraft("WAITING_BANK_HQ");
+          await holdCurrentCustomerDraft("WAITING_BANK_HQ");
         } else {
           alert("❌ பிழை: " + (data.detail || "வங்கி வேண்டுகோள் தோல்வியடைந்தது"));
           toggleBankSections();
@@ -13574,42 +13717,66 @@
       let changed = false;
 
       for (const r of rows) {
-        const exists = drafts.some(d =>
-          (d.visit_id && Number(d.visit_id) === Number(r.id)) ||
-          (d.customer && Number(d.customer.id) === Number(r.customer_id))
-        );
-        if (exists) continue;
-
         let exStatus = "NONE";
         if (r.gp_req_status === 'PENDING') {
           exStatus = "WAITING_HQ";
         } else if (r.gp_req_status === 'APPROVED') {
           exStatus = "APPROVED";
+        } else if (r.otp_exempted === true || r.otp_exemption_status === 'APPROVED') {
+          exStatus = "APPROVED";
+        } else if (r.otp_exemption_status === 'REQUESTED') {
+          exStatus = "WAITING_HQ";
+        } else if (r.draft_exemption_status && r.draft_exemption_status !== 'NONE') {
+          exStatus = r.draft_exemption_status;
         } else if (r.status === 'WAITING_HQ') {
           exStatus = "WAITING_HQ";
         }
 
-        const savedTime = r.created_at
+        const existingIdx = drafts.findIndex(d =>
+          (d.visit_id && Number(d.visit_id) === Number(r.id)) ||
+          (d.customer && Number(d.customer.id) === Number(r.customer_id))
+        );
+
+        if (existingIdx !== -1) {
+          const cur = drafts[existingIdx];
+          if ((!cur.cart || cur.cart.length === 0) && r.has_draft_cart) {
+            cur.has_db_draft = true;
+            cur.draft_item_count = r.draft_item_count || 0;
+            changed = true;
+          }
+          if (exStatus === 'APPROVED' && cur.exemption_status !== 'APPROVED') {
+            cur.exemption_status = 'APPROVED';
+            changed = true;
+          } else if (exStatus === 'WAITING_HQ' && cur.exemption_status === 'NONE') {
+            cur.exemption_status = 'WAITING_HQ';
+            changed = true;
+          }
+          continue;
+        }
+
+        const savedTime = r.draft_saved_at || (r.created_at
           ? new Date(r.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-          : 'DB';
+          : 'DB');
 
         drafts.push({
           customer: {
             id: r.customer_id,
             name: r.customer_name || `Customer #${r.customer_id}`,
             mobile: r.customer_mobile || '-',
-            kyc_status: 'VERIFIED'
+            kyc_status: 'PENDING'
           },
           visit_id: r.id,
           cart: [],
           ornaments: [],
+          has_db_draft: Boolean(r.has_draft_cart),
+          draft_item_count: r.draft_item_count || 0,
           saved_at: savedTime,
           exemption_status: exStatus,
-          bank_transfer_id: null,
-          bank_status: "NONE",
-          pay_cash: 0,
-          pay_bank: 0,
-          selected_mode: "FULL_CASH",
+          bank_transfer_id: r.draft_bank_transfer_id || null,
+          bank_status: r.draft_bank_status || "NONE",
+          pay_cash: r.draft_pay_cash || 0,
+          pay_bank: r.draft_pay_bank || 0,
+          selected_mode: r.draft_selected_mode || "FULL_CASH",
           gp_loan_no: r.gp_loan_no || null
         });
         changed = true;

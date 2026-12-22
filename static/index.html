@@ -3322,7 +3322,7 @@
         : "text-[10px] px-2 py-0.5 rounded font-black bg-amber-100 text-amber-900 border border-yellow-300";
     }
 
-    function restoreActiveSessionOnLoad() {
+    async function restoreActiveSessionOnLoad() {
       const savedSession = localStorage.getItem('active_counter_session');
       if (!savedSession) return;
 

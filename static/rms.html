@@ -648,6 +648,7 @@
           { k: 'INTEREST_REMINDER', l: '✉️ Interest Reminder' },
           { k: 'AUCTION_REMINDER', l: '⚠️ Auction Reminder' },
           { k: 'READY_FOR_AUCTION', l: '🔨 Ready For Auction' },
+          { k: 'HOLD_PENDING', l: '⏳ Hold ஒப்புதல் நிலுவை' },
           { k: 'AUCTION_HOLD', l: '⏸️ Auction Hold' },
           { k: 'AUCTION', l: '🔥 Auction' }
         ];
@@ -665,7 +666,11 @@
         const fBar = document.getElementById('rmsStageFilterBar');
         if (fBar) {
           fBar.innerHTML = STAGES.map(st => {
-            const cnt = st.k === 'ALL' ? activeOnlyCount : (stageCounts[st.k] || 0);
+            const cnt = st.k === 'ALL'
+              ? activeOnlyCount
+              : (st.k === 'HOLD_PENDING'
+                  ? rmsLoansCache.filter(x => x.hold_status === 'PENDING_HQ').length
+                  : (stageCounts[st.k] || 0));
             const active = activeStageFilter === st.k;
             const btnStyle = active
               ? 'background-color:#723a91; color:#fef08a; border:2px solid #d4af37;'
@@ -737,7 +742,9 @@
 
         let filtered = activeStageFilter === 'ALL'
           ? rmsLoansCache.filter(x => x.stage !== 'AUCTIONED')
-          : rmsLoansCache.filter(x => x.stage === activeStageFilter);
+          : (activeStageFilter === 'HOLD_PENDING'
+              ? rmsLoansCache.filter(x => x.hold_status === 'PENDING_HQ')
+              : rmsLoansCache.filter(x => x.stage === activeStageFilter));
 
         if (rmsSelectedLoanNoFilter) {
           filtered = filtered.filter(x => String(x.loan_no || '').trim() === rmsSelectedLoanNoFilter);
@@ -811,6 +818,7 @@
                     <span style="background-color:#f3e8ff; color:#581c87; border:1px solid #c084fc;" class="px-2 py-0.5 rounded-lg font-black text-[10px] inline-block">${escapeHtml(ln.stage)}</span>
                     ${ln.is_low_purity ? `<span class="block text-[10px] text-rose-700 font-bold mt-0.5">🚨 ${escapeHtml(ln.quality_remarks)}</span>` : ''}
                     ${lockBadge}
+                    ${ln.hold_status === 'PENDING_HQ' ? `<span class="block text-[10px] text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded font-black mt-0.5">⏳ Hold ஒப்புதல் நிலுவை (${escapeHtml(ln.hold_until_date || '-')})</span>` : ''}
                   </td>
                   <td class="p-2.5 text-center">
                     <div class="flex flex-col gap-1 items-center">
@@ -1072,9 +1080,30 @@
                 </div>
                 <button type="button" onclick="window.submitRmsHoldReq(${ln.loan_id})" style="background-color:#4338ca; color:#ffffff;" class="w-full py-2 rounded-xl font-extrabold text-xs cursor-pointer shadow">⏸️ Auction Hold HQ அனுமதி கோருக</button>
               ` : ''}
-              ${ln.hold_status === 'PENDING_HQ' && p.can_rms_hold_approve ? `
-                <button type="button" onclick="window.approveRmsHold(${ln.loan_id})" style="background-color:#059669; color:#ffffff;" class="w-full py-2 rounded-xl font-black text-xs cursor-pointer shadow">✅ HQ: Auction Hold Approve (${escapeHtml(ln.hold_until_date)} வரை)</button>
-              ` : ''}
+              ${ln.hold_status === 'PENDING_HQ' ? `
+                <div class="p-2.5 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-1.5">
+                  <div class="font-black text-amber-950 text-[11px]">⏳ Auction Hold HQ ஒப்புதல் நிலுவையில் உள்ளது</div>
+                  <div class="text-[11px] text-slate-800">
+                    📅 Hold கடைசி தேதி: <b>${escapeHtml(ln.hold_until_date || '-')}</b><br>
+                    📝 காரணம்: <b>${escapeHtml(ln.hold_reason || '-')}</b>
+                    ${ln.hold_letter_url ? `<br><a href="${ln.hold_letter_url}" target="_blank" class="text-blue-700 font-black underline">📄 வேண்டுகோள் கடிதம் பார்</a>` : ''}
+                  </div>
+                  ${p.can_rms_hold_approve ? `
+                    <div class="grid grid-cols-2 gap-2 pt-1">
+                      <button type="button" onclick="window.approveRmsHold(${ln.loan_id})" style="background-color:#059669; color:#ffffff;" class="py-2 rounded-xl font-black text-xs cursor-pointer shadow">✅ HQ: Hold Approve</button>
+                      <button type="button" onclick="window.rejectRmsHold(${ln.loan_id})" style="background-color:#dc2626; color:#ffffff;" class="py-2 rounded-xl font-black text-xs cursor-pointer shadow">❌ நிராகரி (Reject)</button>
+                    </div>
+                  ` : ''}
+                </div>
+              ` : (ln.hold_status === 'APPROVED' ? `
+                <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-400 text-emerald-900 font-black text-[11px]">
+                  ✅ Auction Hold அனுமதிக்கப்பட்டது (${escapeHtml(ln.hold_until_date || '-')} வரை)
+                </div>
+              ` : (p.can_rms_hold_approve ? `
+                <button type="button" onclick="window.directHqApproveRmsHold(${ln.loan_id})" style="background-color:#059669; color:#ffffff;" class="w-full py-2 rounded-xl font-black text-xs cursor-pointer shadow">
+                  ✅ HQ: நேரடியாக Auction Hold அனுமதி அளி
+                </button>
+              ` : ''))}
               ${p.can_rms_auction_mark ? buildRmsAuctionSettlementHtml(ln) : ''}
             </div>
           `;
@@ -1210,6 +1239,42 @@
         const out = await res.json();
         alert(res.ok ? out.message : ("❌ " + out.detail));
         if (res.ok) { window.closeRmsActionModal(); await window.loadRmsLiveData(true); }
+      };
+
+      window.rejectRmsHold = async function(loanId) {
+        if (!confirm("இந்த Auction Hold கோரிக்கையை நிராகரிக்கவா?")) return;
+        const res = await apiFetch(`/api/rms/loan/${loanId}/hold`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'REJECT' })
+        });
+        const out = await res.json();
+        alert(res.ok ? out.message : ("❌ " + out.detail));
+        if (res.ok) { window.closeRmsActionModal(); await window.loadRmsLiveData(true); }
+      };
+
+      window.directHqApproveRmsHold = function(loanId) {
+        const reason = (document.getElementById('rms_hold_reason')?.value || '').trim();
+        const days = parseInt(document.getElementById('rms_hold_days')?.value) || 10;
+        if (!reason) return alert("⚠️ Hold காரணத்தை உள்ளிடவும்!");
+        if (!confirm(`இந்தக் கடனுக்கு ${days} நாட்கள் நேரடியாக Auction Hold அனுமதி அளிக்கவா?`)) return;
+
+        const file = document.getElementById('rms_hold_letter_file')?.files?.[0];
+        compressImgToDataUrl(file, async (letterUrl) => {
+          const reqRes = await apiFetch(`/api/rms/loan/${loanId}/hold`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'REQUEST', hold_days: days, reason, letter_url: letterUrl })
+          });
+          if (!reqRes.ok) {
+            const err = await reqRes.json();
+            return alert("❌ " + (err.detail || "பிழை"));
+          }
+          const appRes = await apiFetch(`/api/rms/loan/${loanId}/hold`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'APPROVE' })
+          });
+          const out = await appRes.json();
+          alert(appRes.ok ? out.message : ("❌ " + (out.detail || "பிழை")));
+          if (appRes.ok) { window.closeRmsActionModal(); await window.loadRmsLiveData(true); }
+        });
       };
 
       window.requestRmsBranchRelease = async function(loanId) {

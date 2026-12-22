@@ -4077,25 +4077,25 @@
 
     // கடன் தொகையை மாற்றும்போதெல்லாம் PLEDGE கட்டணத்தைப் புதுப்பிக்கும் செயல்பாடு
     function recalculatePledgeCharge() {
-  const chargesInput = document.getElementById('charges_amount');
-  const loanInput = document.getElementById('loan_amount');
-  if (!chargesInput || !loanInput || !currentSelectedScheme || isDraftLocked) return;
-
-  const currentLoanAmt = parseFloat(loanInput.value) || 0;
-  const chargeVal = parseFloat(currentSelectedScheme.processing_charge_value) || 0;
-
-  if (currentSelectedScheme.processing_charge_type === 'PLEDGE' || currentSelectedScheme.processing_charge_type === 'BOTH') {
-    if (currentLoanAmt <= 0) {
-      chargesInput.value = 0;
-    } else if (currentSelectedScheme.processing_charge_calc === 'AMOUNT') {
-      chargesInput.value = chargeVal;
-    } else {
-      // சதவீதம் (%) எனில் துல்லியமாகக் கணக்கிடுதல் (எ.கா. 23200 * 0.25 / 100 = 58)
-      const calcFee = (currentLoanAmt * chargeVal) / 100;
-      chargesInput.value = Number.isInteger(calcFee) ? calcFee : Number(calcFee.toFixed(2));
+      const chargesInput = document.getElementById('charges_amount');
+      const loanInput = document.getElementById('loan_amount');
+      if (!chargesInput || !loanInput || !currentSelectedScheme || isDraftLocked) return;
+    
+      const currentLoanAmt = parseFloat(loanInput.value) || 0;
+      const chargeVal = parseFloat(currentSelectedScheme.processing_charge_value) || 0;
+    
+      if (currentSelectedScheme.processing_charge_type === 'PLEDGE' || currentSelectedScheme.processing_charge_type === 'BOTH') {
+        if (currentLoanAmt <= 0) {
+          chargesInput.value = 0;
+        } else if (currentSelectedScheme.processing_charge_calc === 'AMOUNT') {
+          chargesInput.value = chargeVal;
+        } else {
+          // சதவீதம் (%) எனில் துல்லியமாகக் கணக்கிடுதல் (எ.கா. 23200 * 0.25 / 100 = 58)
+          const calcFee = (currentLoanAmt * chargeVal) / 100;
+          chargesInput.value = Number.isInteger(calcFee) ? calcFee : Number(calcFee.toFixed(2));
+        }
+      }
     }
-  }
-}
 
     function calculateEligibleLoanAmount() {
       let totNet = 0;
@@ -5211,13 +5211,13 @@
         };
       }
     }
-
     // 🔒 வங்கி ஒப்புதல் உண்மையாகவே APPROVED ஆன கணக்குகளுக்கு மட்டுமே ஃப்ரீஸ் தொடருதல்
     if (window.currentActiveBankStatus === 'APPROVED') {
       if (typeof setCheckoutFinalStepFreeze === 'function') {
         setCheckoutFinalStepFreeze(true);
       }
     }
+  }
     function setPaymentMode(mode) {
       selectedMode = mode;
       const bCash = document.getElementById('btn_cash');

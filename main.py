@@ -1074,6 +1074,28 @@ def get_next_loan_no(branch_id: int = Query(...)):
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"கடன் எண் பிழை: {str(e)}")
+
+@app.get("/api/customer/{customer_id}/profile")
+def get_customer_light_profile(customer_id: int):
+    try:
+        res = (
+            supabase.table("mg_customers")
+            .select(
+                "id, name, mobile, alt_mobile, guardian_name, relation_type, "
+                "address, id_proof_type, id_proof_no, nominee_name, nominee_relation, "
+                "nominee_mobile, customer_photo, kyc_status, branch_id, is_active"
+            )
+            .eq("id", customer_id)
+            .limit(1)
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(status_code=404, detail="வாடிக்கையாளர் விபரம் கிடைக்கவில்லை.")
+        return {"status": "success", "data": res.data[0]}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"வாடிக்கையாளர் விபரம் பெறும் பிழை: {str(e)}")
         
 @app.get("/api/customer/{customer_id}/active-loans")
 def get_customer_active_loans(customer_id: int):

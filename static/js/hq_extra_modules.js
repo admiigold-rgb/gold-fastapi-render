@@ -9085,6 +9085,59 @@
       if (res.ok) loadWebProducts();
     };
 
+    let webNewProductFiles = [];
+
+    function renderWebNewProductImagePreviews() {
+      const fileInp = document.getElementById("wn_files");
+      if (!fileInp) return;
+
+      let previewBox = document.getElementById("wn_files_preview_box");
+      if (!previewBox) {
+        previewBox = document.createElement("div");
+        previewBox.id = "wn_files_preview_box";
+        previewBox.className = "flex flex-wrap gap-2 mt-2";
+        fileInp.insertAdjacentElement("afterend", previewBox);
+      }
+
+      if (webNewProductFiles.length === 0) {
+        previewBox.innerHTML = `<span class="text-[11px] text-slate-500 font-bold">தேர்வு செய்த படங்கள்: 0 / 4 (ஒவ்வொன்றாக 4 படங்கள் வரை சேர்க்கலாம்)</span>`;
+        return;
+      }
+
+      previewBox.innerHTML =
+        `<div class="w-full text-[11px] font-black text-emerald-700">✅ தேர்வு செய்த படங்கள்: ${webNewProductFiles.length} / 4</div>` +
+        webNewProductFiles.map((file, idx) => {
+          const objUrl = URL.createObjectURL(file);
+          return `
+            <div class="relative w-16 h-16 rounded-xl border-2 border-purple-300 overflow-hidden bg-white shadow-xs">
+              <img src="${objUrl}" class="w-full h-full object-cover" onload="URL.revokeObjectURL(this.src)">
+              <button type="button" onclick="window.removeWebNewProductFile(${idx})" style="position:absolute;top:2px;right:2px;background:#dc2626;color:#fff;border:none;border-radius:999px;width:18px;height:18px;font-size:10px;font-weight:900;cursor:pointer;line-height:1;">✕</button>
+            </div>
+          `;
+        }).join("");
+    }
+
+    window.removeWebNewProductFile = function(idx) {
+      webNewProductFiles.splice(idx, 1);
+      renderWebNewProductImagePreviews();
+    };
+
+    document.addEventListener("change", function(e) {
+      if (!e.target || e.target.id !== "wn_files") return;
+      const picked = Array.from(e.target.files || []);
+      if (!picked.length) return;
+
+      for (const f of picked) {
+        if (webNewProductFiles.length >= 4) {
+          alert("⚠️ அதிகபட்சம் 4 படங்கள் மட்டுமே சேர்க்க முடியும்!");
+          break;
+        }
+        webNewProductFiles.push(f);
+      }
+      e.target.value = "";
+      renderWebNewProductImagePreviews();
+    });
+
     window.createNewWebsiteProduct = async function() {
       const fd = new FormData();
       fd.append("product_code", document.getElementById("wn_code").value);
@@ -9100,9 +9153,15 @@
       fd.append("description", document.getElementById("wn_desc").value);
 
       const fileInp = document.getElementById("wn_files");
-      if (fileInp && fileInp.files) {
-        Array.from(fileInp.files).slice(0, 4).forEach(f => fd.append("files", f));
+      const filesToSend = webNewProductFiles.length > 0
+        ? webNewProductFiles.slice(0, 4)
+        : (fileInp && fileInp.files ? Array.from(fileInp.files).slice(0, 4) : []);
+
+      if (filesToSend.length === 0) {
+        return alert("📸 குறைந்தது 1 நகைப் புகைப்படத்தையாவது தேர்வு செய்யவும்!");
       }
+
+      filesToSend.forEach(f => fd.append("files", f));
 
       const res = await fetch("/api/website/products/save", { method: "POST", body: fd });
       const out = await res.json();
@@ -9110,7 +9169,9 @@
       if (res.ok) {
         document.getElementById("wn_code").value = "";
         document.getElementById("wn_title").value = "";
-        document.getElementById("wn_files").value = "";
+        if (fileInp) fileInp.value = "";
+        webNewProductFiles = [];
+        renderWebNewProductImagePreviews();
         window.switchWebsiteCmsTab("ITEMS");
       }
     };

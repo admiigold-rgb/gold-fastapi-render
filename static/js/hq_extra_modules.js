@@ -8869,7 +8869,7 @@
                 <div class="sm:col-span-2"><label class="font-bold">நகைப் புகைப்படங்கள் (1-4 படங்கள்)*</label><input id="wn_files" type="file" multiple accept="image/*" class="w-full p-1.5 border rounded-lg mt-1 bg-purple-50"></div>
               </div>
               <div><label class="font-bold">விளக்கம்</label><textarea id="wn_desc" rows="2" placeholder="சிறப்பம்சங்கள்..." class="w-full p-2 border rounded-lg mt-1"></textarea></div>
-              <button type="button" onclick="window.createNewWebsiteProduct()" class="w-full py-2.5 rounded-xl font-black text-sm text-white bg-emerald-700 hover:bg-emerald-800 shadow cursor-pointer">
+              <button type="button" onclick="window.createNewWebsiteProduct()" style="background-color:#4c1d95 !important; color:#fde047 !important; border:2px solid #d4af37 !important; width:100%; padding:10px 16px; border-radius:12px; font-weight:900; font-size:13px; cursor:pointer; box-shadow:0 4px 12px rgba(76,29,149,0.3);">
                 💎 புதிய நகையை இணையதளத்தில் வெளியிடுக
               </button>
             </div>

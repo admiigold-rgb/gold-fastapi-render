@@ -2240,6 +2240,25 @@ def settle_with_otp(data: SettleWithOtpPayload):
                 except Exception as inc_err:
                     warnings_list.append(f"Incentive note: {str(inc_err)}")
 
+            # ✅ பரிவர்த்தனை முடிந்ததும், இந்த வாடிக்கையாளரின் APPROVED LTV Deviation-ஐ USED என மாற்றுதல்
+            try:
+                dev_rows = (
+                    supabase.table("mg_loan_deviation_approvals")
+                    .select("*")
+                    .eq("customer_id", int(data.customer_id))
+                    .eq("branch_id", int(data.branch_id or 1))
+                    .execute()
+                    .data or []
+                )
+                for dr in dev_rows:
+                    st_col = "status" if "status" in dr else "approval_status"
+                    if str(dr.get(st_col) or "").strip().upper() == "APPROVED":
+                        supabase.table("mg_loan_deviation_approvals").update({
+                            st_col: "USED"
+                        }).eq("id", dr["id"]).execute()
+            except Exception as dev_err:
+                print("LTV Deviation USED update note:", dev_err)
+
         return {
             "status": "success",
             "idempotent_replay": bool(out.get("idempotent_replay", False)),

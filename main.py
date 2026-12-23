@@ -68,6 +68,41 @@ app = FastAPI(
     version="6.6.0"
 )
 
+import base64
+import uuid
+
+def upload_base64_to_storage(data_str: str, folder: str = "general") -> str:
+    """Base64 படத்தை Supabase Storage (branch-photos)-ல் சேமித்து Link தரும்."""
+    if not data_str or not isinstance(data_str, str):
+        return data_str
+    if data_str.startswith("http://") or data_str.startswith("https://"):
+        return data_str
+    if not data_str.startswith("data:image/"):
+        return data_str
+    try:
+        header, encoded = data_str.split(",", 1)
+        ext = "jpg"
+        content_type = "image/jpeg"
+        if "png" in header:
+            ext = "png"
+            content_type = "image/png"
+        elif "webp" in header:
+            ext = "webp"
+            content_type = "image/webp"
+
+        file_bytes = base64.b64decode(encoded)
+        file_path = f"{folder}/{uuid.uuid4().hex}.{ext}"
+
+        supabase.storage.from_("branch-photos").upload(
+            path=file_path,
+            file=file_bytes,
+            file_options={"content-type": content_type}
+        )
+        return supabase.storage.from_("branch-photos").get_public_url(file_path)
+    except Exception as e:
+        print(f"Storage upload fallback error: {e}")
+        return data_str
+
 @app.middleware("http")
 async def disable_api_cache_middleware(request: Request, call_next):
     response = await call_next(request)

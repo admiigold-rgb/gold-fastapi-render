@@ -13638,7 +13638,7 @@ def get_visit_draft_cart(visit_id: int):
         raise HTTPException(status_code=500, detail=f"Draft மீட்டெடுப்புப் பிழை: {str(e)}")
 
 
-@app..get("/api/branch/{branch_id}/pending-holds")
+@app.get("/api/branch/{branch_id}/pending-holds")
 def get_branch_pending_holds(branch_id: int):
     try:
         rows = (

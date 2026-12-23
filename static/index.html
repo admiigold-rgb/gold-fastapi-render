@@ -13810,24 +13810,43 @@
     }
   }
 
-  // 3. நகை விபரங்களை GP படிவத்தில் தானாக நிரப்புதல்
-  function applyLoanToGpIntoForm(reqObj) {
-    const ln = reqObj.loan_details || {};
-    const firstItem = (ln.mg_gold_loan_items && ln.mg_gold_loan_items[0]) || {};
-
-    document.getElementById('gp_item_type').value = firstItem.item_type || `Loan ${reqObj.loan_no} Gold`;
-    document.getElementById('gp_item_count').value = firstItem.item_count || 1;
-    document.getElementById('gp_item_gross').value = ln.total_gross_weight || firstItem.gross_weight || 0;
-    document.getElementById('gp_item_net').value = ln.total_net_weight || firstItem.net_weight || 0;
-
-    window._activeLoanToGpMeta = {
-      source_loan_id: reqObj.loan_id,
-      source_loan_no: reqObj.loan_no,
-      source_gp_req_id: reqObj.id,
-      handover_photo: ln.ornament_photo || ''
-    };
-
-    alert(`✅ ${reqObj.loan_no} விபரங்கள் நிரப்பப்பட்டன! இப்போது தரம் (Purity) மற்றும் மொத்த கொள்முதல் விலையை (₹) உள்ளிட்டு "+ நகை & படம் சேர்" அழுத்தவும்.`);
+  // 3. நகை விபரங்களை GP படிவத்தில் நிரப்பி, அன்றைய முழு கடன் முடிப்புத் தொகையையும் கூடையில் தானாகச் சேர்த்தல்
+  async function applyLoanToGpIntoForm(reqObj) {
+   const ln = reqObj.loan_details || {};
+   const firstItem = (ln.mg_gold_loan_items && ln.mg_gold_loan_items[0]) || {};
+  
+   // 1. நடப்புக் கடன்கள் பட்டியல் ஏற்றப்படவில்லை என்றால் முதலில் ஏற்றுதல்
+   if (!Array.isArray(customerActiveLoansCache) || !customerActiveLoansCache.some(l => Number(l.id) === Number(reqObj.loan_id))) {
+     if (typeof loadCustomerActiveLoans === 'function') {
+       await loadCustomerActiveLoans(true);
+     }
+   }
+  
+   // 2. இந்தக் கடனின் முழு முடிப்பு (அசல் + வட்டி + இதர கட்டணங்கள்) ஏற்கனவே கூடையில் இல்லை என்றால் தானாகச் சேர்த்தல்
+   const alreadyInCart = (cartItems || []).some(c => Number(c.loan_id) === Number(reqObj.loan_id) && c.is_repayment === true);
+   if (!alreadyInCart && typeof openLoanRepaymentModal === 'function' && typeof addRepaymentItemToCart === 'function') {
+     toggleDraftLockMode(false);
+     openLoanRepaymentModal(Number(reqObj.loan_id), 'FULL_CLOSURE');
+     await addRepaymentItemToCart();
+   }
+  
+   // 3. நகை விபரங்களை GP படிவத்தில் நிரப்புதல்
+   document.getElementById('gp_item_type').value = firstItem.item_type || `Loan ${reqObj.loan_no} Gold`;
+   document.getElementById('gp_item_count').value = firstItem.item_count || 1;
+   document.getElementById('gp_item_gross').value = ln.total_gross_weight || firstItem.gross_weight || 0;
+   document.getElementById('gp_item_net').value = ln.total_net_weight || firstItem.net_weight || 0;
+  
+   window._activeLoanToGpMeta = {
+     source_loan_id: reqObj.loan_id,
+     source_loan_no: reqObj.loan_no,
+     source_gp_req_id: reqObj.id,
+     handover_photo: ln.ornament_photo || ''
+   };
+  
+   alert(
+     `✅ ${reqObj.loan_no} முழு கடன் முடிப்பு (அசல் + வட்டி + கட்டணங்கள்) பரிவர்த்தனை கூடையில் தானாகச் சேர்க்கப்பட்டது!\n\n` +
+     `நகை விபரங்களும் GP படிவத்தில் நிரப்பப்பட்டுள்ளன. இப்போது தரம் (Purity) மற்றும் மொத்த கொள்முதல் விலையை (₹) உள்ளிட்டு "+ நகை & படம் சேர்" அழுத்தவும்.`
+   );
   }
 
   async function restoreBranchPendingHoldsFromDB() {

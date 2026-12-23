@@ -4851,14 +4851,11 @@
           if (rebateItem) {
             try {
               const rRes = await fetch(`/api/rebate/status/${rebateItem.rebate_req_id}`);
-              const rData = await rRes.json();
-              if (rData.approval_status === 'APPROVED') {
-                d.exemption_status = 'APPROVED';
-                updated = true;
-              } else if (rData.approval_status === 'REJECTED') {
-                d.exemption_status = 'NONE';
-                updated = true;
-              }
+           const rData = await rRes.json();
+           if (rData.approval_status === 'APPROVED' || rData.approval_status === 'REJECTED') {
+             d.exemption_status = 'NONE';
+             updated = true;
+           }
             } catch (e) {}
           } else if (d.visit_id) {
             try {
@@ -5212,35 +5209,25 @@
       modalEl.style.display = 'flex';
     }
 
-    // 4. இந்த வருகைக்கு ஏற்கனவே OTP விலக்கு / தள்ளுபடி ஒப்புதல் கிடைத்துள்ளதா எனச் சரிபார்த்தல்
-    let isAlreadyApproved = (window.currentActiveExemptionStatus === 'APPROVED');
-
-    if (!isAlreadyApproved && activeVisitId) {
+    // 4. இந்த வருகைக்கு உண்மையிலேயே HQ OTP விலக்கு (otp_exempted) கிடைத்துள்ளதா என மட்டும் சரிபார்த்தல்
+    let isAlreadyApproved = false;
+  
+    if (activeVisitId) {
       try {
-        const res = await fetch(`/api/otp/exemption-status?visit_id=${activeVisitId}`);
+        const res = await fetch(`/api/otp/exemption-status?visit_id=${activeVisitId}&t=${Date.now()}`);
         const data = await res.json();
         if (data.data?.otp_exempted === true) {
           isAlreadyApproved = true;
           window.currentActiveExemptionStatus = 'APPROVED';
           saveActiveSessionToStorage();
-        }
-      } catch(e) {}
-    }
-
-    const rebateItem = (cartItems || []).find(item => item.rebate_req_id);
-    if (!isAlreadyApproved && rebateItem) {
-      try {
-        const rRes = await fetch(`/api/rebate/status/${rebateItem.rebate_req_id}`);
-        const rData = await rRes.json();
-        if (rData.approval_status === 'APPROVED') {
-          isAlreadyApproved = true;
-          window.currentActiveExemptionStatus = 'APPROVED';
+        } else if (window.currentActiveExemptionStatus === 'APPROVED') {
+          window.currentActiveExemptionStatus = 'NONE';
           saveActiveSessionToStorage();
         }
       } catch(e) {}
     }
-
-    // 5. ஒப்புதல் (OTP விலக்கு / தள்ளுபடி) கிடைத்திருந்தால் நிறைவு செய்யும் பட்டனைக் காட்டி ஃப்ரீஸ் செய்தல்
+  
+    // 5. உண்மையான OTP விலக்கு இருந்தால் மட்டும் நிறைவு பட்டன்; தள்ளுபடிக்கு வழக்கமான OTP பக்கம் வரும்
     const bValAfter = parseFloat(document.getElementById('pay_bank')?.value) || 0;
     if (isAlreadyApproved && !(bValAfter > 0 && window.currentActiveBankStatus !== 'APPROVED')) {
       if (btnExempt) btnExempt.classList.add('hidden');
@@ -5255,6 +5242,8 @@
           confirmSettleWithOtp(true);
         };
       }
+    } else if (typeof toggleBankSections === 'function') {
+      toggleBankSections();
     }
     // 🔒 வங்கி ஒப்புதல் உண்மையாகவே APPROVED ஆன கணக்குகளுக்கு மட்டுமே ஃப்ரீஸ் தொடருதல்
     if (window.currentActiveBankStatus === 'APPROVED') {
@@ -5347,6 +5336,8 @@
       } else {
         if (btnExempt) btnExempt.classList.remove('hidden');
         btnOtp.innerText = "SMS OTP அனுப்பு 📲";
+        btnOtp.style.backgroundColor = "";
+        btnOtp.style.color = "";
         btnOtp.className = "brand-gradient-gold-btn px-5 py-2 rounded-xl text-xs font-black shadow border border-yellow-500 cursor-pointer";
         btnOtp.onclick = requestOtpFromCustomer;
       }

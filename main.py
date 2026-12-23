@@ -11314,7 +11314,7 @@ def convert_branch_agent_lead(data: dict):
 
 
 @app.get("/api/hq/agents-overview") # உங்கள் existing route decorator அப்படியே இருக்கட்டும்
-def get_hq_agents_overview(...):
+def get_hq_agents_overview():
     try:
         res = _retry_db_read(
             lambda: supabase.table("mg_agents")

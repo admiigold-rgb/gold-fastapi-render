@@ -7768,14 +7768,10 @@
           }
 
           // 3. முதல் முறை Min Days கவர் ஆகியிருந்தால் (recDate-ஐ விடப் பின்பு இருந்தால் மட்டும்) அதை எடுத்தல்
-          const recDays = parseInt(rec.days_calculated || rec.days || 0, 10);
-          if (recDays > 0) {
-            const startAnchor = (coveredBaseStr > origLoanDateStr) ? coveredBaseStr : origLoanDateStr;
-            const coveredUntilDt = new Date(startAnchor + 'T00:00:00Z');
-            coveredUntilDt.setUTCDate(coveredUntilDt.getUTCDate() + recDays);
-            const coveredUntilStr = coveredUntilDt.toISOString().slice(0, 10);
-            if (coveredUntilStr > effectivePaidUptoStr) {
-              effectivePaidUptoStr = coveredUntilStr;
+          // 3. முதல் வட்டி மட்டும் Min Days-க்குள் (எ.கா: 7 நாட்கள்) கட்டப்பட்டிருந்தால் மட்டுமே Min Days வரை கவர் ஆகும்
+          if (coveredBaseStr === origLoanDateStr && recDate && recDate < minCoveredUntilStr) {
+            if (minCoveredUntilStr > effectivePaidUptoStr) {
+              effectivePaidUptoStr = minCoveredUntilStr;
             }
           }
           coveredBaseStr = effectivePaidUptoStr;

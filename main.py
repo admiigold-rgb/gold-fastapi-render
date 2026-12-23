@@ -2551,7 +2551,7 @@ def pledge_packets_in_bank(data: dict):
         pledge_date = str(data.get("bank_pledge_date") or datetime.now(IST).strftime("%Y-%m-%d")).strip()[:10]
         total_received = float(data.get("total_received_amount") or 0)
         bank_charges = float(data.get("bank_charges") or 0)
-        token_photo = data.get("token_photo")
+        token_photo = upload_base64_to_storage(data.get("token_photo"), folder="packet_photos")
         staff_id = int(data.get("staff_id") or 1)
 
         if not loan_nos or not comp_bank_id or total_received <= 0:
@@ -2613,7 +2613,7 @@ def redeem_packets_from_bank(data: dict):
         prin_paid = float(data.get("principal_paid") or 0)
         int_paid = float(data.get("interest_paid") or 0)
         comp_bank_id = int(data.get("company_bank_id") or 1)
-        receipt_photo = data.get("receipt_photo")
+        receipt_photo = upload_base64_to_storage(data.get("receipt_photo"), folder="packet_photos")
         staff_id = int(data.get("staff_id") or 1)
 
         if not loan_nos:

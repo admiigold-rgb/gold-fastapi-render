@@ -5956,7 +5956,7 @@ def branch_upload_audit_docs(data: dict):
         for item in updates:
             upd = {"updated_at": now_t, "uploaded_by": staff_id}
             if item.get("doc_file_url"):
-                upd["doc_file_url"] = item["doc_file_url"]
+                upd["doc_file_url"] = upload_base64_to_storage(item["doc_file_url"], folder="audit_docs")
                 upd["doc_status"] = "UPLOADED"
             if item.get("branch_reply") is not None:
                 upd["branch_reply"] = item["branch_reply"]
@@ -6020,7 +6020,7 @@ def branch_upload_audit_docs(data: dict):
         for item in updates:
             upd = {"updated_at": now_t, "uploaded_by": staff_id}
             if item.get("doc_file_url"):
-                upd["doc_file_url"] = item["doc_file_url"]
+                upd["doc_file_url"] = upload_base64_to_storage(item["doc_file_url"], folder="audit_docs")
                 upd["doc_status"] = "UPLOADED"
             if item.get("branch_reply") is not None:
                 upd["branch_reply"] = item["branch_reply"]

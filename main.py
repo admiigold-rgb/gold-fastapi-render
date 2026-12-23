@@ -4886,6 +4886,46 @@ def approve_rebate_request(data: dict):
             "approved_at": datetime.now(IST).isoformat()
         }).eq("id", req_id).execute()
 
+        # 🔓 தள்ளுபடி ஒப்புதல் முடிந்ததும் கிளை Held பட்டையில் உள்ள WAITING_HQ பூட்டை தானாகத் திறத்தல் (OTP விலக்கு மாற்றாமல்)
+        try:
+            reb_res = supabase.table("mg_rebate_approvals").select("id, visit_id, customer_id, branch_id").eq("id", req_id).limit(1).execute()
+            if reb_res.data:
+                reb = reb_res.data[0]
+                target_vid = reb.get("visit_id")
+                visit_row = None
+
+                if target_vid:
+                    v_res = supabase.table("mg_customer_visits").select("id, otp_exemption_status, draft_cart_json").eq("id", int(target_vid)).limit(1).execute()
+                    if v_res.data:
+                        visit_row = v_res.data[0]
+                elif reb.get("customer_id") and reb.get("branch_id"):
+                    v_res = (
+                        supabase.table("mg_customer_visits")
+                        .select("id, otp_exemption_status, draft_cart_json")
+                        .eq("customer_id", int(reb["customer_id"]))
+                        .eq("branch_id", int(reb["branch_id"]))
+                        .in_("status", ["IN_PROGRESS", "HOLD", "WAITING_HQ"])
+                        .order("id", desc=True)
+                        .limit(1)
+                        .execute()
+                    )
+                    if v_res.data:
+                        visit_row = v_res.data[0]
+                        supabase.table("mg_rebate_approvals").update({"visit_id": visit_row["id"]}).eq("id", req_id).execute()
+
+                if visit_row and str(visit_row.get("otp_exemption_status") or "").upper() != "REQUESTED":
+                    draft = visit_row.get("draft_cart_json") or {}
+                    if isinstance(draft, str):
+                        try:
+                            draft = json.loads(draft)
+                        except Exception:
+                            draft = {}
+                    if isinstance(draft, dict) and str(draft.get("exemption_status") or "").upper() == "WAITING_HQ":
+                        draft["exemption_status"] = "NONE"
+                        supabase.table("mg_customer_visits").update({"draft_cart_json": draft}).eq("id", visit_row["id"]).execute()
+        except Exception as unlock_err:
+            print("Rebate auto-unlock note:", unlock_err)
+
         return {"status": "success", "message": f"வட்டி தள்ளுபடி கோரிக்கை '{new_status}' செய்யப்பட்டது."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -13518,7 +13558,7 @@ def get_visit_draft_cart(visit_id: int):
     try:
         v_res = (
             supabase.table("mg_customer_visits")
-            .select("id, status, otp_exemption_status, otp_exempted, draft_cart_json")
+            .select("id, customer_id, branch_id, status, otp_exemption_status, otp_exempted, draft_cart_json")
             .eq("id", visit_id)
             .limit(1)
             .execute()
@@ -13553,6 +13593,32 @@ def get_visit_draft_cart(visit_id: int):
                     if live_bank_status == "APPROVED" and draft.get("exemption_status") == "WAITING_BANK_HQ":
                         draft["exemption_status"] = "BANK_APPROVED"
                     elif live_bank_status == "REJECTED" and draft.get("exemption_status") == "WAITING_BANK_HQ":
+                        draft["exemption_status"] = "NONE"
+            except Exception:
+                pass
+
+        # 🔓 வட்டி தள்ளுபடி (Rebate) ஒப்புதல் முடிந்திருந்தால் WAITING_HQ பூட்டைத் திறந்து OTP பக்கம் வரவைத்தல்
+        if str(draft.get("exemption_status") or "").upper() == "WAITING_HQ" and str(row.get("otp_exemption_status") or "").upper() != "REQUESTED":
+            try:
+                draft_cart = draft.get("cart") if isinstance(draft.get("cart"), list) else []
+                reb_ids = [int(it["rebate_req_id"]) for it in draft_cart if isinstance(it, dict) and it.get("rebate_req_id")]
+                reb_rows = []
+                if reb_ids:
+                    reb_rows = supabase.table("mg_rebate_approvals").select("id, status").in_("id", reb_ids).execute().data or []
+                elif row.get("customer_id") and row.get("branch_id"):
+                    reb_rows = (
+                        supabase.table("mg_rebate_approvals")
+                        .select("id, status")
+                        .eq("customer_id", int(row["customer_id"]))
+                        .eq("branch_id", int(row["branch_id"]))
+                        .order("id", desc=True)
+                        .limit(1)
+                        .execute()
+                        .data or []
+                    )
+                if reb_rows:
+                    reb_sts = [str(x.get("status") or "").strip().upper() for x in reb_rows]
+                    if "PENDING" not in reb_sts and any(s in ("APPROVED", "REJECTED") for s in reb_sts):
                         draft["exemption_status"] = "NONE"
             except Exception:
                 pass
@@ -13669,6 +13735,7 @@ def get_branch_pending_holds(branch_id: int):
             )
             r["gp_req_status"] = gp_req[0]["status"] if gp_req else None
             r["gp_loan_no"] = gp_req[0]["loan_no"] if gp_req else None
+
             # 🔓 LTV Deviation அப்ரூவல் ஆனதா எனச் சரிபார்த்து WAITING_HQ பூட்டை ரீலீஸ் செய்தல்
             r["ltv_status"] = None
             try:
@@ -13690,6 +13757,50 @@ def get_branch_pending_holds(branch_id: int):
                             r["draft_exemption_status"] = "NONE"
             except Exception:
                 pass
+
+            # 🔓 வட்டி தள்ளுபடி (Rebate) அப்ரூவல் ஆனதா எனச் சரிபார்த்து WAITING_HQ பூட்டை ரீலீஸ் செய்தல்
+            r["rebate_status"] = None
+            try:
+                reb_ids = [int(it["rebate_req_id"]) for it in draft_cart if isinstance(it, dict) and it.get("rebate_req_id")]
+                reb_rows = []
+                if reb_ids:
+                    reb_rows = (
+                        supabase.table("mg_rebate_approvals")
+                        .select("id, status")
+                        .in_("id", reb_ids)
+                        .execute()
+                        .data or []
+                    )
+                else:
+                    reb_rows = (
+                        supabase.table("mg_rebate_approvals")
+                        .select("id, status")
+                        .eq("customer_id", r.get("customer_id"))
+                        .eq("branch_id", branch_id)
+                        .order("id", desc=True)
+                        .limit(1)
+                        .execute()
+                        .data or []
+                    )
+                if reb_rows:
+                    reb_sts = [str(x.get("status") or "").strip().upper() for x in reb_rows]
+                    if "PENDING" in reb_sts:
+                        r["rebate_status"] = "PENDING"
+                    elif "APPROVED" in reb_sts:
+                        r["rebate_status"] = "APPROVED"
+                    elif "REJECTED" in reb_sts:
+                        r["rebate_status"] = "REJECTED"
+
+                    if r["rebate_status"] in ("APPROVED", "REJECTED") and r.get("draft_exemption_status") == "WAITING_HQ":
+                        if (
+                            str(r.get("otp_exemption_status") or "").upper() != "REQUESTED"
+                            and r.get("gp_req_status") != "PENDING"
+                            and r.get("ltv_status") != "PENDING"
+                        ):
+                            r["draft_exemption_status"] = "NONE"
+            except Exception:
+                pass
+
         return {"status": "success", "data": rows}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

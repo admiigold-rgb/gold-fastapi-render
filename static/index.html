@@ -4648,8 +4648,9 @@
         loadBranchSaleStock();
         if (typeof loadCustomerActiveLoans === 'function') loadCustomerActiveLoans();
 
-        // 🔒 அடகு படிவம் மற்றும் "முடி / மாற்று" பட்டனை முடக்குதல்
-        toggleDraftLockMode(true);
+        // 🔒 வங்கி ஒப்புதல் அல்லது OTP விலக்கு இருந்தால் மட்டும் பூட்டு; தள்ளுபடி / சாதாரண Hold-ல் புதிய நடவடிக்கை சேர்க்கலாம்
+        const shouldLockDraft = (target.exemption_status === 'APPROVED' || target.exemption_status === 'BANK_APPROVED' || target.bank_status === 'APPROVED');
+        toggleDraftLockMode(shouldLockDraft);
         window.currentActiveExemptionStatus = target.exemption_status || "NONE";
         window.currentActiveBankTransferId = target.bank_transfer_id || null;
         window.currentActiveBankStatus = target.bank_status || "NONE";

@@ -3707,6 +3707,29 @@
       }
     }
 
+    function getOrCreateCheckoutToken(visitId) {
+      const key = visitId ? `mg_checkout_token_v_${visitId}` : 'mg_checkout_token_active';
+      let token = sessionStorage.getItem(key);
+      if (!token) {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+          token = `chk-${window.crypto.randomUUID()}`;
+        } else {
+          token = `chk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        }
+        sessionStorage.setItem(key, token);
+      }
+      window.activeCheckoutToken = token;
+      return token;
+    }
+    
+    function clearCheckoutToken(visitId) {
+      if (visitId) {
+        sessionStorage.removeItem(`mg_checkout_token_v_${visitId}`);
+      }
+      sessionStorage.removeItem('mg_checkout_token_active');
+      window.activeCheckoutToken = null;
+    }
+
     async function openCashDayModal(mode) {
       currentDayMode = mode;
       const dateInput = document.getElementById('txn_date');

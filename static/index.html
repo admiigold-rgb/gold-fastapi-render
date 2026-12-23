@@ -7821,7 +7821,10 @@
           }
         } else {
           calcDays = diffDays;
-          minDayNote = `${effectivePaidUptoStr} முதல்: ${diffDays} நாள்`;
+          const nextStartDt = new Date(effectivePaidUptoStr + 'T00:00:00Z');
+          nextStartDt.setUTCDate(nextStartDt.getUTCDate() + 1);
+          const nextStartStr = nextStartDt.toISOString().slice(0, 10);
+          minDayNote = `${nextStartStr} முதல்: ${diffDays} நாள்`;
         }
       }
 

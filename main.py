@@ -11273,13 +11273,25 @@ def convert_branch_agent_lead(data: dict):
     }
 
 
-@app.get("/api/hq/agents/overview")
-def get_hq_agents_overview():
-    agents = supabase.table("mg_agents").select("*").order("id", desc=True).execute().data or []
-    for a in agents:
-        a.pop("password", None)
-    rules = supabase.table("mg_agent_commission_rules").select("*").order("id").execute().data or []
-    return {"status": "success", "agents": agents, "rules": rules}
+@app.get("/api/hq/agents-overview") # உங்கள் existing route decorator அப்படியே இருக்கட்டும்
+def get_hq_agents_overview(...):
+    try:
+        res = _retry_db_read(
+            lambda: supabase.table("mg_agents")
+            .select("id,name,mobile,branch_id,status,created_at")
+            .order("id", desc=True)
+            .execute()
+        )
+        agents = (res.data if res else None) or []
+        return {"status": "success", "agents": agents}
+    except Exception as e:
+        err_msg = str(e)
+        if "522" in err_msg or "timed out" in err_msg.lower() or "connection terminated" in err_msg.lower():
+            raise HTTPException(
+                status_code=503,
+                detail="Supabase தரவுத்தளம் தற்காலிகமாக தாமதமாகிறது (522). சிறிது நேரம் கழித்து மீண்டும் முயற்சிக்கவும்."
+            )
+        raise HTTPException(status_code=500, detail=f"Agents overview பிழை: {err_msg}")
 
 
 @app.post("/api/hq/agent/decide")

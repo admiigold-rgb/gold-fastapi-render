@@ -1300,7 +1300,7 @@ def create_new_pawn(data: dict):
         loan_amt = float(data.get("loan_amount") or 0.0)
         charges_amt = float(data.get("charges_amount") or 0.0)
         net_payable = loan_amt - charges_amt
-        ornament_img = data.get("ornament_photo") or data.get("photo_url")
+        ornament_img = upload_base64_to_storage(data.get("ornament_photo") or data.get("photo_url"), folder="loan_photos")
         loan_no_clean = str(data.get("loan_no") or "").strip()
 
         loan_record = {

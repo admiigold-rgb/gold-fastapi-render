@@ -4392,6 +4392,15 @@
 
       const cVal = parseFloat(document.getElementById('pay_cash')?.value) || 0;
       const bVal = parseFloat(document.getElementById('pay_bank')?.value) || 0;
+      const savedDenoms = {
+        d500: parseInt(document.getElementById('d500')?.value) || 0,
+        d200: parseInt(document.getElementById('d200')?.value) || 0,
+        d100: parseInt(document.getElementById('d100')?.value) || 0,
+        d50: parseInt(document.getElementById('d50')?.value) || 0,
+        d20: parseInt(document.getElementById('d20')?.value) || 0,
+        d10: parseInt(document.getElementById('d10')?.value) || 0,
+        dcoins: parseInt(document.getElementById('dcoins')?.value) || 0
+      };
       const savedAtStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       const activeBankTxnId = window.currentActiveBankTransferId || null;
       const activeBankSt = window.currentActiveBankStatus || "NONE";
@@ -4416,6 +4425,7 @@
               bank_status: activeBankSt,
               pay_cash: cVal,
               pay_bank: bVal,
+              denominations: savedDenoms,
               selected_mode: selectedMode,
               saved_at: savedAtStr
             })
@@ -4448,6 +4458,7 @@
         bank_status: activeBankSt,
         pay_cash: cVal,
         pay_bank: bVal,
+        denominations: savedDenoms,
         selected_mode: selectedMode
       };
 
@@ -4606,6 +4617,7 @@
                 }
                 if (dbDraft.pay_cash !== undefined) target.pay_cash = dbDraft.pay_cash;
                 if (dbDraft.pay_bank !== undefined) target.pay_bank = dbDraft.pay_bank;
+                if (dbDraft.denominations) target.denominations = dbDraft.denominations;
                 if (dbDraft.bank_transfer_id && !target.bank_transfer_id) {
                   target.bank_transfer_id = dbDraft.bank_transfer_id;
                 }
@@ -4676,6 +4688,12 @@
             if (pCash) pCash.value = target.pay_cash;
             if (pBank) pBank.value = target.pay_bank;
             toggleBankSections();
+            if (target.denominations) {
+              ['d500', 'd200', 'd100', 'd50', 'd20', 'd10', 'dcoins'].forEach(k => {
+                const el = document.getElementById(k);
+                if (el && target.denominations[k] !== undefined) el.value = target.denominations[k];
+              });
+            }
             calcDenom();
           }
 
@@ -4707,6 +4725,12 @@
             if (pCash) pCash.value = target.pay_cash;
             if (pBank) pBank.value = target.pay_bank;
             toggleBankSections();
+            if (target.denominations) {
+              ['d500', 'd200', 'd100', 'd50', 'd20', 'd10', 'dcoins'].forEach(k => {
+                const el = document.getElementById(k);
+                if (el && target.denominations[k] !== undefined) el.value = target.denominations[k];
+              });
+            }
             calcDenom();
           }
 

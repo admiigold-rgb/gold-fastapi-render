@@ -6323,7 +6323,11 @@
           body: JSON.stringify({ request_id: visitId, action, admin_id: currentUser ? currentUser.id : 1 })
         });
         const data = await res.json();
-        alert(data.message);
+        if (!res.ok) {
+          alert("❌ ஒப்புதல் பிழை: " + (data.detail || JSON.stringify(data)));
+          return;
+        }
+        alert("✅ " + (data.message || "வருகை அங்கீகரிக்கப்பட்டது!"));
         loadAllHqApprovals();
       } catch (err) {
         alert("பிழை: " + err.message);

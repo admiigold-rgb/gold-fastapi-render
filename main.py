@@ -13537,6 +13537,7 @@ def save_visit_draft_cart(visit_id: int, data: dict):
             "bank_status": str(data.get("bank_status") or "NONE").strip().upper(),
             "pay_cash": float(data.get("pay_cash") or 0),
             "pay_bank": float(data.get("pay_bank") or 0),
+            "denominations": data.get("denominations") or None,
             "selected_mode": str(data.get("selected_mode") or "FULL_CASH").strip().upper(),
             "saved_at": str(data.get("saved_at") or "").strip(),
             "updated_at": datetime.now(IST).isoformat()

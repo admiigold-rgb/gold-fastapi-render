@@ -1733,6 +1733,23 @@
         const totalPrincipal = instAmt * tenure;
         const estInterest = Number(acc.proposed_benefit_amount || ((totalPrincipal * intRate * (tenure + 1)) / 2400));
         const maturityVal = Number(acc.maturity_amount || (totalPrincipal + estInterest));
+        const startDateStr = String(acc.start_date || (acc.created_at || '').slice(0, 10) || '').slice(0, 10);
+        let computedMaturityDate = acc.maturity_date || '-';
+        if ((!acc.maturity_date || acc.maturity_date === '-') && /^\d{4}-\d{2}-\d{2}$/.test(startDateStr)) {
+          const dt = new Date(startDateStr + 'T00:00:00Z');
+          const freqUp = String(sch.frequency || 'MONTHLY').toUpperCase();
+          if (freqUp === 'DAILY') {
+            dt.setUTCDate(dt.getUTCDate() + tenure);
+          } else if (freqUp === 'WEEKLY') {
+            dt.setUTCDate(dt.getUTCDate() + (tenure * 7));
+          } else {
+            dt.setUTCMonth(dt.getUTCMonth() + tenure);
+          }
+          computedMaturityDate = dt.toISOString().slice(0, 10);
+        }
+        const nomName = acc.nominee_name || cust.nominee_name || '-';
+        const nomRel = acc.nominee_relation || cust.nominee_relation || '';
+        const nomineeDisplay = nomName !== '-' ? `${nomName}${nomRel ? ' (' + nomRel + ')' : ''}` : '-';
 
         // RD திட்டத்தில் உள்ள preclose_slabs மற்றும் locking_period_count அடிப்படையில் தானாக உருவாக்குதல்
         const dynamicSlabs = Array.isArray(sch.preclose_slabs) && sch.preclose_slabs.length > 0
@@ -1837,14 +1854,14 @@
                   <div class="row"><span>RD கணக்கு எண்:</span><b>${acc.rd_no || '-'}</b></div>
                   <div class="row"><span>திட்டம் (Scheme):</span><b>${sch.scheme_name || '-'} (${sch.scheme_code || '-'})</b></div>
                   <div class="row"><span>தொடங்கிய தேதி:</span><b>${acc.start_date || (acc.created_at || '').slice(0,10) || '-'}</b></div>
-                  <div class="row"><span>முதிர்வுத் தேதி:</span><b>${acc.maturity_date || '-'}</b></div>
+                  <div class="row"><span>முதிர்வுத் தேதி:</span><b>${computedMaturityDate}</b></div>
                 </div>
                 <div class="card">
                   <h4>வாடிக்கையாளர் & வாரிசு விவரங்கள் (Customer & Nominee)</h4>
                   <div class="row"><span>பெயர்:</span><b>${cust.full_name || cust.name || '-'} (ID: ${acc.customer_id || '-'})</b></div>
                   <div class="row"><span>கைபேசி:</span><b>${cust.mobile || cust.phone || '-'}</b></div>
                   <div class="row"><span>முகவரி:</span><b>${cust.address || '-'}</b></div>
-                  <div class="row"><span>வாரிசுதாரர் (Nominee):</span><b>${acc.nominee_name || '-'} (${acc.nominee_relation || '-'})</b></div>
+                  <div class="row"><span>வாரிசுதாரர் (Nominee):</span><b>${nomineeDisplay}</b></div>
                 </div>
               </div>
 

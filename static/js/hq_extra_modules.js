@@ -11398,3 +11398,40 @@ window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanN
     });
   };
 })();
+
+// ===== 🧑‍💼 HRMS TOP MENU BUTTON (ALL LOGGED-IN STAFF) =====
+(function initHrmsNavButton() {
+  if (window._mgHrmsNavBtnInit) return;
+  window._mgHrmsNavBtnInit = true;
+
+  function ensureHrmsButton() {
+    const navBox = document.getElementById('navButtonsContainer');
+    if (!navBox || navBox.children.length === 0) return;
+
+    const u = window.currentUser || JSON.parse(localStorage.getItem('gold_app_user') || 'null');
+    let btn = document.getElementById('btn_hrmsPortalNav');
+
+    if (!u || !u.id) {
+      if (btn) btn.remove();
+      return;
+    }
+
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'btn_hrmsPortalNav';
+      btn.innerHTML = '🧑‍💼 HRMS';
+      btn.className = 'px-3.5 py-1.5 text-xs font-black rounded-xl cursor-pointer';
+      btn.style.cssText = 'background:linear-gradient(135deg,#059669,#047857);color:#ffffff;border:1.5px solid #6ee7b7;font-weight:900;cursor:pointer;';
+      btn.onclick = function() {
+        localStorage.setItem('gold_app_user', JSON.stringify(u));
+        sessionStorage.setItem('gold_app_user', JSON.stringify(u));
+        window.location.href = '/hrms?t=' + Date.now();
+      };
+      navBox.appendChild(btn);
+    }
+  }
+
+  setInterval(ensureHrmsButton, 1500);
+  setTimeout(ensureHrmsButton, 500);
+})();

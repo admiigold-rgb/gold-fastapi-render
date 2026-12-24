@@ -14050,3 +14050,247 @@ def hrms_attendance_punch(data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"வருகைப் பதிவு பிழை: {str(e)}")
+
+
+# ==============================================================================
+# 📅 HRMS MODULE — PHASE 2 (HOLIDAYS, LEAVE/PERMISSION/LATE REQUESTS & HQ APPROVAL)
+# ==============================================================================
+
+@app.get("/api/hrms/holidays")
+def hrms_get_holidays():
+    """முழு விடுமுறை & பகிர்வு விடுமுறைப் பட்டியல்."""
+    try:
+        rows = supabase.table("hr_holidays").select("*").order("holiday_date").execute().data or []
+        return {"status": "success", "data": rows}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"விடுமுறைப் பட்டியல் பிழை: {str(e)}")
+
+@app.post("/api/hrms/holiday/create")
+def hrms_create_holiday(data: dict):
+    """புதிய முழு விடுமுறை (FULL_HOLIDAY) அல்லது பகிர்வு விடுமுறை (SHARED_HOLIDAY) சேர்த்தல்."""
+    try:
+        h_date = str(data.get("holiday_date") or "").strip()[:10]
+        h_name = str(data.get("holiday_name") or "").strip()
+        h_type = str(data.get("holiday_type") or "FULL_HOLIDAY").strip().upper()
+        remarks = str(data.get("remarks") or "").strip()
+        created_by = int(data.get("created_by") or 1)
+
+        if not h_date or not h_name:
+            raise HTTPException(status_code=400, detail="தேதி மற்றும் விடுமுறையின் பெயரை உள்ளிடவும்.")
+
+        supabase.table("hr_holidays").insert({
+            "holiday_date": h_date,
+            "holiday_name": h_name,
+            "holiday_type": h_type,
+            "remarks": remarks,
+            "created_by": created_by
+        }).execute()
+        return {"status": "success", "message": f"✅ '{h_name}' ({h_date}) விடுமுறைப் பட்டியலில் சேர்க்கப்பட்டது!"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"விடுமுறை சேமிப்புப் பிழை: {str(e)}")
+
+@app.delete("/api/hrms/holiday/{holiday_id}")
+def hrms_delete_holiday(holiday_id: int):
+    try:
+        supabase.table("hr_holidays").delete().eq("id", holiday_id).execute()
+        return {"status": "success", "message": "விடுமுறை நீக்கப்பட்டது."}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/hrms/leave/summary/{staff_id}")
+def hrms_get_leave_summary(staff_id: int):
+    """பணியாளரின் விடுப்பு இருப்பு, Probation நிலை & இந்த மாத பெர்மிசன் எண்ணிக்கை."""
+    try:
+        now_ist = datetime.now(IST)
+        cur_year = now_ist.year
+        month_prefix = now_ist.strftime("%Y-%m")
+
+        st_res = supabase.table("mg_staff_users").select("id, full_name, joining_date, probation_months").eq("id", staff_id).limit(1).execute().data
+        staff = st_res[0] if st_res else {}
+
+        # Probation (முதல் 3 மாதங்கள்) சரிபார்ப்பு
+        in_probation = False
+        prob_months = int(staff.get("probation_months") if staff.get("probation_months") is not None else 3)
+        j_date = staff.get("joining_date")
+        if j_date and prob_months > 0:
+            try:
+                jd = datetime.strptime(str(j_date)[:10], "%Y-%m-%d")
+                months_worked = (now_ist.year - jd.year) * 12 + (now_ist.month - jd.month)
+                if months_worked < prob_months:
+                    in_probation = True
+            except Exception:
+                pass
+
+        # விடுப்பு இருப்புகள்
+        bal_rows = supabase.table("hr_leave_balances").select("*").eq("staff_id", staff_id).eq("year", cur_year).execute().data or []
+        balances = {r["leave_type_code"]: float(r.get("balance_days") or 0) for r in bal_rows}
+
+        # இந்த மாதத்தில் அங்கீகரிக்கப்பட்ட பெர்மிசன் / லேட் / ஏர்லி எக்சிட் யூனிட்கள்
+        req_rows = (
+            supabase.table("hr_leave_requests")
+            .select("*")
+            .eq("staff_id", staff_id)
+            .eq("status", "APPROVED")
+            .gte("from_date", f"{month_prefix}-01")
+            .lte("from_date", f"{month_prefix}-31")
+            .execute()
+            .data or []
+        )
+        perm_used = sum(int(r.get("permission_units") or 0) for r in req_rows)
+
+        # பகிர்வு விடுமுறையில் வேலை செய்த நாட்கள் (Comp-Off)
+        sh_work = (
+            supabase.table("hr_attendance")
+            .select("id")
+            .eq("staff_id", staff_id)
+            .eq("status", "SHARED_HOLIDAY_WORK")
+            .gte("att_date", f"{cur_year}-01-01")
+            .execute()
+            .data or []
+        )
+
+        return {
+            "status": "success",
+            "in_probation": in_probation,
+            "probation_months": prob_months,
+            "pl_balance": 0.0 if in_probation else balances.get("PL", 0.0),
+            "comp_off_balance": balances.get("COMP_OFF", float(len(sh_work))),
+            "month_permissions_used": perm_used,
+            "month_permissions_limit": 3
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"விடுப்பு சுருக்கம் பிழை: {str(e)}")
+
+@app.post("/api/hrms/leave/request")
+def hrms_create_leave_request(data: dict):
+    """விடுப்பு / பெர்மிசன் / லேட் / ஏர்லி எக்சிட் விண்ணப்பம் சமர்ப்பித்தல்."""
+    try:
+        staff_id = int(data.get("staff_id"))
+        branch_id = int(data.get("branch_id") or 1)
+        req_cat = str(data.get("request_category") or "LEAVE").strip().upper()
+        leave_code = str(data.get("leave_type_code") or "PL").strip().upper()
+        from_date = str(data.get("from_date") or "").strip()[:10]
+        to_date = str(data.get("to_date") or from_date).strip()[:10]
+        duration_min = int(data.get("duration_minutes") or 0)
+        reason = str(data.get("reason") or "").strip()
+
+        if not from_date or not reason:
+            raise HTTPException(status_code=400, detail="தேதி மற்றும் காரணத்தைக் கட்டாயம் உள்ளிடவும்!")
+
+        total_days = 0.0
+        perm_units = 0
+
+        if req_cat == "LEAVE":
+            d1 = datetime.strptime(from_date, "%Y-%m-%d")
+            d2 = datetime.strptime(to_date, "%Y-%m-%d")
+            if d2 < d1:
+                raise HTTPException(status_code=400, detail="முடிவுத் தேதி தொடக்கத் தேதிக்கு முன் இருக்க முடியாது!")
+            is_half = bool(data.get("is_half_day", False))
+            total_days = 0.5 if is_half else float((d2 - d1).days + 1)
+        elif req_cat == "PERMISSION":
+            # 1 மணி = 1, >1-2 மணி = 2, >2-3 மணி = 3, >3 மணி = அரை நாள் விடுப்பு
+            if duration_min <= 0:
+                raise HTTPException(status_code=400, detail="பெர்மிசன் நேரத்தை (நிமிடங்களில்) உள்ளிடவும்.")
+            if duration_min <= 60:
+                perm_units = 1
+            elif duration_min <= 120:
+                perm_units = 2
+            elif duration_min <= 180:
+                perm_units = 3
+            else:
+                perm_units = 0
+                total_days = 0.5
+                req_cat = "LEAVE"
+        elif req_cat in ("LATE_EXCUSE", "EARLY_EXIT"):
+            perm_units = 1
+
+        supabase.table("hr_leave_requests").insert({
+            "staff_id": staff_id,
+            "branch_id": branch_id,
+            "request_category": req_cat,
+            "leave_type_code": leave_code,
+            "from_date": from_date,
+            "to_date": to_date,
+            "total_days": total_days,
+            "duration_minutes": duration_min,
+            "permission_units": perm_units,
+            "reason": reason,
+            "status": "PENDING"
+        }).execute()
+
+        note = f" ({perm_units} பெர்மிசன் யூனிட்)" if perm_units > 0 else (f" ({total_days} நாள்)" if total_days > 0 else "")
+        return {"status": "success", "message": f"✅ விண்ணப்பம்{note} HQ ஒப்புதலுக்கு அனுப்பப்பட்டது!"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"விண்ணப்பப் பிழை: {str(e)}")
+
+@app.get("/api/hrms/leave/requests")
+def hrms_list_leave_requests(staff_id: int = 0, status: str = "ALL"):
+    """விண்ணப்பங்கள் பட்டியல் (பணியாளர் அல்லது HQ Admin)."""
+    try:
+        q = supabase.table("hr_leave_requests").select("*")
+        if staff_id and staff_id > 0:
+            q = q.eq("staff_id", staff_id)
+        if status and status != "ALL":
+            q = q.eq("status", status)
+        rows = q.order("id", desc=True).limit(200).execute().data or []
+
+        staff_rows = supabase.table("mg_staff_users").select("id, full_name, branch_id").execute().data or []
+        s_map = {s["id"]: s for s in staff_rows}
+        br_rows = supabase.table("mg_branches").select("id, branch_name").execute().data or []
+        b_map = {b["id"]: b["branch_name"] for b in br_rows}
+
+        for r in rows:
+            st = s_map.get(r["staff_id"], {})
+            r["staff_name"] = st.get("full_name", f"Staff #{r['staff_id']}")
+            r["branch_name"] = b_map.get(r.get("branch_id") or st.get("branch_id"), "-")
+
+        return {"status": "success", "data": rows}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/hrms/leave/decide")
+def hrms_decide_leave_request(data: dict):
+    """HQ / HR Admin ஒப்புதல் (APPROVE) அல்லது நிராகரிப்பு (REJECT)."""
+    try:
+        req_id = int(data.get("request_id"))
+        action = str(data.get("action") or "APPROVE").strip().upper()
+        approver_id = int(data.get("approver_id") or 1)
+        hq_remarks = str(data.get("hq_remarks") or "").strip()
+
+        res = supabase.table("hr_leave_requests").select("*").eq("id", req_id).limit(1).execute().data
+        if not res:
+            raise HTTPException(status_code=404, detail="விண்ணப்பம் கிடைக்கவில்லை.")
+        req = res[0]
+
+        new_status = "APPROVED" if action == "APPROVE" else "REJECTED"
+        supabase.table("hr_leave_requests").update({
+            "status": new_status,
+            "approved_by": approver_id,
+            "approved_at": datetime.now(IST).isoformat(),
+            "hq_remarks": hq_remarks
+        }).eq("id", req_id).execute()
+
+        # ஒப்புதல் அளிக்கப்பட்ட Paid Leave / Comp-Off என்றால் இருப்பில் இருந்து கழித்தல்
+        if new_status == "APPROVED" and req.get("request_category") == "LEAVE" and req.get("leave_type_code") in ("PL", "COMP_OFF"):
+            yr = int(str(req["from_date"])[:4])
+            days = float(req.get("total_days") or 0)
+            bal = supabase.table("hr_leave_balances").select("*").eq("staff_id", req["staff_id"]).eq("leave_type_code", req["leave_type_code"]).eq("year", yr).limit(1).execute().data
+            if bal:
+                used = float(bal[0].get("used_days") or 0) + days
+                cred = float(bal[0].get("credited_days") or 0)
+                supabase.table("hr_leave_balances").update({
+                    "used_days": used,
+                    "balance_days": max(0.0, cred - used),
+                    "updated_at": datetime.now(IST).isoformat()
+                }).eq("id", bal[0]["id"]).execute()
+
+        msg = "✅ விண்ணப்பம் அங்கீகரிக்கப்பட்டது (APPROVED)!" if new_status == "APPROVED" else "❌ விண்ணப்பம் நிராகரிக்கப்பட்டது (REJECTED)."
+        return {"status": "success", "message": msg}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"ஒப்புதல் பிழை: {str(e)}")

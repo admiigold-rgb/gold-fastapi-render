@@ -1778,6 +1778,7 @@
           ? `<span style="background:#fee2e2; color:#b91c1c; border:1.5px solid #dc2626; padding:3px 10px; border-radius:6px; font-size:11px; font-weight:900;">DUPLICATE / நகல் (Copy #${out.print_count})</span>`
           : `<span style="background:#f3e8ff; color:#581c87; border:1.5px solid #723a91; padding:3px 10px; border-radius:6px; font-size:11px; font-weight:900;">ORIGINAL CERTIFICATE</span>`;
 
+        const logoUrl = `${window.location.origin}/static/logo.png`;
         const printWin = window.open('', '_blank', 'width=900,height=1100');
         printWin.document.write(`
           <!DOCTYPE html>
@@ -1787,41 +1788,49 @@
             <title>RD Certificate - ${acc.rd_no || ''}</title>
             <style>
               @page { size: A4 portrait; margin: 10mm; }
-              body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 0; color: #1e293b; background: #fff; }
-              .cert-box { border: 3px double #723a91; border-radius: 10px; padding: 14px 18px; position: relative; min-height: 272mm; box-sizing: border-box; }
-              .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #d4af37; padding-bottom: 8px; margin-bottom: 10px; }
+              body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 0; color: #1e293b; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+              .cert-box { border: 3px double #723a91; border-radius: 10px; padding: 14px 18px; position: relative; min-height: 272mm; box-sizing: border-box; overflow: hidden; }
+              .logo-watermark { position: absolute; top: 52%; left: 50%; transform: translate(-50%, -50%); width: 340px; height: auto; opacity: 0.11; pointer-events: none; z-index: 0; }
+              .cert-box > *:not(.logo-watermark) { position: relative; z-index: 1; }
+              .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #d4af37; padding-bottom: 8px; margin-bottom: 10px; gap: 10px; }
               .title-banner { text-align: center; background: linear-gradient(90deg, #723a91, #581c87); color: #fff; padding: 6px; border-radius: 6px; font-size: 15px; font-weight: 800; letter-spacing: 0.5px; margin-bottom: 10px; border: 1px solid #d4af37; }
               .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; font-size: 11.5px; }
-              .card { border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 10px; background: #faf8fc; }
+              .card { border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 10px; background: rgba(250, 248, 252, 0.82); }
               .card h4 { margin: 0 0 5px 0; color: #723a91; font-size: 12px; border-bottom: 1px solid #e9d5ff; padding-bottom: 3px; }
               .row { display: flex; justify-content: space-between; margin-bottom: 3px; }
-              table.fin { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-bottom: 10px; }
-              table.fin th { background: #f3e8ff; color: #4c1d95; border: 1px solid #cbd5e1; padding: 5px; text-align: center; }
+              table.fin { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-bottom: 10px; background: rgba(255, 255, 255, 0.72); }
+              table.fin th { background: rgba(243, 232, 255, 0.9); color: #4c1d95; border: 1px solid #cbd5e1; padding: 5px; text-align: center; }
               table.fin td { border: 1px solid #cbd5e1; padding: 6px; text-align: center; font-weight: 700; }
               .terms { font-size: 9.2px; line-height: 1.42; color: #334155; border-top: 1.5px dashed #cbd5e1; padding-top: 7px; }
               .terms ol { margin: 4px 0; padding-left: 16px; }
               .terms li { margin-bottom: 2.5px; }
-              .decl { margin-top: 8px; padding: 6px 8px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; font-size: 9.8px; font-weight: 700; color: #78350f; }
+              .decl { margin-top: 8px; padding: 6px 8px; background: rgba(255, 251, 235, 0.85); border: 1px solid #fde68a; border-radius: 6px; font-size: 9.8px; font-weight: 700; color: #78350f; }
               .signs { display: flex; justify-content: space-between; margin-top: 26px; font-size: 11px; font-weight: 700; }
             </style>
           </head>
           <body>
             ${dupWatermarkHtml}
             <div class="cert-box">
+              <img src="${logoUrl}" alt="Watermark" class="logo-watermark" />
               <div class="header">
-                <div>
-                  <div style="font-size:18px; font-weight:900; color:#723a91;">MUTHUSISE GOLD PRODUCT PRIVATE LIMITED</div>
-                  <div style="font-size:11px; font-weight:700; color:#92400e;">Indian Gold Company | நாகர்கோவில், கன்னியாகுமரி மாவட்டம்</div>
-                  <div style="font-size:10.5px; color:#475569;">கிளை: <b>${br.branch_name || '-'} (${br.branch_code || '-'})</b></div>
+                <div style="display:flex; align-items:center; gap:10px;">
+                  <img src="${logoUrl}" alt="Logo" style="width:58px; height:58px; object-fit:contain; flex-shrink:0;" />
+                  <div>
+                    <div style="font-size:17px; font-weight:900; color:#723a91; letter-spacing:0.3px;">MUTHUSISE GOLD PRODUCT PRIVATE LIMITED</div>
+                    <div style="font-size:10.5px; font-weight:700; color:#92400e;">Indian Gold Company | 435, 2nd Floor, KP Road, Chettikulam Junction, Nagercoil - 629002</div>
+                    <div style="font-size:10px; color:#334155; margin-top:2px;">
+                      📞 <b>+91 916 2700 916</b> &nbsp;|&nbsp; ✉️ <b>admin@muthusisegold.com</b> &nbsp;|&nbsp; 🌐 <b>www.muthusisegold.com</b>
+                    </div>
+                    <div style="font-size:10px; color:#475569; margin-top:2px;">கிளை: <b>${br.branch_name || '-'} (${br.branch_code || '-'})</b></div>
+                  </div>
                 </div>
-                <div style="text-align:right;">
+                <div style="text-align:right; flex-shrink:0;">
                   ${copyBadgeHtml}
                   <div style="font-size:10.5px; margin-top:5px;">தேதி: <b>${new Date().toLocaleDateString('en-IN')}</b></div>
                 </div>
               </div>
 
               <div class="title-banner">RECURRING DEPOSIT CERTIFICATE / தொடர் வைப்புத் நிதிச் சான்றிதழ்</div>
-
               <div class="grid-2">
                 <div class="card">
                   <h4>கணக்கு விவரங்கள் (Account Details)</h4>

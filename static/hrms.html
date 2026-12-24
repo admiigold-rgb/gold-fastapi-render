@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Muthusise Gold — HRMS (வருகை & பணியாளர் மேலாண்மை)</title>
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet" />
+  <style>
+    :root {
+      --brand-purple: #723a91;
+      --brand-purple-dark: #4a1566;
+      --brand-gold: #d4af37;
+    }
+    body {
+      background: linear-gradient(180deg, #f7f1fc 0%, #fcf8ee 60%, #f4ebfc 100%);
+      color: #1e293b;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    .brand-header {
+      background: linear-gradient(125deg, #240538 0%, #4a1566 50%, #723a91 100%);
+      border-bottom: 4px solid #d4af37;
+    }
+    .gold-btn {
+      background: linear-gradient(135deg, #f7dc7c 0%, #d4af37 100%);
+      color: #240538;
+      font-weight: 900;
+    }
+    .purple-btn {
+      background: linear-gradient(135deg, #723a91 0%, #4a1566 100%);
+      color: #ffffff;
+      font-weight: 800;
+    }
+    .tab-active {
+      background: linear-gradient(135deg, #f7dc7c 0%, #d4af37 100%);
+      color: #240538;
+      font-weight: 900;
+      border: 1.5px solid #fff3b0;
+    }
+    .tab-idle {
+      background: rgba(255,255,255,0.14);
+      color: #f3e8ff;
+      font-weight: 700;
+      border: 1px solid rgba(212,175,55,0.45);
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-10">
+
+  <!-- தலைப்புப் பட்டை -->
+  <header class="brand-header text-white p-4 shadow-xl">
+    <div class="max-w-6xl mx-auto flex flex-wrap justify-between items-center gap-3">
+      <div class="flex items-center gap-3">
+        <img src="/static/logo.png" alt="Logo" class="w-12 h-12 rounded-xl bg-white p-1 object-contain border border-yellow-400" />
+        <div>
+          <h1 class="text-base md:text-lg font-black text-yellow-300 tracking-wide">MUTHUSISE GOLD — HRMS</h1>
+          <p class="text-xs text-purple-100">
+            பணியாளர்: <b id="hdrStaffName" class="text-white">-</b> |
+            கிளை: <b id="hdrBranchName" class="text-yellow-300">-</b> |
+            தேதி: <b id="hdrTodayDate" class="text-white">-</b>
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <button type="button" id="tabBtn_ATT" onclick="switchHrmsTab('ATT')" class="px-3.5 py-1.5 rounded-xl text-xs cursor-pointer tab-active">📸 இன்றைய வருகை</button>
+        <button type="button" id="tabBtn_STAFF" onclick="switchHrmsTab('STAFF')" class="hidden px-3.5 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">👥 பணியாளர் HR விபரம்</button>
+        <button type="button" id="tabBtn_GPS" onclick="switchHrmsTab('GPS')" class="hidden px-3.5 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">📍 கிளை GPS எல்லை</button>
+        <a href="/" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow">⬅ முகப்பு (Main App)</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto p-3 md:p-5 space-y-5">
+
+    <!-- ==================== TAB 1: இன்றைய வருகை (GPS + SELFIE) ==================== -->
+    <section id="sec_ATT" class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <!-- இடது: கேமரா & GPS பஞ்ச் -->
+      <div class="bg-white rounded-3xl p-5 shadow-md border-2 border-purple-200 space-y-4">
+        <div class="flex justify-between items-center border-b border-purple-100 pb-2">
+          <h2 class="text-sm font-black text-purple-900">📸 நேரடி செல்ஃபி & GPS வருகைப் பதிவு</h2>
+          <span id="gpsStatusBadge" class="text-[11px] px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 font-bold">📍 GPS தேடப்படுகிறது...</span>
+        </div>
+
+        <div class="relative rounded-2xl overflow-hidden bg-slate-900 border-2 border-yellow-400 aspect-video flex items-center justify-center">
+          <video id="cameraVideo" autoplay playsinline class="w-full h-full object-cover"></video>
+          <canvas id="cameraCanvas" class="hidden"></canvas>
+          <div id="camErrorMsg" class="hidden text-xs text-rose-300 p-4 text-center font-bold">கேமரா அனுமதி (Allow Camera) கொடுக்கவும்!</div>
+        </div>
+
+        <div class="text-xs bg-purple-50 p-3 rounded-xl border border-purple-200 flex flex-wrap justify-between gap-2">
+          <span>📍 இருப்பிடம்: <b id="gpsCoordsTxt" class="font-mono text-purple-900">-</b></span>
+          <button type="button" onclick="refreshMyGps()" class="text-purple-800 underline font-bold cursor-pointer">🔄 GPS புதுப்பி</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <button type="button" id="btnPunchIn" onclick="submitAttendancePunch('IN')" class="py-3 rounded-2xl text-sm font-black text-white shadow-lg cursor-pointer" style="background:#059669;">
+            🌅 காலை வருகை (Check-In)
+          </button>
+          <button type="button" id="btnPunchOut" onclick="submitAttendancePunch('OUT')" class="py-3 rounded-2xl text-sm font-black text-white shadow-lg cursor-pointer" style="background:#dc2626;">
+            🌆 மாலை வெளியேற்றம் (Check-Out)
+          </button>
+        </div>
+      </div>
+
+      <!-- வலது: இன்றைய என் வருகை நிலவரம் & அனைவரின் இன்றைய வருகை -->
+      <div class="space-y-4">
+        <div class="bg-white rounded-3xl p-5 shadow-md border-2 border-yellow-400 space-y-3">
+          <h2 class="text-sm font-black text-purple-900 border-b border-purple-100 pb-2">🗓️ இன்றைய எனது வருகை விபரம்</h2>
+          <div id="myTodayAttBox" class="text-xs text-slate-600">தரவுகள் ஏற்றப்படுகின்றன...</div>
+        </div>
+
+        <div id="todayAllAttCard" class="hidden bg-white rounded-3xl p-5 shadow-md border-2 border-purple-200 space-y-3">
+          <div class="flex justify-between items-center border-b border-purple-100 pb-2">
+            <h2 class="text-sm font-black text-purple-900">📊 இன்றைய கிளைகள் வருகை நிலவரம் (Live)</h2>
+            <button type="button" onclick="loadHrmsInitData()" class="px-2.5 py-1 bg-purple-100 text-purple-900 rounded-lg text-xs font-bold cursor-pointer">🔄 புதுப்பி</button>
+          </div>
+          <div class="overflow-x-auto max-h-72 overflow-y-auto">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-purple-100 text-purple-950 sticky top-0">
+                <tr>
+                  <th class="p-2">பணியாளர்</th>
+                  <th class="p-2">காலை In</th>
+                  <th class="p-2">மாலை Out</th>
+                  <th class="p-2">நிலை</th>
+                </tr>
+              </thead>
+              <tbody id="todayAllAttTbody" class="divide-y divide-purple-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: பணியாளர் HR விபரம் (ADMIN) ==================== -->
+    <section id="sec_STAFF" class="hidden space-y-4">
+      <div class="bg-white rounded-3xl p-5 shadow-md border-2 border-purple-200 space-y-3">
+        <div class="flex flex-wrap justify-between items-center gap-2 border-b border-purple-100 pb-2">
+          <div>
+            <h2 class="text-base font-black text-purple-900">👥 பணியாளர்கள் HR விபரம், Shift நேரம், Week-Off & சம்பளம்</h2>
+            <p class="text-xs text-slate-500">ஒவ்வொரு பணியாளருக்கும் தனித்தனியே வருகை நேரம், சுழற்சி Week-Off மற்றும் சம்பளம் நிர்ணயிக்கவும்</p>
+          </div>
+          <button type="button" onclick="loadHrmsInitData()" class="px-3 py-1.5 bg-purple-100 text-purple-900 rounded-xl text-xs font-black cursor-pointer">🔄 புதுப்பி</button>
+        </div>
+
+        <div class="overflow-x-auto border border-purple-100 rounded-2xl">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-purple-900 text-yellow-300">
+              <tr>
+                <th class="p-2.5">பணியாளர் & பதவி</th>
+                <th class="p-2.5">கிளை</th>
+                <th class="p-2.5">Shift நேரம் & Grace</th>
+                <th class="p-2.5">வார விடுமுறை (Week-Off)</th>
+                <th class="p-2.5 text-right">மாதச் சம்பளம்</th>
+                <th class="p-2.5 text-center">நிலை</th>
+                <th class="p-2.5 text-center">செயல்</th>
+              </tr>
+            </thead>
+            <tbody id="hrStaffTbody" class="divide-y divide-purple-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: கிளை GPS எல்லை (ADMIN) ==================== -->
+    <section id="sec_GPS" class="hidden space-y-4">
+      <div class="bg-white rounded-3xl p-5 shadow-md border-2 border-yellow-400 space-y-3">
+        <div class="border-b border-purple-100 pb-2">
+          <h2 class="text-base font-black text-purple-900">📍 கிளைகளின் GPS எல்லை (Geofence) அமைப்பு</h2>
+          <p class="text-xs text-slate-500">கிளைக்குள் நின்று "📍 என் GPS எடு" அழுத்திச் சேமித்தால், அந்தக் கிளையின் 100 மீட்டர் எல்லை தானாகப் பதிவாகிவிடும்</p>
+        </div>
+
+        <div class="overflow-x-auto border border-purple-100 rounded-2xl">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-purple-900 text-yellow-300">
+              <tr>
+                <th class="p-2.5">கிளை</th>
+                <th class="p-2.5">Latitude</th>
+                <th class="p-2.5">Longitude</th>
+                <th class="p-2.5">எல்லை (மீட்டர்)</th>
+                <th class="p-2.5 text-center">செயல்</th>
+              </tr>
+            </thead>
+            <tbody id="hrBranchesGpsTbody" class="divide-y divide-purple-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- பணியாளர் HR விபரம் திருத்தும் சாரளம் (Edit Modal) -->
+  <div id="hrStaffEditModal" class="fixed inset-0 bg-slate-900/75 hidden items-center justify-center p-3 z-50 overflow-y-auto">
+    <div class="bg-white rounded-3xl p-5 max-w-3xl w-full shadow-2xl border-2 border-yellow-400 space-y-4 my-auto max-h-[92vh] overflow-y-auto text-xs">
+      <div class="flex justify-between items-center border-b border-purple-100 pb-2">
+        <h3 id="hrEditTitle" class="text-base font-black text-purple-900">✏️ பணியாளர் HR விபரம் திருத்தம்</h3>
+        <button type="button" onclick="closeHrStaffEdit()" class="text-slate-400 hover:text-slate-800 text-xl font-bold cursor-pointer">✕</button>
+      </div>
+
+      <input type="hidden" id="edit_hr_staff_id" />
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div><label class="font-bold block mb-1">பணியாளர் எண் (Emp Code)</label><input id="hr_emp_code" class="w-full border p-2 rounded-xl" placeholder="EMP001" /></div>
+        <div><label class="font-bold block mb-1">பதவி (Designation)</label><input id="hr_designation" class="w-full border p-2 rounded-xl" placeholder="Branch Manager / Staff" /></div>
+        <div><label class="font-bold block mb-1">பணியில் சேர்ந்த தேதி</label><input type="date" id="hr_joining_date" class="w-full border p-2 rounded-xl" /></div>
+
+        <div><label class="font-bold block mb-1 text-purple-900">வரவேண்டிய நேரம் (Shift In)</label><input type="time" id="hr_shift_start" class="w-full border-2 border-purple-300 p-2 rounded-xl font-bold" /></div>
+        <div><label class="font-bold block mb-1 text-purple-900">முடிக்கும் நேரம் (Shift Out)</label><input type="time" id="hr_shift_end" class="w-full border-2 border-purple-300 p-2 rounded-xl font-bold" /></div>
+        <div><label class="font-bold block mb-1 text-purple-900">கிரேஸ் டைம் (நிமிடங்கள்)</label><input type="number" id="hr_grace_min" value="5" class="w-full border-2 border-purple-300 p-2 rounded-xl font-bold" /></div>
+
+        <div class="sm:col-span-2">
+          <label class="font-bold block mb-1 text-amber-900">வார விடுமுறை முறை (Week-Off Pattern)</label>
+          <select id="hr_week_off_type" onchange="toggleAltDayField()" class="w-full border-2 border-amber-400 p-2 rounded-xl bg-amber-50 font-bold">
+            <option value="EVERY_SUNDAY">எல்லா ஞாயிறும் விடுமுறை (Every Sunday Off)</option>
+            <option value="ALT_SUNDAY_ODD">சுழற்சி A: 1, 3, 5-வது ஞாயிறு வேலை (அந்த வாரம் கீழே உள்ள நாள் விடுமுறை)</option>
+            <option value="ALT_SUNDAY_EVEN">சுழற்சி B: 2, 4-வது ஞாயிறு வேலை (அந்த வாரம் கீழே உள்ள நாள் விடுமுறை)</option>
+          </select>
+        </div>
+        <div id="hr_alt_day_wrap">
+          <label class="font-bold block mb-1 text-amber-900">மாற்று விடுமுறை நாள்</label>
+          <select id="hr_alt_day" class="w-full border-2 border-amber-400 p-2 rounded-xl bg-white font-bold">
+            <option value="MONDAY">திங்கள் (Monday)</option>
+            <option value="TUESDAY">செவ்வாய் (Tuesday)</option>
+            <option value="WEDNESDAY">புதன் (Wednesday)</option>
+            <option value="THURSDAY">வியாழன் (Thursday)</option>
+            <option value="FRIDAY">வெள்ளி (Friday)</option>
+            <option value="SATURDAY">சனி (Saturday)</option>
+          </select>
+        </div>
+
+        <div><label class="font-bold block mb-1 text-emerald-900">அடிப்படைச் சம்பளம் (Basic ₹)</label><input type="number" id="hr_basic" class="w-full border border-emerald-300 p-2 rounded-xl font-bold" /></div>
+        <div><label class="font-bold block mb-1 text-emerald-900">HRA படி (₹)</label><input type="number" id="hr_hra" class="w-full border border-emerald-300 p-2 rounded-xl font-bold" /></div>
+        <div><label class="font-bold block mb-1 text-emerald-900">இதர படிகள் (Other ₹)</label><input type="number" id="hr_other" class="w-full border border-emerald-300 p-2 rounded-xl font-bold" /></div>
+
+        <div><label class="font-bold block mb-1">வங்கி பெயர்</label><input id="hr_bank_name" class="w-full border p-2 rounded-xl" /></div>
+        <div><label class="font-bold block mb-1">வங்கிக் கணக்கு எண்</label><input id="hr_bank_acc" class="w-full border p-2 rounded-xl font-mono" /></div>
+        <div><label class="font-bold block mb-1">IFSC குறியீடு</label><input id="hr_bank_ifsc" class="w-full border p-2 rounded-xl font-mono uppercase" /></div>
+
+        <div><label class="font-bold block mb-1">PAN எண்</label><input id="hr_pan" class="w-full border p-2 rounded-xl font-mono uppercase" /></div>
+        <div><label class="font-bold block mb-1">அவசரத் தொடர்பு எண்</label><input id="hr_emerg" class="w-full border p-2 rounded-xl" /></div>
+        <div><label class="font-bold block mb-1">Probation காலம் (மாதங்கள்)</label><input type="number" id="hr_probation" value="3" class="w-full border p-2 rounded-xl" /></div>
+
+        <div class="sm:col-span-3"><label class="font-bold block mb-1">முகவரி</label><input id="hr_address" class="w-full border p-2 rounded-xl" /></div>
+      </div>
+
+      <div class="flex flex-wrap gap-4 bg-purple-50 p-3 rounded-2xl border border-purple-200 font-bold">
+        <label class="flex items-center gap-2 cursor-pointer text-emerald-900">
+          <input type="checkbox" id="hr_is_active" class="w-4 h-4" /> ✅ பணியில் உள்ளார் (Active)
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer text-purple-900">
+          <input type="checkbox" id="hr_is_admin" class="w-4 h-4" /> 🛡️ HRMS நிர்வாக அனுமதி (HR Admin)
+        </label>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2 border-t">
+        <button type="button" onclick="closeHrStaffEdit()" class="px-4 py-2 bg-slate-200 rounded-xl font-bold cursor-pointer">ரத்து</button>
+        <button type="button" onclick="saveHrStaffProfile()" class="px-6 py-2 rounded-xl gold-btn shadow cursor-pointer">💾 சேமி (Save HR Profile)</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentUser = null;
+    let hrmsData = { branches: [], staff: [], today_attendance: [], today: '' };
+    let myLat = null, myLng = null;
+    let videoStream = null;
+
+    function getLoggedUser() {
+      try {
+        const raw = localStorage.getItem('gold_app_user') || sessionStorage.getItem('gold_app_user');
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) { return null; }
+    }
+
+    function isHrAdmin(u) {
+      if (!u) return false;
+      const role = String(u.role_key || '').toUpperCase();
+      const p = u.permissions || {};
+      return ['HQ_ADMIN', 'ADMIN', 'SUPER_ADMIN', 'MD', 'CEO'].includes(role) || p.can_manage_users === true || u.can_access_hrms_admin === true;
+    }
+
+    function switchHrmsTab(key) {
+      ['ATT', 'STAFF', 'GPS'].forEach(k => {
+        document.getElementById('sec_' + k)?.classList.toggle('hidden', k !== key);
+        const btn = document.getElementById('tabBtn_' + k);
+        if (btn) btn.className = `px-3.5 py-1.5 rounded-xl text-xs cursor-pointer ${k === key ? 'tab-active' : 'tab-idle'}`;
+      });
+    }
+
+    async function startLiveCamera() {
+      try {
+        videoStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 } });
+        document.getElementById('cameraVideo').srcObject = videoStream;
+      } catch (e) {
+        document.getElementById('camErrorMsg').classList.remove('hidden');
+      }
+    }
+
+    function refreshMyGps() {
+      const badge = document.getElementById('gpsStatusBadge');
+      if (!navigator.geolocation) {
+        badge.innerText = '❌ GPS ஆதரவு இல்லை';
+        return;
+      }
+      badge.innerText = '📍 GPS எடுக்கப்படுகிறது...';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          myLat = pos.coords.latitude;
+          myLng = pos.coords.longitude;
+          badge.innerText = '✅ GPS தயார்';
+          badge.className = 'text-[11px] px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 font-bold';
+          document.getElementById('gpsCoordsTxt').innerText = `${myLat.toFixed(6)}, ${myLng.toFixed(6)}`;
+        },
+        () => {
+          badge.innerText = '❌ GPS அனுமதி தேவை';
+          badge.className = 'text-[11px] px-2.5 py-1 rounded-full bg-rose-100 text-rose-900 font-bold';
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    }
+
+    function captureSelfieBase64() {
+      const video = document.getElementById('cameraVideo');
+      const canvas = document.getElementById('cameraCanvas');
+      if (!video || !video.videoWidth) return null;
+      canvas.width = 480;
+      canvas.height = Math.round((video.videoHeight / video.videoWidth) * 480);
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/jpeg', 0.72);
+    }
+
+    async function submitAttendancePunch(punchType) {
+      if (!currentUser?.id) return alert('முதலில் உள்நுழையவும்!');
+      if (myLat === null || myLng === null) {
+        refreshMyGps();
+        return alert('📍 GPS இருப்பிடம் இன்னும் கிடைக்கவில்லை. சில வினாடிகள் காத்திருந்து மீண்டும் முயற்சிக்கவும்.');
+      }
+      const photoB64 = captureSelfieBase64();
+      if (!photoB64) return alert('📸 கேமரா இன்னும் தயாராகவில்லை! கேமரா அனுமதி (Allow) கொடுத்துப் பக்கத்தை Refresh செய்யவும்.');
+
+      const btn = document.getElementById(punchType === 'IN' ? 'btnPunchIn' : 'btnPunchOut');
+      const origTxt = btn.innerText;
+      btn.disabled = true;
+      btn.innerText = '⏳ பதிவாகிறது...';
+
+      try {
+        const res = await fetch('/api/hrms/attendance/punch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            staff_id: currentUser.id,
+            punch_type: punchType,
+            latitude: myLat,
+            longitude: myLng,
+            photo_base64: photoB64
+          })
+        });
+        const out = await res.json();
+        alert(res.ok ? out.message : ('❌ ' + (out.detail || 'பிழை')));
+        if (res.ok) await loadHrmsInitData();
+      } catch (e) {
+        alert('❌ இணைப்புப் பிழை: ' + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerText = origTxt;
+      }
+    }
+
+    async function loadHrmsInitData() {
+      const res = await fetch('/api/hrms/init-data?t=' + Date.now());
+      const out = await res.json();
+      if (!res.ok) return;
+      hrmsData = out;
+      document.getElementById('hdrTodayDate').innerText = out.today || '-';
+      renderMyAttendance();
+      if (isHrAdmin(currentUser)) {
+        renderTodayAllAttendance();
+        renderHrStaffTable();
+        renderBranchesGpsTable();
+      }
+    }
+
+    function fmtTime(isoStr) {
+      if (!isoStr) return '-';
+      try { return new Date(isoStr).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }); }
+      catch (e) { return isoStr; }
+    }
+
+    function renderMyAttendance() {
+      const box = document.getElementById('myTodayAttBox');
+      const myRec = (hrmsData.today_attendance || []).find(a => Number(a.staff_id) === Number(currentUser.id));
+      if (!myRec) {
+        box.innerHTML = `<div class="p-3 bg-amber-50 border border-amber-300 rounded-xl font-bold text-amber-950">⏳ இன்று இன்னும் வருகை (Check-In) பதிவு செய்யப்படவில்லை.</div>`;
+        return;
+      }
+      box.innerHTML = `
+        <div class="grid grid-cols-2 gap-3">
+          <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+            <span class="text-slate-500 block">காலை Check-In:</span>
+            <b class="text-base text-emerald-800">${fmtTime(myRec.check_in_time)}</b>
+            ${myRec.is_late ? `<span class="block text-rose-600 font-bold">⚠️ Late (${myRec.late_minutes} நிமிடம்)</span>` : '<span class="block text-emerald-700 font-bold">✅ சரியான நேரம்</span>'}
+            ${myRec.check_in_photo_url ? `<img src="${myRec.check_in_photo_url}" class="w-16 h-16 mt-2 rounded-lg object-cover border" />` : ''}
+          </div>
+          <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-200">
+            <span class="text-slate-500 block">மாலை Check-Out:</span>
+            <b class="text-base text-indigo-800">${fmtTime(myRec.check_out_time)}</b>
+            ${myRec.is_early_exit ? `<span class="block text-rose-600 font-bold">⚠️ Early Exit (${myRec.early_exit_minutes} நிமிடம்)</span>` : ''}
+            ${myRec.check_out_photo_url ? `<img src="${myRec.check_out_photo_url}" class="w-16 h-16 mt-2 rounded-lg object-cover border" />` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderTodayAllAttendance() {
+      const tbody = document.getElementById('todayAllAttTbody');
+      const sMap = Object.fromEntries((hrmsData.staff || []).map(s => [s.id, s]));
+      const rows = hrmsData.today_attendance || [];
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="4" class="p-4 text-center text-slate-400">இன்று இன்னும் யாரும் பஞ்ச் செய்யவில்லை</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map(r => {
+        const st = sMap[r.staff_id] || {};
+        return `
+          <tr>
+            <td class="p-2 font-bold">${st.full_name || 'Staff #' + r.staff_id}</td>
+            <td class="p-2 font-mono">${fmtTime(r.check_in_time)} ${r.is_late ? '<span class="text-rose-600 font-bold">(Late)</span>' : ''}</td>
+            <td class="p-2 font-mono">${fmtTime(r.check_out_time)}</td>
+            <td class="p-2">${r.check_in_inside_fence ? '✅ கிளைக்குள்' : `⚠️ வெளியே (${r.check_in_distance_m}m)`}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderHrStaffTable() {
+      const tbody = document.getElementById('hrStaffTbody');
+      const bMap = Object.fromEntries((hrmsData.branches || []).map(b => [b.id, b.branch_name]));
+      const woLabels = {
+        'EVERY_SUNDAY': 'எல்லா ஞாயிறும்',
+        'ALT_SUNDAY_ODD': 'சுழற்சி A (1,3,5 ஞாயிறு வேலை)',
+        'ALT_SUNDAY_EVEN': 'சுழற்சி B (2,4 ஞாயிறு வேலை)'
+      };
+      tbody.innerHTML = (hrmsData.staff || []).map(s => {
+        const isAct = s.is_active !== false;
+        const woTxt = (s.week_off_type && s.week_off_type !== 'EVERY_SUNDAY')
+          ? `${woLabels[s.week_off_type]}<br><span class="text-[10px] text-amber-800 font-bold">மாற்று நாள்: ${s.alt_week_off_day || 'TUESDAY'}</span>`
+          : 'எல்லா ஞாயிறும்';
+        return `
+          <tr class="${isAct ? '' : 'bg-rose-50/50 opacity-75'}">
+            <td class="p-2.5"><b>${s.full_name}</b> <span class="text-[10px] font-mono text-purple-800">(${s.emp_code || s.username})</span><br><span class="text-[10px] text-slate-500">${s.designation || s.role_key}</span></td>
+            <td class="p-2.5 font-bold">${bMap[s.branch_id] || '-'}</td>
+            <td class="p-2.5 font-mono">${s.shift_start_time || '09:30'} - ${s.shift_end_time || '18:30'}<br><span class="text-[10px] text-slate-500">Grace: ${s.grace_minutes ?? 5}m</span></td>
+            <td class="p-2.5">${woTxt}</td>
+            <td class="p-2.5 text-right font-mono font-black text-emerald-700">₹${Number(s.gross_salary || 0).toLocaleString('en-IN')}</td>
+            <td class="p-2.5 text-center">${isAct ? '<span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold">Active</span>' : '<span class="px-2 py-0.5 bg-rose-100 text-rose-800 rounded font-bold">Inactive</span>'}</td>
+            <td class="p-2.5 text-center"><button type="button" onclick="openHrStaffEdit(${s.id})" class="px-3 py-1 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-400 rounded-lg font-bold cursor-pointer">✏️ திருத்து</button></td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function toggleAltDayField() {
+      const t = document.getElementById('hr_week_off_type').value;
+      document.getElementById('hr_alt_day_wrap').classList.toggle('hidden', t === 'EVERY_SUNDAY');
+    }
+
+    function openHrStaffEdit(staffId) {
+      const s = (hrmsData.staff || []).find(x => Number(x.id) === Number(staffId));
+      if (!s) return;
+      document.getElementById('edit_hr_staff_id').value = s.id;
+      document.getElementById('hrEditTitle').innerText = `✏️ ${s.full_name} (${s.username}) — HR விபரம்`;
+      document.getElementById('hr_emp_code').value = s.emp_code || '';
+      document.getElementById('hr_designation').value = s.designation || s.role_key || '';
+      document.getElementById('hr_joining_date').value = s.joining_date || '';
+      document.getElementById('hr_shift_start').value = s.shift_start_time || '09:30';
+      document.getElementById('hr_shift_end').value = s.shift_end_time || '18:30';
+      document.getElementById('hr_grace_min').value = s.grace_minutes ?? 5;
+      document.getElementById('hr_week_off_type').value = s.week_off_type || 'EVERY_SUNDAY';
+      document.getElementById('hr_alt_day').value = s.alt_week_off_day || 'TUESDAY';
+      document.getElementById('hr_basic').value = s.basic_salary || 0;
+      document.getElementById('hr_hra').value = s.hra_allowance || 0;
+      document.getElementById('hr_other').value = s.other_allowance || 0;
+      document.getElementById('hr_bank_name').value = s.bank_name || '';
+      document.getElementById('hr_bank_acc').value = s.bank_account_no || '';
+      document.getElementById('hr_bank_ifsc').value = s.bank_ifsc || '';
+      document.getElementById('hr_pan').value = s.pan_no || '';
+      document.getElementById('hr_emerg').value = s.emergency_contact || '';
+      document.getElementById('hr_probation').value = s.probation_months ?? 3;
+      document.getElementById('hr_address').value = s.address || '';
+      document.getElementById('hr_is_active').checked = s.is_active !== false;
+      document.getElementById('hr_is_admin').checked = s.can_access_hrms_admin === true;
+      toggleAltDayField();
+
+      const m = document.getElementById('hrStaffEditModal');
+      m.classList.remove('hidden');
+      m.style.display = 'flex';
+    }
+
+    function closeHrStaffEdit() {
+      const m = document.getElementById('hrStaffEditModal');
+      m.classList.add('hidden');
+      m.style.display = 'none';
+    }
+
+    async function saveHrStaffProfile() {
+      const sid = document.getElementById('edit_hr_staff_id').value;
+      const payload = {
+        emp_code: document.getElementById('hr_emp_code').value,
+        designation: document.getElementById('hr_designation').value,
+        joining_date: document.getElementById('hr_joining_date').value || null,
+        shift_start_time: document.getElementById('hr_shift_start').value,
+        shift_end_time: document.getElementById('hr_shift_end').value,
+        grace_minutes: parseInt(document.getElementById('hr_grace_min').value) || 5,
+        week_off_type: document.getElementById('hr_week_off_type').value,
+        alt_week_off_day: document.getElementById('hr_alt_day').value,
+        basic_salary: parseFloat(document.getElementById('hr_basic').value) || 0,
+        hra_allowance: parseFloat(document.getElementById('hr_hra').value) || 0,
+        other_allowance: parseFloat(document.getElementById('hr_other').value) || 0,
+        bank_name: document.getElementById('hr_bank_name').value,
+        bank_account_no: document.getElementById('hr_bank_acc').value,
+        bank_ifsc: document.getElementById('hr_bank_ifsc').value,
+        pan_no: document.getElementById('hr_pan').value,
+        emergency_contact: document.getElementById('hr_emerg').value,
+        probation_months: parseInt(document.getElementById('hr_probation').value) || 3,
+        address: document.getElementById('hr_address').value,
+        is_active: document.getElementById('hr_is_active').checked,
+        can_access_hrms_admin: document.getElementById('hr_is_admin').checked
+      };
+      const res = await fetch(`/api/hrms/staff/${sid}/hr-profile`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ('❌ ' + (out.detail || 'பிழை')));
+      if (res.ok) {
+        closeHrStaffEdit();
+        await loadHrmsInitData();
+      }
+    }
+
+    function renderBranchesGpsTable() {
+      const tbody = document.getElementById('hrBranchesGpsTbody');
+      tbody.innerHTML = (hrmsData.branches || []).map(b => `
+        <tr>
+          <td class="p-2.5 font-bold text-purple-900">${b.branch_name} (${b.branch_code})</td>
+          <td class="p-2.5"><input type="number" step="any" id="br_lat_${b.id}" value="${b.latitude ?? ''}" class="w-32 border p-1.5 rounded-lg font-mono" placeholder="8.1833" /></td>
+          <td class="p-2.5"><input type="number" step="any" id="br_lng_${b.id}" value="${b.longitude ?? ''}" class="w-32 border p-1.5 rounded-lg font-mono" placeholder="77.4119" /></td>
+          <td class="p-2.5"><input type="number" id="br_rad_${b.id}" value="${b.geofence_radius_m ?? 100}" class="w-20 border p-1.5 rounded-lg font-mono text-center" /></td>
+          <td class="p-2.5 text-center space-x-1 whitespace-nowrap">
+            <button type="button" onclick="fillCurrentGpsForBranch(${b.id})" class="px-2.5 py-1 bg-purple-100 text-purple-900 rounded-lg font-bold cursor-pointer">📍 என் GPS எடு</button>
+            <button type="button" onclick="saveBranchGps(${b.id})" class="px-3 py-1 gold-btn rounded-lg cursor-pointer">💾 சேமி</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function fillCurrentGpsForBranch(branchId) {
+      if (myLat === null || myLng === null) return alert('முதலில் GPS தயாராகட்டும் (இன்றைய வருகை டேப்பில் GPS புதுப்பி அழுத்தவும்).');
+      document.getElementById(`br_lat_${branchId}`).value = myLat.toFixed(6);
+      document.getElementById(`br_lng_${branchId}`).value = myLng.toFixed(6);
+    }
+
+    async function saveBranchGps(branchId) {
+      const lat = parseFloat(document.getElementById(`br_lat_${branchId}`).value);
+      const lng = parseFloat(document.getElementById(`br_lng_${branchId}`).value);
+      const rad = parseInt(document.getElementById(`br_rad_${branchId}`).value) || 100;
+      if (isNaN(lat) || isNaN(lng)) return alert('சரியான Latitude & Longitude உள்ளிடவும்.');
+
+      const res = await fetch(`/api/hrms/branch/${branchId}/gps`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ latitude: lat, longitude: lng, geofence_radius_m: rad })
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ('❌ ' + (out.detail || 'பிழை')));
+    }
+
+    window.onload = async function() {
+      currentUser = getLoggedUser();
+      if (!currentUser || !currentUser.id) {
+        alert('முதலில் உங்கள் சாப்ட்வேரில் உள்நுழையவும்!');
+        window.location.href = '/';
+        return;
+      }
+      document.getElementById('hdrStaffName').innerText = currentUser.full_name || currentUser.username;
+      document.getElementById('hdrBranchName').innerText = currentUser.branch_name || '-';
+
+      if (isHrAdmin(currentUser)) {
+        document.getElementById('tabBtn_STAFF').classList.remove('hidden');
+        document.getElementById('tabBtn_GPS').classList.remove('hidden');
+        document.getElementById('todayAllAttCard').classList.remove('hidden');
+      }
+
+      startLiveCamera();
+      refreshMyGps();
+      await loadHrmsInitData();
+    };
+  </script>
+</body>
+</html>

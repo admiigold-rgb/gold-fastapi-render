@@ -14294,3 +14294,267 @@ def hrms_decide_leave_request(data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"ஒப்புதல் பிழை: {str(e)}")
+
+# ==============================================================================
+# 💰 HRMS MODULE — PHASE 3 (SALARY ADVANCES & 1-CLICK AUTO MONTHLY PAYROLL)
+# ==============================================================================
+import calendar
+
+def _is_week_off_date(dt_obj, week_off_type: str, alt_day_name: str) -> bool:
+    """பணியாளரின் வார விடுமுறை (ஞாயிறு / சுழற்சி A / சுழற்சி B) நாளா எனச் சரிபார்க்கும்."""
+    wd_map = {"MONDAY": 0, "TUESDAY": 1, "WEDNESDAY": 2, "THURSDAY": 3, "FRIDAY": 4, "SATURDAY": 5, "SUNDAY": 6}
+    wd = dt_obj.weekday()
+    wo_type = str(week_off_type or "EVERY_SUNDAY").upper()
+
+    if wo_type == "EVERY_SUNDAY":
+        return wd == 6
+
+    # அந்த மாதத்தின் எத்தனையாவது ஞாயிறு / வாரம் (1..5)
+    week_num = ((dt_obj.day - 1) // 7) + 1
+    alt_wd = wd_map.get(str(alt_day_name or "TUESDAY").upper(), 1)
+
+    if wo_type == "ALT_SUNDAY_ODD":
+        # 1, 3, 5-வது ஞாயிறு வேலை -> அந்த வாரத்தின் மாற்று நாள் விடுமுறை; 2, 4-வது ஞாயிறு விடுமுறை
+        if wd == 6:
+            return week_num in (2, 4)
+        if wd == alt_wd:
+            return week_num in (1, 3, 5)
+        return False
+
+    if wo_type == "ALT_SUNDAY_EVEN":
+        # 2, 4-வது ஞாயிறு வேலை -> அந்த வாரத்தின் மாற்று நாள் விடுமுறை; 1, 3, 5-வது ஞாயிறு விடுமுறை
+        if wd == 6:
+            return week_num in (1, 3, 5)
+        if wd == alt_wd:
+            return week_num in (2, 4)
+        return False
+
+    return wd == 6
+
+@app.get("/api/hrms/advances")
+def hrms_list_advances(deduct_month: str = ""):
+    try:
+        q = supabase.table("hr_salary_advances").select("*")
+        if deduct_month:
+            q = q.eq("deduct_month", deduct_month)
+        rows = q.order("id", desc=True).limit(200).execute().data or []
+        staff_rows = supabase.table("mg_staff_users").select("id, full_name").execute().data or []
+        s_map = {s["id"]: s["full_name"] for s in staff_rows}
+        for r in rows:
+            r["staff_name"] = s_map.get(r["staff_id"], f"Staff #{r['staff_id']}")
+        return {"status": "success", "data": rows}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/hrms/advance/create")
+def hrms_create_advance(data: dict):
+    try:
+        staff_id = int(data.get("staff_id"))
+        amount = float(data.get("amount") or 0)
+        deduct_month = str(data.get("deduct_month") or "").strip()[:7]
+        remarks = str(data.get("remarks") or "").strip()
+        created_by = int(data.get("created_by") or 1)
+
+        if amount <= 0 or len(deduct_month) != 7:
+            raise HTTPException(status_code=400, detail="சரியான தொகை மற்றும் கழிக்கும் மாதத்தை (YYYY-MM) உள்ளிடவும்.")
+
+        st = supabase.table("mg_staff_users").select("branch_id").eq("id", staff_id).limit(1).execute().data
+        branch_id = st[0]["branch_id"] if st else 1
+
+        supabase.table("hr_salary_advances").insert({
+            "staff_id": staff_id,
+            "branch_id": branch_id,
+            "advance_date": datetime.now(IST).strftime("%Y-%m-%d"),
+            "amount": amount,
+            "deduct_month": deduct_month,
+            "remarks": remarks,
+            "status": "PENDING_DEDUCTION",
+            "created_by": created_by
+        }).execute()
+        return {"status": "success", "message": f"✅ ₹{amount:,.0f} சம்பள முன்பணம் ({deduct_month}) பதிவு செய்யப்பட்டது!"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/hrms/payroll/list")
+def hrms_list_payroll(pay_month: str):
+    try:
+        rows = supabase.table("hr_payroll_runs").select("*").eq("pay_month", pay_month).order("staff_id").execute().data or []
+        staff_rows = supabase.table("mg_staff_users").select("id, full_name, emp_code, designation, bank_name, bank_account_no, bank_ifsc").execute().data or []
+        br_rows = supabase.table("mg_branches").select("id, branch_name").execute().data or []
+        s_map = {s["id"]: s for s in staff_rows}
+        b_map = {b["id"]: b["branch_name"] for b in br_rows}
+
+        for r in rows:
+            st = s_map.get(r["staff_id"], {})
+            r["staff_name"] = st.get("full_name", f"Staff #{r['staff_id']}")
+            r["emp_code"] = st.get("emp_code") or f"EMP{r['staff_id']}"
+            r["designation"] = st.get("designation") or "Staff"
+            r["bank_name"] = st.get("bank_name") or "-"
+            r["bank_account_no"] = st.get("bank_account_no") or "-"
+            r["bank_ifsc"] = st.get("bank_ifsc") or "-"
+            r["branch_name"] = b_map.get(r.get("branch_id"), "-")
+        return {"status": "success", "data": rows}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/hrms/payroll/generate")
+def hrms_generate_monthly_payroll(data: dict):
+    """ஒரே கிளிக்கில் மாதச் சம்பளம் (3 பெர்மிசன் LOP விதி + இன்சென்டிவ் + முன்பணம்) உருவாக்கம்."""
+    try:
+        pay_month = str(data.get("pay_month") or "").strip()[:7]  # எ.கா: '2026-12'
+        admin_id = int(data.get("admin_id") or 1)
+        if len(pay_month) != 7 or "-" not in pay_month:
+            raise HTTPException(status_code=400, detail="சரியான மாதத்தைத் (YYYY-MM) தேர்வு செய்யவும்.")
+
+        # ஏற்கனவே Lock செய்யப்பட்டிருந்தால் மாற்ற அனுமதிக்காது
+        locked_chk = supabase.table("hr_payroll_runs").select("id").eq("pay_month", pay_month).eq("is_locked", True).limit(1).execute().data
+        if locked_chk:
+            raise HTTPException(status_code=400, detail=f"🔒 {pay_month} மாதச் சம்பளம் ஏற்கனவே பூட்டப்பட்டுவிட்டது (LOCKED)!")
+
+        yr, mo = [int(x) for x in pay_month.split("-")]
+        days_in_month = calendar.monthrange(yr, mo)[1]
+        start_str = f"{pay_month}-01"
+        end_str = f"{pay_month}-{days_in_month:02d}"
+
+        staff_list = supabase.table("mg_staff_users").select("*").eq("is_active", True).execute().data or []
+        att_rows = supabase.table("hr_attendance").select("*").gte("att_date", start_str).lte("att_date", end_str).execute().data or []
+        hol_rows = supabase.table("hr_holidays").select("*").gte("holiday_date", start_str).lte("holiday_date", end_str).execute().data or []
+        req_rows = supabase.table("hr_leave_requests").select("*").eq("status", "APPROVED").gte("from_date", start_str).lte("from_date", end_str).execute().data or []
+        adv_rows = supabase.table("hr_salary_advances").select("*").eq("deduct_month", pay_month).execute().data or []
+
+        # இன்சென்டிவ் லெட்ஜரில் இருந்து அந்த மாத இன்சென்டிவ் தொகை எடுத்தல்
+        inc_map = {}
+        try:
+            inc_rows = supabase.table("mg_staff_incentive_ledger").select("staff_id, incentive_amount").gte("txn_date", start_str).lte("txn_date", end_str).execute().data or []
+            for ir in inc_rows:
+                sid = int(ir["staff_id"])
+                inc_map[sid] = inc_map.get(sid, 0.0) + float(ir.get("incentive_amount") or 0)
+        except Exception:
+            pass
+
+        hol_map = {h["holiday_date"]: h["holiday_type"] for h in hol_rows}
+        generated_count = 0
+
+        for st in staff_list:
+            sid = int(st["id"])
+            gross = float(st.get("gross_salary") or 0)
+            s_att = {a["att_date"]: a for a in att_rows if int(a["staff_id"]) == sid}
+            s_reqs = [r for r in req_rows if int(r["staff_id"]) == sid]
+
+            # அங்கீகரிக்கப்பட்ட விடுப்பு நாட்கள் & பெர்மிசன் யூனிட்கள்
+            paid_leave_dates = set()
+            lop_leave_days = 0.0
+            approved_perm_units = 0
+            approved_late_dates = set()
+            approved_early_dates = set()
+
+            for r in s_reqs:
+                rcat = r.get("request_category")
+                if rcat == "LEAVE":
+                    d_cur = datetime.strptime(r["from_date"][:10], "%Y-%m-%d")
+                    d_end = datetime.strptime(r["to_date"][:10], "%Y-%m-%d")
+                    if r.get("leave_type_code") in ("PL", "COMP_OFF"):
+                        while d_cur <= d_end:
+                            paid_leave_dates.add(d_cur.strftime("%Y-%m-%d"))
+                            d_cur = d_cur + timedelta(days=1)
+                    else:
+                        lop_leave_days += float(r.get("total_days") or 1.0)
+                elif rcat == "PERMISSION":
+                    approved_perm_units += int(r.get("permission_units") or 1)
+                elif rcat == "LATE_EXCUSE":
+                    approved_perm_units += 1
+                    approved_late_dates.add(r["from_date"][:10])
+                elif rcat == "EARLY_EXIT":
+                    approved_perm_units += 1
+                    approved_early_dates.add(r["from_date"][:10])
+
+            present_days = 0.0
+            week_off_days = 0.0
+            holiday_days = 0.0
+            paid_leave_cnt = 0.0
+            absent_days = 0.0
+            unapproved_violations = 0
+
+            for day_i in range(1, days_in_month + 1):
+                dt_obj = datetime(yr, mo, day_i)
+                d_str = dt_obj.strftime("%Y-%m-%d")
+                att = s_att.get(d_str)
+
+                if att and att.get("check_in_time"):
+                    present_days += 1.0
+                    # அனுமதி பெறாத Late / Early Exit -> நேரடி LOP கணக்கில் சேரும்
+                    if att.get("is_late") and d_str not in approved_late_dates:
+                        unapproved_violations += 1
+                    if att.get("is_early_exit") and d_str not in approved_early_dates:
+                        unapproved_violations += 1
+                elif d_str in hol_map:
+                    holiday_days += 1.0
+                elif _is_week_off_date(dt_obj, st.get("week_off_type"), st.get("alt_week_off_day")):
+                    week_off_days += 1.0
+                elif d_str in paid_leave_dates:
+                    paid_leave_cnt += 1.0
+                else:
+                    absent_days += 1.0
+
+            # உங்கள் 3 பெர்மிசன் விதி:
+            # 3 வரை இலவசம் | 4-வது = 1 முழு நாள் LOP | 5-வது முதல் ஒவ்வொன்றிற்கும் 0.25 (1/4) நாள் LOP
+            perm_lop_days = 0.0
+            if approved_perm_units >= 4:
+                perm_lop_days = 1.0 + ((approved_perm_units - 4) * 0.25)
+
+            # அனுமதி பெறாத Late / Early Exit ஒவ்வொன்றிற்கும் 0.25 நாள் LOP
+            unapproved_lop_days = unapproved_violations * 0.25
+
+            total_lop = round(absent_days + lop_leave_days + perm_lop_days + unapproved_lop_days, 2)
+            per_day_sal = (gross / days_in_month) if days_in_month > 0 else 0.0
+            lop_deduction = round(min(gross, total_lop * per_day_sal), 2)
+
+            incentive_amt = round(max(0.0, inc_map.get(sid, 0.0)), 2)
+            adv_ded = round(sum(float(a.get("amount") or 0) for a in adv_rows if int(a["staff_id"]) == sid), 2)
+            net_sal = round(max(0.0, gross - lop_deduction + incentive_amt - adv_ded), 2)
+
+            rec = {
+                "pay_month": pay_month,
+                "staff_id": sid,
+                "branch_id": st.get("branch_id"),
+                "total_days": days_in_month,
+                "present_days": present_days,
+                "paid_leave_days": paid_leave_cnt,
+                "week_off_days": week_off_days,
+                "holiday_days": holiday_days,
+                "permission_units_used": approved_perm_units,
+                "lop_days": total_lop,
+                "gross_salary": gross,
+                "lop_deduction": lop_deduction,
+                "incentive_amount": incentive_amt,
+                "advance_deduction": adv_ded,
+                "other_deduction": 0.0,
+                "net_salary": net_sal,
+                "is_locked": False,
+                "generated_by": admin_id
+            }
+
+            ex = supabase.table("hr_payroll_runs").select("id").eq("pay_month", pay_month).eq("staff_id", sid).limit(1).execute().data
+            if ex:
+                supabase.table("hr_payroll_runs").update(rec).eq("id", ex[0]["id"]).execute()
+            else:
+                supabase.table("hr_payroll_runs").insert(rec).execute()
+            generated_count += 1
+
+        return {"status": "success", "message": f"✅ {pay_month} மாதச் சம்பளப் பட்டியல் ({generated_count} பணியாளர்கள்) வெற்றிகரமாகத் தயாரானது!"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"சம்பளக் கணக்கீட்டுப் பிழை: {str(e)}")
+
+@app.post("/api/hrms/payroll/lock")
+def hrms_lock_payroll(data: dict):
+    try:
+        pay_month = str(data.get("pay_month") or "").strip()[:7]
+        supabase.table("hr_payroll_runs").update({"is_locked": True}).eq("pay_month", pay_month).execute()
+        supabase.table("hr_salary_advances").update({"status": "DEDUCTED"}).eq("deduct_month", pay_month).execute()
+        return {"status": "success", "message": f"🔒 {pay_month} மாதச் சம்பளம் நிரந்தரமாகப் பூட்டப்பட்டது (LOCKED)!"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

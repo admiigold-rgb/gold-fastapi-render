@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Muthusise Gold — HRMS (வருகை & பணியாளர் மேலாண்மை)</title>
+  <title>Muthusise Gold — HRMS (வருகை, விடுப்பு & பணியாளர் மேலாண்மை)</title>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet" />
   <style>
     :root {
@@ -63,9 +63,11 @@
 
       <div class="flex items-center gap-2 flex-wrap">
         <button type="button" id="tabBtn_ATT" onclick="switchHrmsTab('ATT')" class="px-3.5 py-1.5 rounded-xl text-xs cursor-pointer tab-active">📸 இன்றைய வருகை</button>
-        <button type="button" id="tabBtn_STAFF" onclick="switchHrmsTab('STAFF')" class="hidden px-3.5 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">👥 பணியாளர் HR விபரம்</button>
-        <button type="button" id="tabBtn_GPS" onclick="switchHrmsTab('GPS')" class="hidden px-3.5 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">📍 கிளை GPS எல்லை</button>
-        <a href="/" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow">⬅ முகப்பு (Main App)</a>
+        <button type="button" id="tabBtn_LEAVE" onclick="switchHrmsTab('LEAVE')" class="px-3.5 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">📝 விடுப்பு & பெர்மிசன்</button>
+        <button type="button" id="tabBtn_HOLIDAY" onclick="switchHrmsTab('HOLIDAY')" class="px-3.5 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">📅 பொது விடுமுறைகள்</button>
+        <button type="button" id="tabBtn_STAFF" onclick="switchHrmsTab('STAFF')" class="hidden px-3.5 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">👥 பணியாளர் HR</button>
+        <button type="button" id="tabBtn_GPS" onclick="switchHrmsTab('GPS')" class="hidden px-3.5 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">📍 கிளை GPS</button>
+        <a href="/" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow">⬅ முகப்பு</a>
       </div>
     </div>
   </header>
@@ -74,7 +76,6 @@
 
     <!-- ==================== TAB 1: இன்றைய வருகை (GPS + SELFIE) ==================== -->
     <section id="sec_ATT" class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-      <!-- இடது: கேமரா & GPS பஞ்ச் -->
       <div class="bg-white rounded-3xl p-5 shadow-md border-2 border-purple-200 space-y-4">
         <div class="flex justify-between items-center border-b border-purple-100 pb-2">
           <h2 class="text-sm font-black text-purple-900">📸 நேரடி செல்ஃபி & GPS வருகைப் பதிவு</h2>
@@ -102,7 +103,6 @@
         </div>
       </div>
 
-      <!-- வலது: இன்றைய என் வருகை நிலவரம் & அனைவரின் இன்றைய வருகை -->
       <div class="space-y-4">
         <div class="bg-white rounded-3xl p-5 shadow-md border-2 border-yellow-400 space-y-3">
           <h2 class="text-sm font-black text-purple-900 border-b border-purple-100 pb-2">🗓️ இன்றைய எனது வருகை விபரம்</h2>
@@ -131,7 +131,168 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 2: பணியாளர் HR விபரம் (ADMIN) ==================== -->
+    <!-- ==================== TAB 2: விடுப்பு & பெர்மிசன் (LEAVE & PERMISSION) ==================== -->
+    <section id="sec_LEAVE" class="hidden space-y-5 text-xs">
+      <!-- எனது இருப்பு அட்டைகள் -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="bg-white p-4 rounded-2xl border-2 border-purple-200 shadow-sm">
+          <span class="text-slate-500 font-bold block">சம்பள விடுப்பு இருப்பு (Paid Leave)</span>
+          <b id="lv_pl_bal" class="text-xl font-black text-purple-900">0</b>
+          <span id="lv_prob_note" class="block text-[11px] text-amber-800 font-bold mt-0.5"></span>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border-2 border-emerald-200 shadow-sm">
+          <span class="text-slate-500 font-bold block">பகிர்வு விடுமுறை மாற்று நாள் (Comp-Off)</span>
+          <b id="lv_comp_bal" class="text-xl font-black text-emerald-700">0</b>
+          <span class="block text-[11px] text-slate-500 mt-0.5">பகிர்வு விடுமுறை அன்று வந்தால் சேரும்</span>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border-2 border-amber-300 shadow-sm">
+          <span class="text-slate-500 font-bold block">இந்த மாத பெர்மிசன் / லேட் / Early Exit</span>
+          <b id="lv_perm_used" class="text-xl font-black text-amber-900">0 / 3</b>
+          <span class="block text-[11px] text-rose-600 font-bold mt-0.5">3-க்கு மேல்: 4-வது = 1 நாள் LOP, பிறகு ¼ நாள் LOP</span>
+        </div>
+      </div>
+
+      <!-- புதிய விண்ணப்பப் படிவம் -->
+      <div class="bg-white p-5 rounded-3xl shadow-md border-2 border-purple-200 space-y-3">
+        <h2 class="text-sm font-black text-purple-900 border-b border-purple-100 pb-2">📝 புதிய விடுப்பு / பெர்மிசன் / லேட் அனுமதி விண்ணப்பம்</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div>
+            <label class="font-bold block mb-1">விண்ணப்ப வகை *</label>
+            <select id="lr_category" onchange="toggleLeaveFormFields()" class="w-full border-2 border-purple-300 p-2 rounded-xl bg-white font-bold text-purple-900">
+              <option value="LEAVE">🗓️ விடுப்பு (Leave)</option>
+              <option value="PERMISSION">⏱️ பெர்மிசன் (Permission - 1/2/3 மணி)</option>
+              <option value="LATE_EXCUSE">⏰ தாமத வருகை அனுமதி (Late Excuse)</option>
+              <option value="EARLY_EXIT">🏃 முன்கூட்டியே செல்ல அனுமதி (Early Exit)</option>
+            </select>
+          </div>
+
+          <div id="lr_type_wrap">
+            <label class="font-bold block mb-1">விடுப்பு வகை *</label>
+            <select id="lr_leave_type" class="w-full border p-2 rounded-xl bg-white font-bold">
+              <option value="PL">சம்பள விடுப்பு (PL)</option>
+              <option value="COMP_OFF">பகிர்வு விடுமுறை மாற்று நாள் (Comp-Off)</option>
+              <option value="LOP">சம்பளப் பிடித்த விடுப்பு (LOP)</option>
+            </select>
+          </div>
+
+          <div id="lr_dur_wrap" class="hidden">
+            <label class="font-bold block mb-1 text-amber-900">பெர்மிசன் நேரம் (நிமிடங்களில்) *</label>
+            <input type="number" id="lr_duration_min" value="60" min="5" max="240" class="w-full border-2 border-amber-400 p-2 rounded-xl font-bold" />
+            <span class="text-[10px] text-slate-500">≤60m=1 | ≤120m=2 | ≤180m=3 | >180m=½ நாள்</span>
+          </div>
+
+          <div>
+            <label class="font-bold block mb-1">தொடக்கத் தேதி *</label>
+            <input type="date" id="lr_from_date" class="w-full border p-2 rounded-xl bg-white font-bold" />
+          </div>
+
+          <div id="lr_to_wrap">
+            <label class="font-bold block mb-1">முடிவுத் தேதி *</label>
+            <input type="date" id="lr_to_date" class="w-full border p-2 rounded-xl bg-white font-bold" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <label id="lr_half_wrap" class="flex items-center gap-1.5 font-bold text-purple-900 cursor-pointer bg-purple-50 px-3 py-2 rounded-xl border border-purple-200">
+            <input type="checkbox" id="lr_is_half_day" class="w-4 h-4" /> அரை நாள் விடுப்பு (Half Day)
+          </label>
+          <input type="text" id="lr_reason" placeholder="காரணத்தைத் தெளிவாக எழுதவும் (கட்டாயம்) *" class="flex-1 min-w-[220px] border-2 border-purple-200 p-2 rounded-xl bg-white" />
+          <button type="button" onclick="submitLeaveRequest()" class="px-5 py-2.5 rounded-xl gold-btn shadow cursor-pointer">🚀 HQ ஒப்புதலுக்கு அனுப்பு</button>
+        </div>
+      </div>
+
+      <!-- HQ ADMIN ஒப்புதல் பட்டியல் (HR Admin மட்டும்) -->
+      <div id="hqLeaveApprovalCard" class="hidden bg-white p-5 rounded-3xl shadow-md border-2 border-amber-400 space-y-3">
+        <div class="flex justify-between items-center border-b border-amber-100 pb-2">
+          <h2 class="text-sm font-black text-amber-950">🛡️ HQ ஒப்புதல் நிலுவையில் உள்ள விண்ணப்பங்கள் (Pending Approvals)</h2>
+          <button type="button" onclick="loadLeaveTabData()" class="px-3 py-1 bg-amber-100 text-amber-950 rounded-xl font-bold cursor-pointer">🔄 புதுப்பி</button>
+        </div>
+        <div class="overflow-x-auto border border-amber-200 rounded-2xl">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-amber-100 text-amber-950">
+              <tr>
+                <th class="p-2.5">பணியாளர் & கிளை</th>
+                <th class="p-2.5">வகை & அளவு</th>
+                <th class="p-2.5">தேதி</th>
+                <th class="p-2.5">காரணம்</th>
+                <th class="p-2.5 text-center">HQ நடவடிக்கை</th>
+              </tr>
+            </thead>
+            <tbody id="hqPendingLeavesTbody" class="divide-y divide-amber-100"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- எனது விண்ணப்ப வரலாறு -->
+      <div class="bg-white p-5 rounded-3xl shadow-md border-2 border-purple-100 space-y-3">
+        <h2 class="text-sm font-black text-purple-900 border-b border-purple-100 pb-2">📜 எனது விடுப்பு & பெர்மிசன் வரலாறு</h2>
+        <div class="overflow-x-auto border border-purple-100 rounded-2xl">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-purple-900 text-yellow-300">
+              <tr>
+                <th class="p-2.5">தேதி</th>
+                <th class="p-2.5">வகை</th>
+                <th class="p-2.5">அளவு</th>
+                <th class="p-2.5">காரணம்</th>
+                <th class="p-2.5 text-center">நிலை</th>
+              </tr>
+            </thead>
+            <tbody id="myLeavesTbody" class="divide-y divide-purple-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: பொது விடுமுறைகள் (HOLIDAYS) ==================== -->
+    <section id="sec_HOLIDAY" class="hidden space-y-4 text-xs">
+      <!-- HR Admin மட்டும் விடுமுறை சேர்க்கும் படிவம் -->
+      <div id="hqHolidayAddBox" class="hidden bg-white p-5 rounded-3xl shadow-md border-2 border-yellow-400 space-y-3">
+        <h2 class="text-sm font-black text-purple-900 border-b border-purple-100 pb-2">➕ புதிய பொது விடுமுறை சேர்த்தல் (முழு / பகிர்வு விடுமுறை)</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div>
+            <label class="font-bold block mb-1">விடுமுறை தேதி *</label>
+            <input type="date" id="hol_date" class="w-full border p-2 rounded-xl bg-white font-bold" />
+          </div>
+          <div>
+            <label class="font-bold block mb-1">விடுமுறையின் பெயர் *</label>
+            <input type="text" id="hol_name" placeholder="எ.கா: தைப் பொங்கல் / குடியரசு தினம்" class="w-full border p-2 rounded-xl bg-white font-bold" />
+          </div>
+          <div>
+            <label class="font-bold block mb-1">விடுமுறை வகை *</label>
+            <select id="hol_type" class="w-full border-2 border-purple-300 p-2 rounded-xl bg-white font-bold text-purple-900">
+              <option value="FULL_HOLIDAY">🔒 முழு விடுமுறை (கிளை மூடப்படும்)</option>
+              <option value="SHARED_HOLIDAY">🤝 பகிர்வு விடுமுறை (கிளை இயங்கும்; வருபவருக்கு Comp-Off)</option>
+            </select>
+          </div>
+          <div class="flex items-end">
+            <button type="button" onclick="createHoliday()" class="w-full py-2.5 rounded-xl gold-btn shadow cursor-pointer">💾 விடுமுறை சேர்</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- விடுமுறைப் பட்டியல் -->
+      <div class="bg-white p-5 rounded-3xl shadow-md border-2 border-purple-200 space-y-3">
+        <div class="flex justify-between items-center border-b border-purple-100 pb-2">
+          <h2 class="text-sm font-black text-purple-900">📅 நிறுவனப் பொது விடுமுறைப் பட்டியல்</h2>
+          <button type="button" onclick="loadHolidaysList()" class="px-3 py-1 bg-purple-100 text-purple-900 rounded-xl font-bold cursor-pointer">🔄 புதுப்பி</button>
+        </div>
+        <div class="overflow-x-auto border border-purple-100 rounded-2xl">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-purple-900 text-yellow-300">
+              <tr>
+                <th class="p-2.5">தேதி</th>
+                <th class="p-2.5">விடுமுறையின் பெயர்</th>
+                <th class="p-2.5">விடுமுறை வகை</th>
+                <th id="holActionTh" class="hidden p-2.5 text-center">செயல்</th>
+              </tr>
+            </thead>
+            <tbody id="holidaysTbody" class="divide-y divide-purple-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: பணியாளர் HR விபரம் (ADMIN) ==================== -->
     <section id="sec_STAFF" class="hidden space-y-4">
       <div class="bg-white rounded-3xl p-5 shadow-md border-2 border-purple-200 space-y-3">
         <div class="flex flex-wrap justify-between items-center gap-2 border-b border-purple-100 pb-2">
@@ -161,7 +322,7 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 3: கிளை GPS எல்லை (ADMIN) ==================== -->
+    <!-- ==================== TAB 5: கிளை GPS எல்லை (ADMIN) ==================== -->
     <section id="sec_GPS" class="hidden space-y-4">
       <div class="bg-white rounded-3xl p-5 shadow-md border-2 border-yellow-400 space-y-3">
         <div class="border-b border-purple-100 pb-2">
@@ -279,11 +440,13 @@
     }
 
     function switchHrmsTab(key) {
-      ['ATT', 'STAFF', 'GPS'].forEach(k => {
+      ['ATT', 'LEAVE', 'HOLIDAY', 'STAFF', 'GPS'].forEach(k => {
         document.getElementById('sec_' + k)?.classList.toggle('hidden', k !== key);
         const btn = document.getElementById('tabBtn_' + k);
         if (btn) btn.className = `px-3.5 py-1.5 rounded-xl text-xs cursor-pointer ${k === key ? 'tab-active' : 'tab-idle'}`;
       });
+      if (key === 'LEAVE') loadLeaveTabData();
+      if (key === 'HOLIDAY') loadHolidaysList();
     }
 
     async function startLiveCamera() {
@@ -371,6 +534,12 @@
       if (!res.ok) return;
       hrmsData = out;
       document.getElementById('hdrTodayDate').innerText = out.today || '-';
+      if (out.today) {
+        const fEl = document.getElementById('lr_from_date');
+        const tEl = document.getElementById('lr_to_date');
+        if (fEl && !fEl.value) fEl.value = out.today;
+        if (tEl && !tEl.value) tEl.value = out.today;
+      }
       renderMyAttendance();
       if (isHrAdmin(currentUser)) {
         renderTodayAllAttendance();
@@ -431,6 +600,185 @@
       }).join('');
     }
 
+    // ==================== PHASE 2: LEAVE, PERMISSION & HOLIDAYS ====================
+    function toggleLeaveFormFields() {
+      const cat = document.getElementById('lr_category').value;
+      document.getElementById('lr_type_wrap').classList.toggle('hidden', cat !== 'LEAVE');
+      document.getElementById('lr_to_wrap').classList.toggle('hidden', cat !== 'LEAVE');
+      document.getElementById('lr_half_wrap').classList.toggle('hidden', cat !== 'LEAVE');
+      document.getElementById('lr_dur_wrap').classList.toggle('hidden', cat !== 'PERMISSION');
+    }
+
+    async function loadLeaveTabData() {
+      if (!currentUser?.id) return;
+      // 1. எனது இருப்பு & பெர்மிசன் எண்ணிக்கை
+      try {
+        const sRes = await fetch(`/api/hrms/leave/summary/${currentUser.id}?t=${Date.now()}`);
+        const sOut = await sRes.json();
+        if (sRes.ok) {
+          document.getElementById('lv_pl_bal').innerText = `${sOut.pl_balance} நாட்கள்`;
+          document.getElementById('lv_prob_note').innerText = sOut.in_probation
+            ? `⚠️ முதல் ${sOut.probation_months} மாத Probation காலம் (சம்பள விடுப்பு இல்லை)`
+            : '✅ சம்பள விடுப்பு தகுதி உள்ளது';
+          document.getElementById('lv_comp_bal').innerText = `${sOut.comp_off_balance} நாட்கள்`;
+          document.getElementById('lv_perm_used').innerText = `${sOut.month_permissions_used} / ${sOut.month_permissions_limit}`;
+        }
+      } catch (e) {}
+
+      // 2. எனது விண்ணப்பங்கள்
+      try {
+        const mRes = await fetch(`/api/hrms/leave/requests?staff_id=${currentUser.id}&t=${Date.now()}`);
+        const mOut = await mRes.json();
+        const rows = mOut.data || [];
+        const tbody = document.getElementById('myLeavesTbody');
+        if (!rows.length) {
+          tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-slate-400">விண்ணப்பங்கள் ஏதுமில்லை</td></tr>`;
+        } else {
+          tbody.innerHTML = rows.map(r => {
+            const stBadge = r.status === 'APPROVED'
+              ? '<span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold">✅ APPROVED</span>'
+              : (r.status === 'REJECTED'
+                ? '<span class="px-2 py-0.5 bg-rose-100 text-rose-800 rounded font-bold">❌ REJECTED</span>'
+                : '<span class="px-2 py-0.5 bg-amber-100 text-amber-900 rounded font-bold">⏳ PENDING</span>');
+            const qty = r.permission_units > 0 ? `${r.permission_units} பெர்மிசன் (${r.duration_minutes || 0}m)` : `${r.total_days} நாள் (${r.leave_type_code})`;
+            return `
+              <tr>
+                <td class="p-2.5 font-mono">${r.from_date}${r.to_date && r.to_date !== r.from_date ? ' ➔ ' + r.to_date : ''}</td>
+                <td class="p-2.5 font-bold text-purple-900">${r.request_category}</td>
+                <td class="p-2.5 font-bold">${qty}</td>
+                <td class="p-2.5">${r.reason}</td>
+                <td class="p-2.5 text-center">${stBadge}</td>
+              </tr>
+            `;
+          }).join('');
+        }
+      } catch (e) {}
+
+      // 3. HR Admin-க்கு நிலுவை ஒப்புதல்கள்
+      if (isHrAdmin(currentUser)) {
+        document.getElementById('hqLeaveApprovalCard').classList.remove('hidden');
+        const pRes = await fetch(`/api/hrms/leave/requests?status=PENDING&t=${Date.now()}`);
+        const pOut = await pRes.json();
+        const pRows = pOut.data || [];
+        const pTbody = document.getElementById('hqPendingLeavesTbody');
+        if (!pRows.length) {
+          pTbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-slate-400 font-bold">ஒப்புதல் நிலுவையில் விண்ணப்பங்கள் இல்லை</td></tr>`;
+        } else {
+          pTbody.innerHTML = pRows.map(r => {
+            const qty = r.permission_units > 0 ? `${r.permission_units} பெர்மிசன் (${r.duration_minutes || 0}m)` : `${r.total_days} நாள் (${r.leave_type_code})`;
+            return `
+              <tr>
+                <td class="p-2.5"><b>${r.staff_name}</b><br><span class="text-[10px] text-slate-500">${r.branch_name}</span></td>
+                <td class="p-2.5 font-bold text-purple-900">${r.request_category}<br><span class="text-[11px] text-amber-900">${qty}</span></td>
+                <td class="p-2.5 font-mono">${r.from_date}${r.to_date && r.to_date !== r.from_date ? ' ➔ ' + r.to_date : ''}</td>
+                <td class="p-2.5">${r.reason}</td>
+                <td class="p-2.5 text-center space-x-1 whitespace-nowrap">
+                  <button type="button" onclick="decideLeaveReq(${r.id}, 'APPROVE')" style="background:#059669;color:#fff;" class="px-3 py-1 rounded-lg font-bold cursor-pointer">✓ Approve</button>
+                  <button type="button" onclick="decideLeaveReq(${r.id}, 'REJECT')" style="background:#dc2626;color:#fff;" class="px-2.5 py-1 rounded-lg font-bold cursor-pointer">✕ Reject</button>
+                </td>
+              </tr>
+            `;
+          }).join('');
+        }
+      }
+    }
+
+    async function submitLeaveRequest() {
+      const cat = document.getElementById('lr_category').value;
+      const fromDt = document.getElementById('lr_from_date').value;
+      const toDt = cat === 'LEAVE' ? document.getElementById('lr_to_date').value : fromDt;
+      const reason = document.getElementById('lr_reason').value.trim();
+      if (!fromDt || !reason) return alert('தேதி மற்றும் காரணத்தை உள்ளிடவும்!');
+
+      const payload = {
+        staff_id: currentUser.id,
+        branch_id: currentUser.branch_id || 1,
+        request_category: cat,
+        leave_type_code: document.getElementById('lr_leave_type').value,
+        from_date: fromDt,
+        to_date: toDt || fromDt,
+        is_half_day: document.getElementById('lr_is_half_day').checked,
+        duration_minutes: parseInt(document.getElementById('lr_duration_min').value) || 0,
+        reason: reason
+      };
+      const res = await fetch('/api/hrms/leave/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ('❌ ' + (out.detail || 'பிழை')));
+      if (res.ok) {
+        document.getElementById('lr_reason').value = '';
+        await loadLeaveTabData();
+      }
+    }
+
+    async function decideLeaveReq(reqId, action) {
+      if (!confirm(action === 'APPROVE' ? 'இந்த விண்ணப்பத்திற்கு ஒப்புதல் அளிக்கவா?' : 'இந்த விண்ணப்பத்தை நிராகரிக்கவா?')) return;
+      const res = await fetch('/api/hrms/leave/decide', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ request_id: reqId, action: action, approver_id: currentUser.id })
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ('❌ ' + (out.detail || 'பிழை')));
+      if (res.ok) await loadLeaveTabData();
+    }
+
+    async function loadHolidaysList() {
+      const isAdm = isHrAdmin(currentUser);
+      document.getElementById('hqHolidayAddBox').classList.toggle('hidden', !isAdm);
+      document.getElementById('holActionTh').classList.toggle('hidden', !isAdm);
+
+      const res = await fetch('/api/hrms/holidays?t=' + Date.now());
+      const out = await res.json();
+      const rows = out.data || [];
+      const tbody = document.getElementById('holidaysTbody');
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="${isAdm ? 4 : 3}" class="p-4 text-center text-slate-400">விடுமுறைகள் இன்னும் சேர்க்கப்படவில்லை</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map(h => {
+        const typeBadge = h.holiday_type === 'SHARED_HOLIDAY'
+          ? '<span class="px-2.5 py-0.5 bg-amber-100 text-amber-900 rounded-lg font-bold">🤝 பகிர்வு விடுமுறை (Shared - Comp-Off)</span>'
+          : '<span class="px-2.5 py-0.5 bg-purple-100 text-purple-900 rounded-lg font-bold">🔒 முழு விடுமுறை (Full Holiday)</span>';
+        return `
+          <tr>
+            <td class="p-2.5 font-mono font-bold">${h.holiday_date}</td>
+            <td class="p-2.5 font-bold text-slate-900">${h.holiday_name}</td>
+            <td class="p-2.5">${typeBadge}</td>
+            ${isAdm ? `<td class="p-2.5 text-center"><button type="button" onclick="deleteHoliday(${h.id})" class="text-rose-600 font-bold underline cursor-pointer">நீக்கு</button></td>` : ''}
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function createHoliday() {
+      const dt = document.getElementById('hol_date').value;
+      const nm = document.getElementById('hol_name').value.trim();
+      const tp = document.getElementById('hol_type').value;
+      if (!dt || !nm) return alert('தேதி மற்றும் விடுமுறையின் பெயரை உள்ளிடவும்.');
+      const res = await fetch('/api/hrms/holiday/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ holiday_date: dt, holiday_name: nm, holiday_type: tp, created_by: currentUser.id })
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ('❌ ' + (out.detail || 'பிழை')));
+      if (res.ok) {
+        document.getElementById('hol_name').value = '';
+        await loadHolidaysList();
+      }
+    }
+
+    async function deleteHoliday(id) {
+      if (!confirm('இந்த விடுமுறையை நீக்கவா?')) return;
+      await fetch(`/api/hrms/holiday/${id}`, { method: 'DELETE' });
+      await loadHolidaysList();
+    }
+
+    // ==================== PHASE 1: STAFF & BRANCH GPS ====================
     function renderHrStaffTable() {
       const tbody = document.getElementById('hrStaffTbody');
       const bMap = Object.fromEntries((hrmsData.branches || []).map(b => [b.id, b.branch_name]));
@@ -555,7 +903,7 @@
     }
 
     function fillCurrentGpsForBranch(branchId) {
-      if (myLat === null || myLng === null) return alert('முதலில் GPS தயாராகட்டும் (இன்றைய வருகை டேப்பில் GPS புதுப்பி அழுத்தவும்).');
+      if (myLat === null || myLng === null) return alert('முதலில் GPS தயாராகட்டும்.');
       document.getElementById(`br_lat_${branchId}`).value = myLat.toFixed(6);
       document.getElementById(`br_lng_${branchId}`).value = myLng.toFixed(6);
     }

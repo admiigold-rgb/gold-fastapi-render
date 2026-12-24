@@ -13840,3 +13840,213 @@ def get_branch_pending_holds(branch_id: int):
         return {"status": "success", "data": rows}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+# ==============================================================================
+# 🧑‍💼 HRMS MODULE — PHASE 1 (ATTENDANCE GPS+SELFIE, STAFF HR PROFILE, BRANCH GPS)
+# ==============================================================================
+import math
+from fastapi.responses import FileResponse
+
+def _haversine_meters(lat1, lon1, lat2, lon2):
+    """இரு GPS புள்ளிகளுக்கு இடையிலான தூரத்தை மீட்டரில் கணக்கிடும்."""
+    R = 6371000
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlam = math.radians(lon2 - lon1)
+    a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlam / 2) ** 2
+    return int(round(2 * R * math.atan2(math.sqrt(a), math.sqrt(1 - a))))
+
+@app.get("/hrms")
+def serve_hrms_page():
+    return FileResponse("static/hrms.html")
+
+@app.get("/api/hrms/init-data")
+def hrms_get_init_data():
+    """பணியாளர்கள், கிளைகள் மற்றும் இன்றைய வருகை நிலவரத்தை எடுக்கும்."""
+    try:
+        branches = supabase.table("mg_branches").select("*").order("id").execute().data or []
+        staff = supabase.table("mg_staff_users").select("*").order("id").execute().data or []
+        today_str = datetime.now(IST).strftime("%Y-%m-%d")
+        today_att = supabase.table("hr_attendance").select("*").eq("att_date", today_str).execute().data or []
+        return {
+            "status": "success",
+            "today": today_str,
+            "branches": branches,
+            "staff": staff,
+            "today_attendance": today_att
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"HRMS தரவு எடுக்கும் பிழை: {str(e)}")
+
+@app.put("/api/hrms/branch/{branch_id}/gps")
+def hrms_update_branch_gps(branch_id: int, data: dict):
+    """கிளையின் GPS எல்லை (Geofence) அமைத்தல்."""
+    try:
+        lat = float(data.get("latitude"))
+        lng = float(data.get("longitude"))
+        radius = int(data.get("geofence_radius_m") or 100)
+        supabase.table("mg_branches").update({
+            "latitude": lat,
+            "longitude": lng,
+            "geofence_radius_m": radius
+        }).eq("id", branch_id).execute()
+        return {"status": "success", "message": "✅ கிளையின் GPS எல்லை வெற்றிகரமாகச் சேமிக்கப்பட்டது!"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"GPS சேமிப்புப் பிழை: {str(e)}")
+
+@app.put("/api/hrms/staff/{staff_id}/hr-profile")
+def hrms_update_staff_hr_profile(staff_id: int, data: dict):
+    """பணியாளரின் Shift நேரம், Week Off, சம்பளம் & சுயவிபரம் புதுப்பித்தல்."""
+    try:
+        basic = float(data.get("basic_salary") or 0)
+        hra = float(data.get("hra_allowance") or 0)
+        other = float(data.get("other_allowance") or 0)
+        gross = basic + hra + other
+
+        upd = {
+            "emp_code": str(data.get("emp_code") or "").strip() or None,
+            "designation": str(data.get("designation") or "Staff").strip(),
+            "joining_date": data.get("joining_date") or None,
+            "shift_start_time": str(data.get("shift_start_time") or "09:30").strip(),
+            "shift_end_time": str(data.get("shift_end_time") or "18:30").strip(),
+            "grace_minutes": int(data.get("grace_minutes") if data.get("grace_minutes") is not None else 5),
+            "week_off_type": str(data.get("week_off_type") or "EVERY_SUNDAY").strip(),
+            "alt_week_off_day": str(data.get("alt_week_off_day") or "TUESDAY").strip(),
+            "probation_months": int(data.get("probation_months") if data.get("probation_months") is not None else 3),
+            "basic_salary": basic,
+            "hra_allowance": hra,
+            "other_allowance": other,
+            "gross_salary": gross,
+            "bank_name": str(data.get("bank_name") or "").strip() or None,
+            "bank_account_no": str(data.get("bank_account_no") or "").strip() or None,
+            "bank_ifsc": str(data.get("bank_ifsc") or "").strip().upper() or None,
+            "pan_no": str(data.get("pan_no") or "").strip().upper() or None,
+            "blood_group": str(data.get("blood_group") or "").strip() or None,
+            "emergency_contact": str(data.get("emergency_contact") or "").strip() or None,
+            "address": str(data.get("address") or "").strip() or None,
+            "is_active": bool(data.get("is_active", True)),
+            "can_access_hrms_admin": bool(data.get("can_access_hrms_admin", False))
+        }
+        supabase.table("mg_staff_users").update(upd).eq("id", staff_id).execute()
+        return {"status": "success", "message": "✅ பணியாளர் HR விபரங்கள் வெற்றிகரமாகப் புதுப்பிக்கப்பட்டன!"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"பணியாளர் விபரம் சேமிப்புப் பிழை: {str(e)}")
+
+@app.post("/api/hrms/attendance/punch")
+def hrms_attendance_punch(data: dict):
+    """தினசரி Live Camera செல்ஃபி + GPS Check-In / Check-Out பதிவு."""
+    try:
+        staff_id = int(data.get("staff_id"))
+        punch_type = str(data.get("punch_type") or "IN").upper()  # IN | OUT
+        lat = data.get("latitude")
+        lng = data.get("longitude")
+        photo_b64 = data.get("photo_base64")
+
+        if not photo_b64:
+            raise HTTPException(status_code=400, detail="📸 வருகைப் பதிவிற்கு நேரடி செல்ஃபி படம் கட்டாயம்!")
+        if lat is None or lng is None:
+            raise HTTPException(status_code=400, detail="📍 GPS இருப்பிடம் (Location) அனுமதி தேவை!")
+
+        st_res = supabase.table("mg_staff_users").select("*").eq("id", staff_id).limit(1).execute().data
+        if not st_res:
+            raise HTTPException(status_code=404, detail="பணியாளர் விபரம் கிடைக்கவில்லை.")
+        staff = st_res[0]
+        branch_id = int(staff.get("branch_id") or 1)
+
+        br_res = supabase.table("mg_branches").select("*").eq("id", branch_id).limit(1).execute().data
+        branch = br_res[0] if br_res else {}
+
+        # 1. கிளை GPS தூரம் கணக்கிடுதல்
+        dist_m = 0
+        inside_fence = True
+        if branch.get("latitude") is not None and branch.get("longitude") is not None:
+            dist_m = _haversine_meters(float(lat), float(lng), float(branch["latitude"]), float(branch["longitude"]))
+            max_r = int(branch.get("geofence_radius_m") or 100)
+            inside_fence = dist_m <= max_r
+
+        # 2. செல்ஃபி படத்தை Supabase Storage-ல் சேமித்தல்
+        photo_url = upload_base64_to_storage(photo_b64, folder="hr_attendance") if "upload_base64_to_storage" in globals() else photo_b64
+
+        now_ist = datetime.now(IST)
+        today_str = now_ist.strftime("%Y-%m-%d")
+        now_iso = now_ist.isoformat()
+
+        existing = supabase.table("hr_attendance").select("*").eq("staff_id", staff_id).eq("att_date", today_str).limit(1).execute().data
+
+        if punch_type == "IN":
+            if existing and existing[0].get("check_in_time"):
+                raise HTTPException(status_code=400, detail="⚠️ இன்றைய வருகை (Check-In) ஏற்கனவே பதிவு செய்யப்பட்டுவிட்டது!")
+
+            # Late கணக்கீடு (Shift Start + 5 நிமிட கிரேஸ்)
+            s_start = str(staff.get("shift_start_time") or "09:30")
+            sh, sm = [int(x) for x in s_start.split(":")[:2]]
+            grace = int(staff.get("grace_minutes") if staff.get("grace_minutes") is not None else 5)
+            sched_in = now_ist.replace(hour=sh, minute=sm, second=0, microsecond=0)
+            diff_min = int((now_ist - sched_in).total_seconds() // 60)
+            is_late = diff_min > grace
+            late_mins = max(0, diff_min) if is_late else 0
+
+            # பகிர்வு விடுமுறை (Shared Holiday) நாளில் வேலை பார்த்தால் நிலை குறித்தல்
+            hol = supabase.table("hr_holidays").select("*").eq("holiday_date", today_str).limit(1).execute().data
+            att_status = "SHARED_HOLIDAY_WORK" if (hol and hol[0].get("holiday_type") == "SHARED_HOLIDAY") else "PRESENT"
+
+            rec = {
+                "staff_id": staff_id,
+                "branch_id": branch_id,
+                "att_date": today_str,
+                "check_in_time": now_iso,
+                "check_in_photo_url": photo_url,
+                "check_in_lat": float(lat),
+                "check_in_lng": float(lng),
+                "check_in_distance_m": dist_m,
+                "check_in_inside_fence": inside_fence,
+                "is_late": is_late,
+                "late_minutes": late_mins,
+                "status": att_status,
+                "updated_at": now_iso
+            }
+            if existing:
+                supabase.table("hr_attendance").update(rec).eq("id", existing[0]["id"]).execute()
+            else:
+                supabase.table("hr_attendance").insert(rec).execute()
+
+            msg = f"✅ காலை வருகை (Check-In) பதிவானது! ({now_ist.strftime('%I:%M %p')})"
+            if is_late:
+                msg += f" — ⚠️ {late_mins} நிமிடம் தாமதம் (Late)"
+            if not inside_fence:
+                msg += f" | 📍 கிளைக்கு வெளியே ({dist_m}m)"
+            return {"status": "success", "message": msg}
+
+        else:  # OUT
+            if not existing or not existing[0].get("check_in_time"):
+                raise HTTPException(status_code=400, detail="⚠️ முதலில் காலை வருகை (Check-In) பதிவு செய்யவும்!")
+            if existing[0].get("check_out_time"):
+                raise HTTPException(status_code=400, detail="⚠️ இன்றைய மாலை வெளியேற்றம் (Check-Out) ஏற்கனவே பதிவாகிவிட்டது!")
+
+            s_end = str(staff.get("shift_end_time") or "18:30")
+            eh, em = [int(x) for x in s_end.split(":")[:2]]
+            sched_out = now_ist.replace(hour=eh, minute=em, second=0, microsecond=0)
+            early_diff = int((sched_out - now_ist).total_seconds() // 60)
+            is_early = early_diff > 0
+            early_mins = max(0, early_diff)
+
+            supabase.table("hr_attendance").update({
+                "check_out_time": now_iso,
+                "check_out_photo_url": photo_url,
+                "check_out_lat": float(lat),
+                "check_out_lng": float(lng),
+                "check_out_distance_m": dist_m,
+                "check_out_inside_fence": inside_fence,
+                "is_early_exit": is_early,
+                "early_exit_minutes": early_mins,
+                "updated_at": now_iso
+            }).eq("id", existing[0]["id"]).execute()
+
+            msg = f"✅ மாலை வெளியேற்றம் (Check-Out) பதிவானது! ({now_ist.strftime('%I:%M %p')})"
+            if is_early:
+                msg += f" — ⚠️ {early_mins} நிமிடம் முன்கூட்டியே வெளியேற்றம் (Early Exit)"
+            return {"status": "success", "message": msg}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"வருகைப் பதிவு பிழை: {str(e)}")

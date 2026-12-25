@@ -15239,9 +15239,51 @@ def auth_send_telegram_otp(data: dict):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"OTP அனுப்பும் பிழை: {str(e)}")
 
+def _notify_admins_wrong_otp(staff_id: int, entered_otp: str, reason_lbl: str = "தவறான OTP"):
+    """தவறான OTP முயற்சி நடந்தால் உடனடியாக அட்மின் (MD) Telegram-க்கு எச்சரிக்கை அனுப்பும்."""
+    try:
+        st_rows = supabase.table("mg_staff_users").select("id, full_name, username, branch_id").eq("id", staff_id).limit(1).execute().data or []
+        st = st_rows[0] if st_rows else {}
+        st_name = st.get("full_name") or st.get("username") or f"Staff #{staff_id}"
+        st_user = st.get("username") or "-"
+
+        br_name = "-"
+        if st.get("branch_id"):
+            br_rows = supabase.table("mg_branches").select("branch_name").eq("id", st["branch_id"]).limit(1).execute().data or []
+            if br_rows:
+                br_name = br_rows[0].get("branch_name") or "-"
+
+        # Telegram Chat ID உள்ள அட்மின்களை எடுத்தல்
+        all_staff = supabase.table("mg_staff_users").select("id, role_key, can_manage_users, telegram_chat_id").execute().data or []
+        admin_chats = set()
+        for a in all_staff:
+            role = str(a.get("role_key") or "").upper()
+            cid = str(a.get("telegram_chat_id") or "").strip()
+            if cid and (a.get("can_manage_users") is True or role in ("HQ_ADMIN", "ADMIN", "SUPER_ADMIN", "MD", "CEO")):
+                admin_chats.add(cid)
+
+        if not admin_chats:
+            return
+
+        now_str = datetime.now(IST).strftime("%d-%m-%Y %I:%M:%S %p")
+        alert_msg = (
+            f"🚨 <b>பாதுகாப்பு எச்சரிக்கை — {reason_lbl}!</b>\n\n"
+            f"👤 பணியாளர்: <b>{st_name}</b> ({st_user})\n"
+            f"🏢 கிளை: <b>{br_name}</b>\n"
+            f"🔢 உள்ளிட்ட OTP: <code>{entered_otp}</code>\n"
+            f"⏰ நேரம்: {now_str}"
+        )
+        for cid in admin_chats:
+            try:
+                _send_telegram_text(cid, alert_msg)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
 @app.post("/api/auth/telegram-otp/verify")
 def auth_verify_telegram_otp(data: dict):
-    """பணியாளர் உள்ளிடும் Telegram OTP-ஐச் சரிபார்க்கும்."""
+    """பணியாளர் உள்ளிடும் Telegram OTP-ஐச் சரிபார்க்கும் (தவறாகப் போட்டால் அட்மினுக்கு Alert)."""
     try:
         staff_id = int(data.get("staff_id") or 0)
         otp_code = str(data.get("otp_code") or "").strip()
@@ -15260,6 +15302,7 @@ def auth_verify_telegram_otp(data: dict):
             .data or []
         )
         if not rows:
+            _notify_admins_wrong_otp(staff_id, otp_code, "தவறான Login OTP முயற்சி")
             raise HTTPException(status_code=400, detail="❌ தவறான OTP! மீண்டும் சரிபார்க்கவும்.")
 
         rec = rows[0]
@@ -15267,6 +15310,7 @@ def auth_verify_telegram_otp(data: dict):
         try:
             exp_dt = datetime.fromisoformat(exp_str)
             if datetime.now(exp_dt.tzinfo) > exp_dt:
+                _notify_admins_wrong_otp(staff_id, otp_code, "காலாவதியான OTP முயற்சி")
                 raise HTTPException(status_code=400, detail="⏳ OTP காலாவதியாகிவிட்டது! புதிய OTP பெறவும்.")
         except HTTPException:
             raise

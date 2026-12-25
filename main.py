@@ -14633,3 +14633,118 @@ def hrms_update_staff_app_permissions(staff_id: int, data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"அனுமதி சேமிப்புப் பிழை: {str(e)}")
+
+# ==============================================================================
+# 👥 HRMS MODULE — PHASE 5 (NEW STAFF CREATE & FULL 50+ APP PERMISSIONS)
+# ==============================================================================
+
+FULL_APP_PERMISSION_KEYS = [
+    "is_active", "is_branch_manager", "can_access_hrms_admin",
+    "can_access_counter", "can_approve_kyc", "can_approve_updates",
+    "can_manage_users", "can_approve_expenses", "can_manage_treasury",
+    "can_manage_bank_transfers", "can_approve_otp_exempt", "can_approve_packet_otp_exempt",
+    "can_approve_rebate", "can_manage_gp_stock", "can_approve_gss_benefit",
+    "can_access_hq_packets", "can_approve_hq_packets",
+    "can_audit_documents", "can_view_internal_audit_tab", "can_audit_doc_hub",
+    "can_audit_branch_form", "can_audit_hq_monitor",
+    "can_ams_hq_approve", "can_ams_branch_view_req", "can_ams_create_asset", "can_ams_print",
+    "can_rms_set_auction_date", "can_rms_purity_risk", "can_rms_call_confirm",
+    "can_rms_rpad_entry", "can_rms_hold_request", "can_rms_hold_approve",
+    "can_rms_auction_mark", "can_rms_release_request", "can_rms_release_approve",
+    "can_rms_print_notice", "can_rms_admin", "can_rms_quality", "can_rms_notice", "can_rms_branch",
+    "can_view_loan_reminders", "can_view_360_search", "can_view_bank_passbook",
+    "can_access_mis", "can_access_mis_incentive", "can_access_website_cms",
+    "can_view_bullion_dashboard", "can_bullion_melt", "can_bullion_refine",
+    "can_bullion_vendor", "can_bullion_stock",
+    "can_crm_upload", "can_crm_telecaller", "can_crm_branch",
+    "can_access_director_branch", "can_access_director_hq"
+]
+
+@app.post("/api/hrms/staff/create")
+def hrms_create_new_staff(data: dict):
+    """HRMS-லேயே புதிய பணியாளர் கணக்கு உருவாக்கம் (Admin / HR Staff)."""
+    try:
+        username = str(data.get("username") or "").strip()
+        password = str(data.get("password") or "").strip() or "gold123"
+        full_name = str(data.get("full_name") or "").strip()
+        mobile = str(data.get("mobile") or "").strip()
+        role_key = str(data.get("role_key") or "BRANCH_STAFF").strip().upper()
+        branch_id = int(data.get("branch_id") or 1)
+
+        if not username or not full_name or not mobile:
+            raise HTTPException(status_code=400, detail="Username, பெயர் மற்றும் மொபைல் எண் கட்டாயம்!")
+
+        ex = supabase.table("mg_staff_users").select("id").eq("username", username).limit(1).execute().data
+        if ex:
+            raise HTTPException(status_code=400, detail=f"⚠️ '{username}' என்ற Username ஏற்கனவே உள்ளது!")
+
+        basic = float(data.get("basic_salary") or 0)
+        hra = float(data.get("hra_allowance") or 0)
+        other = float(data.get("other_allowance") or 0)
+
+        new_rec = {
+            "username": username,
+            "password": password,
+            "full_name": full_name,
+            "mobile": mobile,
+            "role_key": role_key,
+            "branch_id": branch_id,
+            "emp_code": str(data.get("emp_code") or "").strip() or None,
+            "designation": str(data.get("designation") or role_key).strip(),
+            "joining_date": data.get("joining_date") or datetime.now(IST).strftime("%Y-%m-%d"),
+            "shift_start_time": str(data.get("shift_start_time") or "09:30").strip(),
+            "shift_end_time": str(data.get("shift_end_time") or "18:30").strip(),
+            "grace_minutes": 5,
+            "week_off_type": str(data.get("week_off_type") or "EVERY_SUNDAY").strip(),
+            "alt_week_off_day": str(data.get("alt_week_off_day") or "TUESDAY").strip(),
+            "probation_months": 3,
+            "basic_salary": basic,
+            "hra_allowance": hra,
+            "other_allowance": other,
+            "gross_salary": basic + hra + other,
+            "is_active": True,
+            "is_branch_manager": bool(data.get("is_branch_manager", False)),
+            "can_access_counter": True
+        }
+
+        supabase.table("mg_staff_users").insert(new_rec).execute()
+        return {"status": "success", "message": f"✅ புதிய பணியாளர் '{full_name}' ({username}) வெற்றிகரமாக உருவாக்கப்பட்டார்!"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"புதிய பணியாளர் உருவாக்கப் பிழை: {str(e)}")
+
+@app.put("/api/hrms/staff/{staff_id}/full-permissions")
+def hrms_update_staff_full_permissions(staff_id: int, data: dict):
+    """அனைத்து 50+ சாப்ட்வேர் அணுகல் உரிமைகளையும் சேமித்தல் (Admin Only)."""
+    try:
+        admin_id = int(data.get("admin_id") or 0)
+        if not _is_super_admin_staff(admin_id):
+            raise HTTPException(status_code=403, detail="⛔ அட்மின் (Admin / MD) மட்டுமே சாப்ட்வேர் அனுமதிகளை மாற்ற முடியும்!")
+
+        upd = {k: bool(data[k]) for k in FULL_APP_PERMISSION_KEYS if k in data}
+
+        # Password மாற்றம் அல்லது கிளை/பதவி மாற்றம் இருந்தால் சேர்த்தல்
+        if data.get("role_key"):
+            upd["role_key"] = str(data["role_key"]).strip().upper()
+        if data.get("branch_id"):
+            upd["branch_id"] = int(data["branch_id"])
+        if data.get("new_password") and str(data["new_password"]).strip():
+            upd["password"] = str(data["new_password"]).strip()
+
+        # RMS பழைய 4 குறியீடுகளைத் தானாகவே ஒத்திசைத்தல்
+        upd["can_rms_admin"] = bool(upd.get("can_rms_set_auction_date") or upd.get("can_rms_hold_approve") or upd.get("can_rms_release_approve"))
+        upd["can_rms_quality"] = bool(upd.get("can_rms_purity_risk"))
+        upd["can_rms_notice"] = bool(upd.get("can_rms_call_confirm") or upd.get("can_rms_rpad_entry") or upd.get("can_rms_hold_request") or upd.get("can_rms_auction_mark") or upd.get("can_rms_print_notice"))
+        upd["can_rms_branch"] = bool(upd.get("can_rms_release_request"))
+
+        # Audit பிரதான குறியீடு ஒத்திசைவு
+        if upd.get("can_view_internal_audit_tab") or upd.get("can_audit_doc_hub") or upd.get("can_audit_branch_form") or upd.get("can_audit_hq_monitor"):
+            upd["can_audit_documents"] = True
+
+        supabase.table("mg_staff_users").update(upd).eq("id", staff_id).execute()
+        return {"status": "success", "message": "✅ அனைத்து 50+ சாப்ட்வேர் அணுகல் உரிமைகளும் வெற்றிகரமாகச் சேமிக்கப்பட்டன!"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"அனுமதி சேமிப்புப் பிழை: {str(e)}")

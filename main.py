@@ -14099,9 +14099,107 @@ def hrms_delete_holiday(holiday_id: int):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+def _ensure_lop_yearly_credit(staff_id: int, cur_year: int) -> float:
+    """ஒவ்வொரு ஆண்டும் ஜனவரி 1 அன்று முந்தைய ஆண்டின் LOP இருப்புடன் +12 நாட்கள் தானாகச் சேர்க்கும்."""
+    ex = (
+        supabase.table("hr_leave_balances")
+        .select("*")
+        .eq("staff_id", staff_id)
+        .eq("leave_type_code", "LOP")
+        .eq("year", cur_year)
+        .limit(1)
+        .execute()
+        .data or []
+    )
+    if ex:
+        return float(ex[0].get("balance_days") or 0)
+
+    # முந்தைய ஆண்டின் மீதி LOP இருப்பு இருந்தால் அதனுடன் 12 சேர்த்தல்
+    prev = (
+        supabase.table("hr_leave_balances")
+        .select("balance_days")
+        .eq("staff_id", staff_id)
+        .eq("leave_type_code", "LOP")
+        .eq("year", cur_year - 1)
+        .limit(1)
+        .execute()
+        .data or []
+    )
+    prev_bal = float(prev[0].get("balance_days") or 0) if prev else 0.0
+    new_cred = prev_bal + 12.0
+
+    supabase.table("hr_leave_balances").insert({
+        "staff_id": staff_id,
+        "leave_type_code": "LOP",
+        "year": cur_year,
+        "credited_days": new_cred,
+        "used_days": 0.0,
+        "balance_days": new_cred,
+        "updated_at": datetime.now(IST).isoformat()
+    }).execute()
+    return new_cred
+
+def _sync_shared_holiday_comp_off(staff_id: int, cur_year: int) -> float:
+    """பகிர்வு விடுமுறை (SHARED_HOLIDAY) அன்று வருகை புரிந்தால் மட்டுமே +1 Comp-Off தானாகக் கணக்கிடும்."""
+    hols = (
+        supabase.table("hr_holidays")
+        .select("holiday_date")
+        .eq("holiday_type", "SHARED_HOLIDAY")
+        .gte("holiday_date", f"{cur_year}-01-01")
+        .lte("holiday_date", f"{cur_year}-12-31")
+        .execute()
+        .data or []
+    )
+    sh_dates = [h["holiday_date"] for h in hols if h.get("holiday_date")]
+    earned = 0.0
+    if sh_dates:
+        att = (
+            supabase.table("hr_attendance")
+            .select("att_date, check_in_time")
+            .eq("staff_id", staff_id)
+            .in_("att_date", sh_dates)
+            .execute()
+            .data or []
+        )
+        earned = float(sum(1 for a in att if a.get("check_in_time")))
+
+    ex = (
+        supabase.table("hr_leave_balances")
+        .select("*")
+        .eq("staff_id", staff_id)
+        .eq("leave_type_code", "COMP_OFF")
+        .eq("year", cur_year)
+        .limit(1)
+        .execute()
+        .data or []
+    )
+    if ex:
+        used = float(ex[0].get("used_days") or 0)
+        cred = max(float(ex[0].get("credited_days") or 0), earned)
+        bal = max(0.0, cred - used)
+        if cred != float(ex[0].get("credited_days") or 0) or bal != float(ex[0].get("balance_days") or 0):
+            supabase.table("hr_leave_balances").update({
+                "credited_days": cred,
+                "balance_days": bal,
+                "updated_at": datetime.now(IST).isoformat()
+            }).eq("id", ex[0]["id"]).execute()
+        return bal
+    else:
+        if earned > 0:
+            supabase.table("hr_leave_balances").insert({
+                "staff_id": staff_id,
+                "leave_type_code": "COMP_OFF",
+                "year": cur_year,
+                "credited_days": earned,
+                "used_days": 0.0,
+                "balance_days": earned,
+                "updated_at": datetime.now(IST).isoformat()
+            }).execute()
+        return earned
+
 @app.get("/api/hrms/leave/summary/{staff_id}")
 def hrms_get_leave_summary(staff_id: int):
-    """பணியாளரின் விடுப்பு இருப்பு, Probation நிலை & இந்த மாத பெர்மிசன் எண்ணிக்கை."""
+    """பணியாளரின் PL, Comp-Off, LOP இருப்பு, Probation நிலை & இந்த மாத பெர்மிசன் எண்ணிக்கை."""
     try:
         now_ist = datetime.now(IST)
         cur_year = now_ist.year
@@ -14110,7 +14208,6 @@ def hrms_get_leave_summary(staff_id: int):
         st_res = supabase.table("mg_staff_users").select("id, full_name, joining_date, probation_months").eq("id", staff_id).limit(1).execute().data
         staff = st_res[0] if st_res else {}
 
-        # Probation (முதல் 3 மாதங்கள்) சரிபார்ப்பு
         in_probation = False
         prob_months = int(staff.get("probation_months") if staff.get("probation_months") is not None else 3)
         j_date = staff.get("joining_date")
@@ -14123,11 +14220,13 @@ def hrms_get_leave_summary(staff_id: int):
             except Exception:
                 pass
 
-        # விடுப்பு இருப்புகள்
+        # தானியங்கி Comp-Off (Shared Holiday வருகை) & LOP (+12/ஆண்டு) ஒத்திசைவு
+        comp_bal = _sync_shared_holiday_comp_off(staff_id, cur_year)
+        lop_bal = _ensure_lop_yearly_credit(staff_id, cur_year)
+
         bal_rows = supabase.table("hr_leave_balances").select("*").eq("staff_id", staff_id).eq("year", cur_year).execute().data or []
         balances = {r["leave_type_code"]: float(r.get("balance_days") or 0) for r in bal_rows}
 
-        # இந்த மாதத்தில் அங்கீகரிக்கப்பட்ட பெர்மிசன் / லேட் / ஏர்லி எக்சிட் யூனிட்கள்
         req_rows = (
             supabase.table("hr_leave_requests")
             .select("*")
@@ -14140,23 +14239,13 @@ def hrms_get_leave_summary(staff_id: int):
         )
         perm_used = sum(int(r.get("permission_units") or 0) for r in req_rows)
 
-        # பகிர்வு விடுமுறையில் வேலை செய்த நாட்கள் (Comp-Off)
-        sh_work = (
-            supabase.table("hr_attendance")
-            .select("id")
-            .eq("staff_id", staff_id)
-            .eq("status", "SHARED_HOLIDAY_WORK")
-            .gte("att_date", f"{cur_year}-01-01")
-            .execute()
-            .data or []
-        )
-
         return {
             "status": "success",
             "in_probation": in_probation,
             "probation_months": prob_months,
             "pl_balance": 0.0 if in_probation else balances.get("PL", 0.0),
-            "comp_off_balance": balances.get("COMP_OFF", float(len(sh_work))),
+            "comp_off_balance": comp_bal,
+            "lop_balance": lop_bal,
             "month_permissions_used": perm_used,
             "month_permissions_limit": 3
         }
@@ -14328,20 +14417,24 @@ def hrms_decide_leave_request(data: dict):
             "hq_remarks": hq_remarks
         }).eq("id", req_id).execute()
 
-        # ஒப்புதல் அளிக்கப்பட்ட Paid Leave / Comp-Off என்றால் இருப்பில் இருந்து கழித்தல்
-        if new_status == "APPROVED" and req.get("request_category") == "LEAVE" and req.get("leave_type_code") in ("PL", "COMP_OFF"):
+        # ஒப்புதல் அளிக்கப்பட்ட PL / Comp-Off / LOP என்றால் இருப்பில் இருந்து கழித்தல் (LOP நெகட்டிவ் போகலாம்)
+        lcode = str(req.get("leave_type_code") or "").upper()
+        if new_status == "APPROVED" and req.get("request_category") == "LEAVE" and lcode in ("PL", "COMP_OFF", "LOP"):
             yr = int(str(req["from_date"])[:4])
             days = float(req.get("total_days") or 0)
-            bal = supabase.table("hr_leave_balances").select("*").eq("staff_id", req["staff_id"]).eq("leave_type_code", req["leave_type_code"]).eq("year", yr).limit(1).execute().data
+            if lcode == "LOP":
+                _ensure_lop_yearly_credit(req["staff_id"], yr)
+            bal = supabase.table("hr_leave_balances").select("*").eq("staff_id", req["staff_id"]).eq("leave_type_code", lcode).eq("year", yr).limit(1).execute().data
             if bal:
                 used = float(bal[0].get("used_days") or 0) + days
                 cred = float(bal[0].get("credited_days") or 0)
+                new_bal = (cred - used) if lcode == "LOP" else max(0.0, cred - used)
                 supabase.table("hr_leave_balances").update({
                     "used_days": used,
-                    "balance_days": max(0.0, cred - used),
+                    "balance_days": new_bal,
                     "updated_at": datetime.now(IST).isoformat()
                 }).eq("id", bal[0]["id"]).execute()
-
+                 
         msg = "✅ விண்ணப்பம் அங்கீகரிக்கப்பட்டது (APPROVED)!" if new_status == "APPROVED" else "❌ விண்ணப்பம் நிராகரிக்கப்பட்டது (REJECTED)."
         return {"status": "success", "message": msg}
     except HTTPException:
@@ -15004,14 +15097,15 @@ def hrms_get_all_leave_balances(year: int = 0):
 
 @app.post("/api/hrms/leave/balance/save")
 def hrms_save_staff_leave_balance(data: dict):
-    """பணியாளருக்கு Paid Leave (PL) மற்றும் Comp-Off இருப்பு சேர்த்தல் / புதுப்பித்தல்."""
+    """பணியாளருக்கு PL, Comp-Off & LOP இருப்பு சேர்த்தல் / புதுப்பித்தல்."""
     try:
         staff_id = int(data.get("staff_id"))
         yr = int(data.get("year") or datetime.now(IST).year)
         pl_credited = float(data.get("pl_credited") or 0)
         comp_credited = float(data.get("comp_credited") or 0)
+        lop_credited = float(data.get("lop_credited") if data.get("lop_credited") is not None else 12)
 
-        for code, cred_val in [("PL", pl_credited), ("COMP_OFF", comp_credited)]:
+        for code, cred_val in [("PL", pl_credited), ("COMP_OFF", comp_credited), ("LOP", lop_credited)]:
             ex = (
                 supabase.table("hr_leave_balances")
                 .select("*")
@@ -15024,23 +15118,24 @@ def hrms_save_staff_leave_balance(data: dict):
             )
             if ex:
                 used = float(ex[0].get("used_days") or 0)
-                bal = max(0.0, cred_val - used)
+                bal = (cred_val - used) if code == "LOP" else max(0.0, cred_val - used)
                 supabase.table("hr_leave_balances").update({
                     "credited_days": cred_val,
                     "balance_days": bal,
                     "updated_at": datetime.now(IST).isoformat()
                 }).eq("id", ex[0]["id"]).execute()
             else:
+                bal = cred_val if code == "LOP" else max(0.0, cred_val)
                 supabase.table("hr_leave_balances").insert({
                     "staff_id": staff_id,
                     "leave_type_code": code,
                     "year": yr,
                     "credited_days": cred_val,
                     "used_days": 0.0,
-                    "balance_days": max(0.0, cred_val),
+                    "balance_days": bal,
                     "updated_at": datetime.now(IST).isoformat()
                 }).execute()
 
-        return {"status": "success", "message": f"✅ {yr} ஆண்டிற்கான விடுப்பு இருப்பு (PL: {pl_credited}, Comp-Off: {comp_credited}) சேமிக்கப்பட்டது!"}
+        return {"status": "success", "message": f"✅ {yr} ஆண்டிற்கான விடுப்பு இருப்பு (PL: {pl_credited}, Comp-Off: {comp_credited}, LOP: {lop_credited}) சேமிக்கப்பட்டது!"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"விடுப்பு இருப்பு சேமிப்புப் பிழை: {str(e)}")

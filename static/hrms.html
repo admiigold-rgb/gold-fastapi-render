@@ -52,7 +52,10 @@
       <div class="flex items-center gap-3">
         <img src="/static/logo.png" alt="Logo" class="w-12 h-12 rounded-xl bg-white p-1 object-contain border border-yellow-400" />
         <div>
-          <h1 class="text-base md:text-lg font-black text-yellow-300 tracking-wide">MUTHUSISE GOLD — HRMS</h1>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base md:text-lg font-black text-yellow-300 tracking-wide">MUTHUSISE GOLD — HRMS</h1>
+            <span id="hdrRoleBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-yellow-400 text-purple-950 font-black">👤 Staff</span>
+          </div>
           <p class="text-xs text-purple-100">
             பணியாளர்: <b id="hdrStaffName" class="text-white">-</b> |
             கிளை: <b id="hdrBranchName" class="text-yellow-300">-</b> |
@@ -64,6 +67,7 @@
       <div class="flex items-center gap-2 flex-wrap">
         <button type="button" id="tabBtn_ATT" onclick="switchHrmsTab('ATT')" class="px-3 py-1.5 rounded-xl text-xs cursor-pointer tab-active">📸 வருகை</button>
         <button type="button" id="tabBtn_LEAVE" onclick="switchHrmsTab('LEAVE')" class="px-3 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">📝 விடுப்பு & பெர்மிசன்</button>
+        <button type="button" id="tabBtn_MYPAY" onclick="switchHrmsTab('MYPAY')" class="px-3 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">🧾 எனது Payslip</button>
         <button type="button" id="tabBtn_HOLIDAY" onclick="switchHrmsTab('HOLIDAY')" class="px-3 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">📅 விடுமுறைகள்</button>
         <button type="button" id="tabBtn_PAYROLL" onclick="switchHrmsTab('PAYROLL')" class="hidden px-3 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">💰 மாதச் சம்பளம்</button>
         <button type="button" id="tabBtn_STAFF" onclick="switchHrmsTab('STAFF')" class="hidden px-3 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">👥 பணியாளர் HR</button>
@@ -235,7 +239,37 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 3: பொது விடுமுறைகள் ==================== -->
+    <!-- ==================== TAB 3: எனது PAYSLIP (ALL STAFF) ==================== -->
+    <section id="sec_MYPAY" class="hidden space-y-4 text-xs">
+      <div class="bg-white p-5 rounded-3xl shadow-md border-2 border-emerald-300 space-y-3">
+        <div class="flex justify-between items-center border-b border-emerald-100 pb-2">
+          <div>
+            <h2 class="text-base font-black text-purple-900">🧾 எனது மாதாந்திரச் சம்பளச் சீட்டுகள் (My Payslips)</h2>
+            <p class="text-[11px] text-slate-500">உங்கள் மாதச் சம்பள விபரம் & A4 Payslip பதிவிறக்கம்</p>
+          </div>
+          <button type="button" onclick="loadMyPayslips()" class="px-3 py-1 bg-emerald-100 text-emerald-900 rounded-xl font-bold cursor-pointer">🔄 புதுப்பி</button>
+        </div>
+        <div class="overflow-x-auto border border-emerald-100 rounded-2xl">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-purple-900 text-yellow-300">
+              <tr>
+                <th class="p-2.5">மாதம்</th>
+                <th class="p-2.5 text-center">வருகை / WO / Hol</th>
+                <th class="p-2.5 text-center">LOP நாட்கள்</th>
+                <th class="p-2.5 text-right">மொத்த சம்பளம்</th>
+                <th class="p-2.5 text-right">இன்சென்டிவ் (+)</th>
+                <th class="p-2.5 text-right">பிடித்தங்கள் (-)</th>
+                <th class="p-2.5 text-right">நிகர சம்பளம்</th>
+                <th class="p-2.5 text-center">பிரிண்ட்</th>
+              </tr>
+            </thead>
+            <tbody id="myPayslipsTbody" class="divide-y divide-purple-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: பொது விடுமுறைகள் ==================== -->
     <section id="sec_HOLIDAY" class="hidden space-y-4 text-xs">
       <div id="hqHolidayAddBox" class="hidden bg-white p-5 rounded-3xl shadow-md border-2 border-yellow-400 space-y-3">
         <h2 class="text-sm font-black text-purple-900 border-b border-purple-100 pb-2">➕ புதிய பொது விடுமுறை சேர்த்தல் (முழு / பகிர்வு விடுமுறை)</h2>
@@ -274,10 +308,9 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 4: தானியங்கி மாதச் சம்பளம் (PAYROLL - ADMIN) ==================== -->
+    <!-- ==================== TAB 5: தானியங்கி மாதச் சம்பளம் (HR & ADMIN) ==================== -->
     <section id="sec_PAYROLL" class="hidden space-y-5 text-xs">
-      <!-- சம்பள முன்பணம் பதிவு -->
-      <div class="bg-white p-5 rounded-3xl shadow-md border-2 border-amber-300 space-y-3">
+      <div id="payrollAdvanceBox" class="bg-white p-5 rounded-3xl shadow-md border-2 border-amber-300 space-y-3">
         <h2 class="text-sm font-black text-amber-950 border-b border-amber-100 pb-2">💵 பணியாளர் சம்பள முன்பணம் பதிவு (Salary Advance)</h2>
         <div class="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
           <select id="adv_staff_id" class="border p-2 rounded-xl bg-white font-bold text-purple-900"></select>
@@ -288,7 +321,6 @@
         </div>
       </div>
 
-      <!-- 1-Click Payroll உருவாக்கம் & அட்டவணை -->
       <div class="bg-white p-5 rounded-3xl shadow-md border-2 border-purple-300 space-y-4">
         <div class="flex flex-wrap justify-between items-center gap-3 border-b border-purple-100 pb-3">
           <div>
@@ -297,9 +329,9 @@
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <input type="month" id="pay_month_picker" onchange="loadPayrollList()" class="border-2 border-purple-300 px-3 py-1.5 rounded-xl font-bold bg-white" />
-            <button type="button" onclick="generateMonthlyPayroll()" class="px-4 py-2 rounded-xl gold-btn shadow cursor-pointer">⚡ சம்பளம் கணக்கிடு (Generate)</button>
-            <button type="button" onclick="exportBankPayrollCsv()" style="background:#059669;color:#fff;" class="px-3.5 py-2 rounded-xl font-black shadow cursor-pointer">📥 Bank Excel/CSV</button>
-            <button type="button" onclick="lockMonthlyPayroll()" style="background:#dc2626;color:#fff;" class="px-3.5 py-2 rounded-xl font-black shadow cursor-pointer">🔒 Month Lock</button>
+            <button type="button" onclick="generateMonthlyPayroll()" class="px-4 py-2 rounded-xl gold-btn shadow cursor-pointer">⚡ சம்பளம் கணக்கிடு</button>
+            <button type="button" onclick="exportBankPayrollCsv()" style="background:#059669;color:#fff;" class="px-3.5 py-2 rounded-xl font-black shadow cursor-pointer">📥 Bank CSV</button>
+            <button type="button" id="btnLockPayroll" onclick="lockMonthlyPayroll()" style="background:#dc2626;color:#fff;" class="hidden px-3.5 py-2 rounded-xl font-black shadow cursor-pointer">🔒 Month Lock</button>
           </div>
         </div>
 
@@ -314,7 +346,7 @@
                 <th class="p-2.5 text-right">LOP பிடித்தம்</th>
                 <th class="p-2.5 text-right">இன்சென்டிவ் (+)</th>
                 <th class="p-2.5 text-right">முன்பணம் (-)</th>
-                <th class="p-2.5 text-right">நிகர சம்பளம் (Net)</th>
+                <th class="p-2.5 text-right">நிகர சம்பளம்</th>
                 <th class="p-2.5 text-center">Payslip</th>
               </tr>
             </thead>
@@ -324,13 +356,13 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 5: பணியாளர் HR விபரம் (ADMIN) ==================== -->
+    <!-- ==================== TAB 6: பணியாளர் HR விபரம் (HR & ADMIN) ==================== -->
     <section id="sec_STAFF" class="hidden space-y-4">
       <div class="bg-white rounded-3xl p-5 shadow-md border-2 border-purple-200 space-y-3">
         <div class="flex flex-wrap justify-between items-center gap-2 border-b border-purple-100 pb-2">
           <div>
-            <h2 class="text-base font-black text-purple-900">👥 பணியாளர்கள் HR விபரம், Shift நேரம், Week-Off & சம்பளம்</h2>
-            <p class="text-xs text-slate-500">ஒவ்வொரு பணியாளருக்கும் தனித்தனியே வருகை நேரம், சுழற்சி Week-Off மற்றும் சம்பளம் நிர்ணயிக்கவும்</p>
+            <h2 class="text-base font-black text-purple-900">👥 பணியாளர்கள் HR விபரம், Shift, Week-Off & சாப்ட்வேர் அனுமதிகள்</h2>
+            <p class="text-xs text-slate-500">HR பணியாளர் Shift/Week-Off திருத்தலாம் • Admin (MD) மட்டுமே சம்பளம் & சாப்ட்வேர் அனுமதிகளை மாற்ற முடியும்</p>
           </div>
           <button type="button" onclick="loadHrmsInitData()" class="px-3 py-1.5 bg-purple-100 text-purple-900 rounded-xl text-xs font-black cursor-pointer">🔄 புதுப்பி</button>
         </div>
@@ -354,11 +386,11 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 6: கிளை GPS எல்லை (ADMIN) ==================== -->
+    <!-- ==================== TAB 7: கிளை GPS எல்லை (ADMIN ONLY) ==================== -->
     <section id="sec_GPS" class="hidden space-y-4">
       <div class="bg-white rounded-3xl p-5 shadow-md border-2 border-yellow-400 space-y-3">
         <div class="border-b border-purple-100 pb-2">
-          <h2 class="text-base font-black text-purple-900">📍 கிளைகளின் GPS எல்லை (Geofence) அமைப்பு</h2>
+          <h2 class="text-base font-black text-purple-900">📍 கிளைகளின் GPS எல்லை (Geofence) அமைப்பு (Admin Only)</h2>
           <p class="text-xs text-slate-500">கிளைக்குள் நின்று "📍 என் GPS எடு" அழுத்திச் சேமித்தால், அந்தக் கிளையின் 100 மீட்டர் எல்லை தானாகப் பதிவாகிவிடும்</p>
         </div>
         <div class="overflow-x-auto border border-purple-100 rounded-2xl">
@@ -389,8 +421,8 @@
       </div>
       <input type="hidden" id="edit_hr_staff_id" />
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div><label class="font-bold block mb-1">பணியாளர் எண் (Emp Code)</label><input id="hr_emp_code" class="w-full border p-2 rounded-xl" placeholder="EMP001" /></div>
-        <div><label class="font-bold block mb-1">பதவி (Designation)</label><input id="hr_designation" class="w-full border p-2 rounded-xl" placeholder="Branch Manager / Staff" /></div>
+        <div><label class="font-bold block mb-1">பணியாளர் எண் (Emp Code)</label><input id="hr_emp_code" class="w-full border p-2 rounded-xl" /></div>
+        <div><label class="font-bold block mb-1">பதவி (Designation)</label><input id="hr_designation" class="w-full border p-2 rounded-xl" /></div>
         <div><label class="font-bold block mb-1">பணியில் சேர்ந்த தேதி</label><input type="date" id="hr_joining_date" class="w-full border p-2 rounded-xl" /></div>
         <div><label class="font-bold block mb-1 text-purple-900">வரவேண்டிய நேரம் (Shift In)</label><input type="time" id="hr_shift_start" class="w-full border-2 border-purple-300 p-2 rounded-xl font-bold" /></div>
         <div><label class="font-bold block mb-1 text-purple-900">முடிக்கும் நேரம் (Shift Out)</label><input type="time" id="hr_shift_end" class="w-full border-2 border-purple-300 p-2 rounded-xl font-bold" /></div>
@@ -414,9 +446,9 @@
             <option value="SATURDAY">சனி (Saturday)</option>
           </select>
         </div>
-        <div><label class="font-bold block mb-1 text-emerald-900">அடிப்படைச் சம்பளம் (Basic ₹)</label><input type="number" id="hr_basic" class="w-full border border-emerald-300 p-2 rounded-xl font-bold" /></div>
-        <div><label class="font-bold block mb-1 text-emerald-900">HRA படி (₹)</label><input type="number" id="hr_hra" class="w-full border border-emerald-300 p-2 rounded-xl font-bold" /></div>
-        <div><label class="font-bold block mb-1 text-emerald-900">இதர படிகள் (Other ₹)</label><input type="number" id="hr_other" class="w-full border border-emerald-300 p-2 rounded-xl font-bold" /></div>
+        <div><label class="font-bold block mb-1 text-emerald-900">அடிப்படைச் சம்பளம் (Basic ₹) <span class="sal-lock-note text-[9px] text-rose-600 hidden">(Admin மட்டும்)</span></label><input type="number" id="hr_basic" class="sal-field w-full border border-emerald-300 p-2 rounded-xl font-bold" /></div>
+        <div><label class="font-bold block mb-1 text-emerald-900">HRA படி (₹)</label><input type="number" id="hr_hra" class="sal-field w-full border border-emerald-300 p-2 rounded-xl font-bold" /></div>
+        <div><label class="font-bold block mb-1 text-emerald-900">இதர படிகள் (Other ₹)</label><input type="number" id="hr_other" class="sal-field w-full border border-emerald-300 p-2 rounded-xl font-bold" /></div>
         <div><label class="font-bold block mb-1">வங்கி பெயர்</label><input id="hr_bank_name" class="w-full border p-2 rounded-xl" /></div>
         <div><label class="font-bold block mb-1">வங்கிக் கணக்கு எண்</label><input id="hr_bank_acc" class="w-full border p-2 rounded-xl font-mono" /></div>
         <div><label class="font-bold block mb-1">IFSC குறியீடு</label><input id="hr_bank_ifsc" class="w-full border p-2 rounded-xl font-mono uppercase" /></div>
@@ -427,7 +459,7 @@
       </div>
       <div class="flex flex-wrap gap-4 bg-purple-50 p-3 rounded-2xl border border-purple-200 font-bold">
         <label class="flex items-center gap-2 cursor-pointer text-emerald-900"><input type="checkbox" id="hr_is_active" class="w-4 h-4" /> ✅ பணியில் உள்ளார் (Active)</label>
-        <label class="flex items-center gap-2 cursor-pointer text-purple-900"><input type="checkbox" id="hr_is_admin" class="w-4 h-4" /> 🛡️ HRMS நிர்வாக அனுமதி (HR Admin)</label>
+        <label id="hrAdminRoleChkWrap" class="hidden flex items-center gap-2 cursor-pointer text-purple-900"><input type="checkbox" id="hr_is_admin" class="w-4 h-4" /> 🛡️ HR பணியாளர் அனுமதி (HR Staff)</label>
       </div>
       <div class="flex justify-end gap-2 pt-2 border-t">
         <button type="button" onclick="closeHrStaffEdit()" class="px-4 py-2 bg-slate-200 rounded-xl font-bold cursor-pointer">ரத்து</button>
@@ -436,12 +468,49 @@
     </div>
   </div>
 
+  <!-- 🔐 ADMIN-ONLY: சாப்ட்வேர் அணுகல் அனுமதிகள் சாரளம் (App Permissions Modal) -->
+  <div id="appPermModal" class="fixed inset-0 bg-slate-900/75 hidden items-center justify-center p-3 z-50 overflow-y-auto">
+    <div class="bg-white rounded-3xl p-5 max-w-2xl w-full shadow-2xl border-2 border-purple-600 space-y-4 my-auto max-h-[92vh] overflow-y-auto text-xs">
+      <div class="flex justify-between items-center border-b border-purple-100 pb-2">
+        <h3 id="appPermTitle" class="text-base font-black text-purple-900">🔐 சாப்ட்வேர் அணுகல் அனுமதிகள் (Admin Only)</h3>
+        <button type="button" onclick="closeAppPermModal()" class="text-slate-400 hover:text-slate-800 text-xl font-bold cursor-pointer">✕</button>
+      </div>
+      <input type="hidden" id="perm_target_staff_id" />
+      <div id="appPermGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+      <div class="flex justify-end gap-2 pt-2 border-t">
+        <button type="button" onclick="closeAppPermModal()" class="px-4 py-2 bg-slate-200 rounded-xl font-bold cursor-pointer">ரத்து</button>
+        <button type="button" onclick="saveAppPermissions()" class="px-6 py-2 rounded-xl purple-btn shadow cursor-pointer">💾 அனுமதிகளைச் சேமி</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     let currentUser = null;
     let hrmsData = { branches: [], staff: [], today_attendance: [], today: '' };
     let latestPayrollRows = [];
+    let myPayslipRows = [];
     let myLat = null, myLng = null;
     let videoStream = null;
+
+    const APP_PERM_LIST = [
+      { key: 'is_active', label: '✅ சாப்ட்வேர் லாகின் Active (நிறுத்தினால் லாகின் ஆகாது)' },
+      { key: 'can_access_hrms_admin', label: '🛡️ HR பணியாளர் அனுமதி (HR Staff)' },
+      { key: 'can_access_counter', label: '🏪 கவுண்ட்டர் & அடகு அனுமதி' },
+      { key: 'can_approve_kyc', label: '🪪 KYC ஒப்புதல் உரிமை' },
+      { key: 'can_approve_updates', label: '📝 சுயவிவர மாற்ற ஒப்புதல்' },
+      { key: 'can_approve_expenses', label: '🧾 கிளைச் செலவு ஒப்புதல்' },
+      { key: 'can_manage_treasury', label: '🔄 உள்-பணப் பரிமாற்ற ஒப்புதல்' },
+      { key: 'can_manage_bank_transfers', label: '🏦 வங்கிப் பட்டுவாடா & வரவு சரிபார்ப்பு' },
+      { key: 'can_approve_otp_exempt', label: '⚡ அவசர OTP விலக்கு ஒப்புதல்' },
+      { key: 'can_approve_rebate', label: '🏷️ வட்டி தள்ளுபடி ஒப்புதல்' },
+      { key: 'can_manage_gp_stock', label: '📦 HQ நகை இருப்பு & ஒதுக்கீடு' },
+      { key: 'can_approve_gss_benefit', label: '🎁 GSS/RD/SI பெனிபிட் ஒப்புதல்' },
+      { key: 'can_access_hq_packets', label: '🔐 HQ பாக்கெட் & லாக்கர் அணுகல்' },
+      { key: 'can_approve_hq_packets', label: '🛡️ பாக்கெட் சிறப்பு ஒப்புதல்கள்' },
+      { key: 'can_audit_documents', label: '🔍 அகத்தணிக்கை மையம் (Audit)' },
+      { key: 'can_access_mis', label: '📊 MIS & நினைவூட்டல் அணுகல்' },
+      { key: 'can_manage_users', label: '👑 முழு அட்மின் அதிகாரம் (Admin / MD)' }
+    ];
 
     function getLoggedUser() {
       try {
@@ -450,20 +519,27 @@
       } catch (e) { return null; }
     }
 
-    function isHrAdmin(u) {
+    function isSuperAdmin(u) {
       if (!u) return false;
       const role = String(u.role_key || '').toUpperCase();
       const p = u.permissions || {};
-      return ['HQ_ADMIN', 'ADMIN', 'SUPER_ADMIN', 'MD', 'CEO'].includes(role) || p.can_manage_users === true || u.can_access_hrms_admin === true;
+      return ['HQ_ADMIN', 'ADMIN', 'SUPER_ADMIN', 'MD', 'CEO'].includes(role) || p.can_manage_users === true;
+    }
+
+    function isHrStaff(u) {
+      if (!u) return false;
+      const p = u.permissions || {};
+      return isSuperAdmin(u) || u.can_access_hrms_admin === true || p.can_access_hrms_admin === true;
     }
 
     function switchHrmsTab(key) {
-      ['ATT', 'LEAVE', 'HOLIDAY', 'PAYROLL', 'STAFF', 'GPS'].forEach(k => {
+      ['ATT', 'LEAVE', 'MYPAY', 'HOLIDAY', 'PAYROLL', 'STAFF', 'GPS'].forEach(k => {
         document.getElementById('sec_' + k)?.classList.toggle('hidden', k !== key);
         const btn = document.getElementById('tabBtn_' + k);
         if (btn) btn.className = `px-3 py-1.5 rounded-xl text-xs cursor-pointer ${k === key ? 'tab-active' : 'tab-idle'}`;
       });
       if (key === 'LEAVE') loadLeaveTabData();
+      if (key === 'MYPAY') loadMyPayslips();
       if (key === 'HOLIDAY') loadHolidaysList();
       if (key === 'PAYROLL') loadPayrollList();
     }
@@ -472,9 +548,7 @@
       try {
         videoStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 } });
         document.getElementById('cameraVideo').srcObject = videoStream;
-      } catch (e) {
-        document.getElementById('camErrorMsg').classList.remove('hidden');
-      }
+      } catch (e) { document.getElementById('camErrorMsg').classList.remove('hidden'); }
     }
 
     function refreshMyGps() {
@@ -483,8 +557,7 @@
       badge.innerText = '📍 GPS எடுக்கப்படுகிறது...';
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          myLat = pos.coords.latitude;
-          myLng = pos.coords.longitude;
+          myLat = pos.coords.latitude; myLng = pos.coords.longitude;
           badge.innerText = '✅ GPS தயார்';
           badge.className = 'text-[11px] px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 font-bold';
           document.getElementById('gpsCoordsTxt').innerText = `${myLat.toFixed(6)}, ${myLng.toFixed(6)}`;
@@ -498,11 +571,9 @@
     }
 
     function captureSelfieBase64() {
-      const video = document.getElementById('cameraVideo');
-      const canvas = document.getElementById('cameraCanvas');
+      const video = document.getElementById('cameraVideo'), canvas = document.getElementById('cameraCanvas');
       if (!video || !video.videoWidth) return null;
-      canvas.width = 480;
-      canvas.height = Math.round((video.videoHeight / video.videoWidth) * 480);
+      canvas.width = 480; canvas.height = Math.round((video.videoHeight / video.videoWidth) * 480);
       canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
       return canvas.toDataURL('image/jpeg', 0.72);
     }
@@ -514,8 +585,7 @@
       if (!photoB64) return alert('📸 கேமரா இன்னும் தயாராகவில்லை!');
 
       const btn = document.getElementById(punchType === 'IN' ? 'btnPunchIn' : 'btnPunchOut');
-      const origTxt = btn.innerText;
-      btn.disabled = true; btn.innerText = '⏳ பதிவாகிறது...';
+      const origTxt = btn.innerText; btn.disabled = true; btn.innerText = '⏳ பதிவாகிறது...';
 
       try {
         const res = await fetch('/api/hrms/attendance/punch', {
@@ -543,14 +613,14 @@
         const am = document.getElementById('adv_month'); if (am && !am.value) am.value = ym;
       }
       renderMyAttendance();
-      if (isHrAdmin(currentUser)) {
+      if (isHrStaff(currentUser)) {
         renderTodayAllAttendance();
         renderHrStaffTable();
-        renderBranchesGpsTable();
         const advSel = document.getElementById('adv_staff_id');
-        if (advSel) {
-          advSel.innerHTML = (hrmsData.staff || []).filter(s => s.is_active !== false).map(s => `<option value="${s.id}">${s.full_name} (${s.username})</option>`).join('');
-        }
+        if (advSel) advSel.innerHTML = (hrmsData.staff || []).filter(s => s.is_active !== false).map(s => `<option value="${s.id}">${s.full_name} (${s.username})</option>`).join('');
+      }
+      if (isSuperAdmin(currentUser)) {
+        renderBranchesGpsTable();
       }
     }
 
@@ -592,18 +662,39 @@
       if (!rows.length) { tbody.innerHTML = `<tr><td colspan="4" class="p-4 text-center text-slate-400">இன்று இன்னும் யாரும் பஞ்ச் செய்யவில்லை</td></tr>`; return; }
       tbody.innerHTML = rows.map(r => {
         const st = sMap[r.staff_id] || {};
+        return `<tr><td class="p-2 font-bold">${st.full_name || 'Staff #' + r.staff_id}</td><td class="p-2 font-mono">${fmtTime(r.check_in_time)} ${r.is_late ? '<span class="text-rose-600 font-bold">(Late)</span>' : ''}</td><td class="p-2 font-mono">${fmtTime(r.check_out_time)}</td><td class="p-2">${r.check_in_inside_fence ? '✅ கிளைக்குள்' : `⚠️ வெளியே (${r.check_in_distance_m}m)`}</td></tr>`;
+      }).join('');
+    }
+
+    // ==================== MY PAYSLIPS (ALL STAFF) ====================
+    async function loadMyPayslips() {
+      const tbody = document.getElementById('myPayslipsTbody');
+      if (!tbody || !currentUser?.id) return;
+      const res = await fetch(`/api/hrms/my-payslips/${currentUser.id}?t=${Date.now()}`);
+      const out = await res.json();
+      myPayslipRows = out.data || [];
+      if (!myPayslipRows.length) {
+        tbody.innerHTML = `<tr><td colspan="8" class="p-6 text-center text-slate-400 font-bold">இன்னும் சம்பளச் சீட்டுகள் உருவாக்கப்படவில்லை.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = myPayslipRows.map((r, idx) => {
+        const totDed = Number(r.lop_deduction || 0) + Number(r.advance_deduction || 0);
         return `
           <tr>
-            <td class="p-2 font-bold">${st.full_name || 'Staff #' + r.staff_id}</td>
-            <td class="p-2 font-mono">${fmtTime(r.check_in_time)} ${r.is_late ? '<span class="text-rose-600 font-bold">(Late)</span>' : ''}</td>
-            <td class="p-2 font-mono">${fmtTime(r.check_out_time)}</td>
-            <td class="p-2">${r.check_in_inside_fence ? '✅ கிளைக்குள்' : `⚠️ வெளியே (${r.check_in_distance_m}m)`}</td>
+            <td class="p-2.5 font-mono font-black text-purple-900">${r.pay_month}</td>
+            <td class="p-2.5 text-center font-mono">${r.present_days} / ${r.week_off_days} / ${r.holiday_days}</td>
+            <td class="p-2.5 text-center font-mono text-rose-600 font-bold">${r.lop_days}d</td>
+            <td class="p-2.5 text-right font-mono">₹${Number(r.gross_salary).toLocaleString('en-IN')}</td>
+            <td class="p-2.5 text-right font-mono text-emerald-700">+₹${Number(r.incentive_amount).toLocaleString('en-IN')}</td>
+            <td class="p-2.5 text-right font-mono text-rose-600">-₹${totDed.toLocaleString('en-IN')}</td>
+            <td class="p-2.5 text-right font-mono font-black text-purple-900">₹${Number(r.net_salary).toLocaleString('en-IN')}</td>
+            <td class="p-2.5 text-center"><button type="button" onclick="printPayslipObj(myPayslipRows[${idx}])" class="px-3 py-1 bg-purple-100 hover:bg-purple-200 text-purple-900 rounded-lg font-bold cursor-pointer">🖨️ பிரிண்ட்</button></td>
           </tr>
         `;
       }).join('');
     }
 
-    // ==================== PHASE 3: PAYROLL, ADVANCES, PAYSLIP & CSV ====================
+    // ==================== PAYROLL & PAYSLIP PRINT ====================
     async function createSalaryAdvance() {
       const sid = parseInt(document.getElementById('adv_staff_id').value);
       const amt = parseFloat(document.getElementById('adv_amount').value) || 0;
@@ -616,10 +707,7 @@
       });
       const out = await res.json();
       alert(res.ok ? out.message : ('❌ ' + (out.detail || 'பிழை')));
-      if (res.ok) {
-        document.getElementById('adv_amount').value = '';
-        document.getElementById('adv_remarks').value = '';
-      }
+      if (res.ok) { document.getElementById('adv_amount').value = ''; document.getElementById('adv_remarks').value = ''; }
     }
 
     async function generateMonthlyPayroll() {
@@ -656,12 +744,13 @@
           <td class="p-2.5 text-right font-mono text-emerald-700">+₹${Number(r.incentive_amount).toLocaleString('en-IN')}</td>
           <td class="p-2.5 text-right font-mono text-amber-800">-₹${Number(r.advance_deduction).toLocaleString('en-IN')}</td>
           <td class="p-2.5 text-right font-mono font-black text-purple-900 text-sm">₹${Number(r.net_salary).toLocaleString('en-IN')}</td>
-          <td class="p-2.5 text-center"><button type="button" onclick="printPayslip(${idx})" class="px-2.5 py-1 bg-purple-100 hover:bg-purple-200 text-purple-900 rounded-lg font-bold cursor-pointer">🖨️ Payslip</button></td>
+          <td class="p-2.5 text-center"><button type="button" onclick="printPayslipObj(latestPayrollRows[${idx}])" class="px-2.5 py-1 bg-purple-100 hover:bg-purple-200 text-purple-900 rounded-lg font-bold cursor-pointer">🖨️ Payslip</button></td>
         </tr>
       `).join('');
     }
 
     async function lockMonthlyPayroll() {
+      if (!isSuperAdmin(currentUser)) return alert('⛔ Admin (MD) மட்டுமே மாதச் சம்பளத்தைப் பூட்ட முடியும்!');
       const ym = document.getElementById('pay_month_picker').value;
       if (!ym) return;
       if (!confirm(`🔒 ${ym} மாதச் சம்பளத்தை நிரந்தரமாகப் பூட்டவா (Lock)? இதன்பின் மாற்ற முடியாது.`)) return;
@@ -689,8 +778,7 @@
       a.click();
     }
 
-    function printPayslip(idx) {
-      const r = latestPayrollRows[idx];
+    function printPayslipObj(r) {
       if (!r) return;
       const logoUrl = `${window.location.origin}/static/logo.png`;
       const win = window.open('', '_blank', 'width=850,height=950');
@@ -740,7 +828,7 @@
       win.document.close();
     }
 
-    // ==================== PHASE 2: LEAVE & HOLIDAYS ====================
+    // ==================== LEAVE & HOLIDAYS ====================
     function toggleLeaveFormFields() {
       const cat = document.getElementById('lr_category').value;
       document.getElementById('lr_type_wrap').classList.toggle('hidden', cat !== 'LEAVE');
@@ -777,7 +865,7 @@
             }).join('');
       } catch (e) {}
 
-      if (isHrAdmin(currentUser)) {
+      if (isHrStaff(currentUser)) {
         document.getElementById('hqLeaveApprovalCard').classList.remove('hidden');
         const pRes = await fetch(`/api/hrms/leave/requests?status=PENDING&t=${Date.now()}`);
         const pOut = await pRes.json();
@@ -823,20 +911,20 @@
     }
 
     async function loadHolidaysList() {
-      const isAdm = isHrAdmin(currentUser);
-      document.getElementById('hqHolidayAddBox').classList.toggle('hidden', !isAdm);
-      document.getElementById('holActionTh').classList.toggle('hidden', !isAdm);
+      const canEdit = isHrStaff(currentUser);
+      document.getElementById('hqHolidayAddBox').classList.toggle('hidden', !canEdit);
+      document.getElementById('holActionTh').classList.toggle('hidden', !canEdit);
       const res = await fetch('/api/hrms/holidays?t=' + Date.now());
       const out = await res.json();
       const rows = out.data || [];
       const tbody = document.getElementById('holidaysTbody');
       tbody.innerHTML = !rows.length
-        ? `<tr><td colspan="${isAdm ? 4 : 3}" class="p-4 text-center text-slate-400">விடுமுறைகள் இன்னும் சேர்க்கப்படவில்லை</td></tr>`
+        ? `<tr><td colspan="${canEdit ? 4 : 3}" class="p-4 text-center text-slate-400">விடுமுறைகள் இன்னும் சேர்க்கப்படவில்லை</td></tr>`
         : rows.map(h => {
             const typeBadge = h.holiday_type === 'SHARED_HOLIDAY'
               ? '<span class="px-2.5 py-0.5 bg-amber-100 text-amber-900 rounded-lg font-bold">🤝 பகிர்வு விடுமுறை (Shared - Comp-Off)</span>'
               : '<span class="px-2.5 py-0.5 bg-purple-100 text-purple-900 rounded-lg font-bold">🔒 முழு விடுமுறை (Full Holiday)</span>';
-            return `<tr><td class="p-2.5 font-mono font-bold">${h.holiday_date}</td><td class="p-2.5 font-bold text-slate-900">${h.holiday_name}</td><td class="p-2.5">${typeBadge}</td>${isAdm ? `<td class="p-2.5 text-center"><button type="button" onclick="deleteHoliday(${h.id})" class="text-rose-600 font-bold underline cursor-pointer">நீக்கு</button></td>` : ''}</tr>`;
+            return `<tr><td class="p-2.5 font-mono font-bold">${h.holiday_date}</td><td class="p-2.5 font-bold text-slate-900">${h.holiday_name}</td><td class="p-2.5">${typeBadge}</td>${canEdit ? `<td class="p-2.5 text-center"><button type="button" onclick="deleteHoliday(${h.id})" class="text-rose-600 font-bold underline cursor-pointer">நீக்கு</button></td>` : ''}</tr>`;
           }).join('');
     }
 
@@ -858,15 +946,31 @@
       await loadHolidaysList();
     }
 
-    // ==================== PHASE 1: STAFF & BRANCH GPS ====================
+    // ==================== STAFF HR & ADMIN APP PERMISSIONS ====================
     function renderHrStaffTable() {
       const tbody = document.getElementById('hrStaffTbody');
       const bMap = Object.fromEntries((hrmsData.branches || []).map(b => [b.id, b.branch_name]));
       const woLabels = { 'EVERY_SUNDAY': 'எல்லா ஞாயிறும்', 'ALT_SUNDAY_ODD': 'சுழற்சி A (1,3,5 ஞாயிறு)', 'ALT_SUNDAY_EVEN': 'சுழற்சி B (2,4 ஞாயிறு)' };
+      const isAdm = isSuperAdmin(currentUser);
+
       tbody.innerHTML = (hrmsData.staff || []).map(s => {
         const isAct = s.is_active !== false;
         const woTxt = (s.week_off_type && s.week_off_type !== 'EVERY_SUNDAY') ? `${woLabels[s.week_off_type]}<br><span class="text-[10px] text-amber-800 font-bold">மாற்று: ${s.alt_week_off_day || 'TUESDAY'}</span>` : 'எல்லா ஞாயிறும்';
-        return `<tr class="${isAct ? '' : 'bg-rose-50/50 opacity-75'}"><td class="p-2.5"><b>${s.full_name}</b> <span class="text-[10px] font-mono text-purple-800">(${s.emp_code || s.username})</span><br><span class="text-[10px] text-slate-500">${s.designation || s.role_key}</span></td><td class="p-2.5 font-bold">${bMap[s.branch_id] || '-'}</td><td class="p-2.5 font-mono">${s.shift_start_time || '09:30'} - ${s.shift_end_time || '18:30'}<br><span class="text-[10px] text-slate-500">Grace: ${s.grace_minutes ?? 5}m</span></td><td class="p-2.5">${woTxt}</td><td class="p-2.5 text-right font-mono font-black text-emerald-700">₹${Number(s.gross_salary || 0).toLocaleString('en-IN')}</td><td class="p-2.5 text-center">${isAct ? '<span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold">Active</span>' : '<span class="px-2 py-0.5 bg-rose-100 text-rose-800 rounded font-bold">Inactive</span>'}</td><td class="p-2.5 text-center"><button type="button" onclick="openHrStaffEdit(${s.id})" class="px-3 py-1 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-400 rounded-lg font-bold cursor-pointer">✏️ திருத்து</button></td></tr>`;
+        const permBtn = isAdm ? `<button type="button" onclick="openAppPermModal(${s.id})" class="px-2.5 py-1 bg-purple-100 hover:bg-purple-200 text-purple-900 border border-purple-300 rounded-lg font-bold cursor-pointer">🔐 App Access</button>` : '';
+        return `
+          <tr class="${isAct ? '' : 'bg-rose-50/50 opacity-75'}">
+            <td class="p-2.5"><b>${s.full_name}</b> <span class="text-[10px] font-mono text-purple-800">(${s.emp_code || s.username})</span><br><span class="text-[10px] text-slate-500">${s.designation || s.role_key}</span></td>
+            <td class="p-2.5 font-bold">${bMap[s.branch_id] || '-'}</td>
+            <td class="p-2.5 font-mono">${s.shift_start_time || '09:30'} - ${s.shift_end_time || '18:30'}<br><span class="text-[10px] text-slate-500">Grace: ${s.grace_minutes ?? 5}m</span></td>
+            <td class="p-2.5">${woTxt}</td>
+            <td class="p-2.5 text-right font-mono font-black text-emerald-700">₹${Number(s.gross_salary || 0).toLocaleString('en-IN')}</td>
+            <td class="p-2.5 text-center">${isAct ? '<span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold">Active</span>' : '<span class="px-2 py-0.5 bg-rose-100 text-rose-800 rounded font-bold">Inactive</span>'}</td>
+            <td class="p-2.5 text-center space-x-1 whitespace-nowrap">
+              <button type="button" onclick="openHrStaffEdit(${s.id})" class="px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-400 rounded-lg font-bold cursor-pointer">✏️ HR</button>
+              ${permBtn}
+            </td>
+          </tr>
+        `;
       }).join('');
     }
 
@@ -877,6 +981,7 @@
     function openHrStaffEdit(staffId) {
       const s = (hrmsData.staff || []).find(x => Number(x.id) === Number(staffId));
       if (!s) return;
+      const isAdm = isSuperAdmin(currentUser);
       document.getElementById('edit_hr_staff_id').value = s.id;
       document.getElementById('hrEditTitle').innerText = `✏️ ${s.full_name} (${s.username}) — HR விபரம்`;
       document.getElementById('hr_emp_code').value = s.emp_code || '';
@@ -899,6 +1004,15 @@
       document.getElementById('hr_address').value = s.address || '';
       document.getElementById('hr_is_active').checked = s.is_active !== false;
       document.getElementById('hr_is_admin').checked = s.can_access_hrms_admin === true;
+
+      // HR Staff-க்கு சம்பளத் தொகை & HR Role செக்பாக்ஸ் பூட்டப்படும் (Admin மட்டும் மாற்றலாம்)
+      document.querySelectorAll('.sal-field').forEach(el => {
+        el.readOnly = !isAdm;
+        el.classList.toggle('bg-slate-100', !isAdm);
+      });
+      document.querySelectorAll('.sal-lock-note').forEach(el => el.classList.toggle('hidden', isAdm));
+      document.getElementById('hrAdminRoleChkWrap').classList.toggle('hidden', !isAdm);
+
       toggleAltDayField();
       const m = document.getElementById('hrStaffEditModal'); m.classList.remove('hidden'); m.style.display = 'flex';
     }
@@ -927,6 +1041,41 @@
       const out = await res.json();
       alert(res.ok ? out.message : ('❌ ' + (out.detail || 'பிழை')));
       if (res.ok) { closeHrStaffEdit(); await loadHrmsInitData(); }
+    }
+
+    function openAppPermModal(staffId) {
+      if (!isSuperAdmin(currentUser)) return alert('⛔ Admin (MD) மட்டுமே சாப்ட்வேர் அனுமதிகளை மாற்ற முடியும்!');
+      const s = (hrmsData.staff || []).find(x => Number(x.id) === Number(staffId));
+      if (!s) return;
+      document.getElementById('perm_target_staff_id').value = s.id;
+      document.getElementById('appPermTitle').innerText = `🔐 ${s.full_name} (${s.username}) — சாப்ட்வேர் அணுகல் அனுமதிகள்`;
+      document.getElementById('appPermGrid').innerHTML = APP_PERM_LIST.map(item => `
+        <label class="flex items-center gap-2 p-2.5 bg-purple-50/70 rounded-xl border border-purple-200 cursor-pointer font-bold text-slate-800">
+          <input type="checkbox" id="ap_${item.key}" ${s[item.key] ? 'checked' : ''} class="w-4 h-4" />
+          <span>${item.label}</span>
+        </label>
+      `).join('');
+      const m = document.getElementById('appPermModal'); m.classList.remove('hidden'); m.style.display = 'flex';
+    }
+
+    function closeAppPermModal() {
+      const m = document.getElementById('appPermModal'); m.classList.add('hidden'); m.style.display = 'none';
+    }
+
+    async function saveAppPermissions() {
+      const sid = document.getElementById('perm_target_staff_id').value;
+      const payload = { admin_id: currentUser.id };
+      APP_PERM_LIST.forEach(item => {
+        const el = document.getElementById('ap_' + item.key);
+        if (el) payload[item.key] = el.checked;
+      });
+      const res = await fetch(`/api/hrms/staff/${sid}/app-permissions`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ('❌ ' + (out.detail || 'பிழை')));
+      if (res.ok) { closeAppPermModal(); await loadHrmsInitData(); }
     }
 
     function renderBranchesGpsTable() {
@@ -970,11 +1119,22 @@
       document.getElementById('hdrStaffName').innerText = currentUser.full_name || currentUser.username;
       document.getElementById('hdrBranchName').innerText = currentUser.branch_name || '-';
 
-      if (isHrAdmin(currentUser)) {
+      const isAdm = isSuperAdmin(currentUser);
+      const isHr = isHrStaff(currentUser);
+
+      const badge = document.getElementById('hdrRoleBadge');
+      if (isAdm) badge.innerText = '👑 Admin (MD)';
+      else if (isHr) badge.innerText = '🛡️ HR Staff';
+      else badge.innerText = '👤 Staff';
+
+      if (isHr) {
         document.getElementById('tabBtn_PAYROLL').classList.remove('hidden');
         document.getElementById('tabBtn_STAFF').classList.remove('hidden');
-        document.getElementById('tabBtn_GPS').classList.remove('hidden');
         document.getElementById('todayAllAttCard').classList.remove('hidden');
+      }
+      if (isAdm) {
+        document.getElementById('tabBtn_GPS').classList.remove('hidden');
+        document.getElementById('btnLockPayroll').classList.remove('hidden');
       }
 
       startLiveCamera();

@@ -668,22 +668,23 @@
     }
 
     function switchHrmsTab(key) {
+      if ((key === 'PAYROLL' || key === 'STAFF') && !isHrStaff(currentUser)) return;
+      if (key === 'GPS' && !isSuperAdmin(currentUser)) return;
+    
       ['ATT', 'LEAVE', 'MYPAY', 'HOLIDAY', 'PAYROLL', 'STAFF', 'GPS'].forEach(k => {
-        document.getElementById('sec_' + k)?.classList.toggle('hidden', k !== key);
+        const sec = document.getElementById('sec_' + k);
+        if (sec) sec.classList.toggle('hidden', k !== key);
         const btn = document.getElementById('tabBtn_' + k);
-        if (btn) btn.className = `px-3 py-1.5 rounded-xl text-xs cursor-pointer ${k === key ? 'tab-active' : 'tab-idle'}`;
+        if (btn) {
+          btn.classList.remove('tab-active', 'tab-idle');
+          btn.classList.add(k === key ? 'tab-active' : 'tab-idle');
+        }
       });
       if (key === 'LEAVE') loadLeaveTabData();
       if (key === 'MYPAY') loadMyPayslips();
       if (key === 'HOLIDAY') loadHolidaysList();
       if (key === 'PAYROLL') loadPayrollList();
     }
-
-    async function startLiveCamera() {
-      try {
-        videoStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 } });
-        document.getElementById('cameraVideo').srcObject = videoStream;
-      } catch (e) { document.getElementById('camErrorMsg').classList.remove('hidden'); }
     }
 
     function refreshMyGps() {
@@ -1327,13 +1328,23 @@
       else badge.innerText = '👤 Staff';
 
       if (isHr) {
-        document.getElementById('tabBtn_PAYROLL').classList.remove('hidden');
-        document.getElementById('tabBtn_STAFF').classList.remove('hidden');
-        document.getElementById('todayAllAttCard').classList.remove('hidden');
+        document.getElementById('tabBtn_PAYROLL')?.classList.remove('hidden');
+        document.getElementById('tabBtn_STAFF')?.classList.remove('hidden');
+        document.getElementById('todayAllAttCard')?.classList.remove('hidden');
+      } else {
+        document.getElementById('tabBtn_PAYROLL')?.remove();
+        document.getElementById('tabBtn_STAFF')?.remove();
+        document.getElementById('sec_PAYROLL')?.remove();
+        document.getElementById('sec_STAFF')?.remove();
+        document.getElementById('todayAllAttCard')?.remove();
       }
       if (isAdm) {
-        document.getElementById('tabBtn_GPS').classList.remove('hidden');
-        document.getElementById('btnLockPayroll').classList.remove('hidden');
+        document.getElementById('tabBtn_GPS')?.classList.remove('hidden');
+        document.getElementById('btnLockPayroll')?.classList.remove('hidden');
+      } else {
+        document.getElementById('tabBtn_GPS')?.remove();
+        document.getElementById('sec_GPS')?.remove();
+        document.getElementById('btnLockPayroll')?.remove();
       }
 
       startLiveCamera();

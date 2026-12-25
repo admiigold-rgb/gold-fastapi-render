@@ -14748,3 +14748,188 @@ def hrms_update_staff_full_permissions(staff_id: int, data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"அனுமதி சேமிப்புப் பிழை: {str(e)}")
+
+# ==============================================================================
+# 🗓️ HRMS MODULE — PHASE 6 (MONTHLY ATTENDANCE & LEAVE CALENDAR API)
+# ==============================================================================
+from datetime import timedelta
+
+@app.get("/api/hrms/monthly-calendar")
+def hrms_get_monthly_calendar(staff_id: int, month: str):
+    """குறிப்பிட்ட பணியாளரின் மாத வருகை, பெர்மிசன், Late/Early அனுமதி, விடுமுறை & சுருக்கப் பட்டை."""
+    try:
+        pay_month = str(month or "").strip()[:7]
+        if len(pay_month) != 7 or "-" not in pay_month:
+            raise HTTPException(status_code=400, detail="சரியான மாதத்தைத் (YYYY-MM) தேர்வு செய்யவும்.")
+
+        yr, mo = [int(x) for x in pay_month.split("-")]
+        days_in_month = calendar.monthrange(yr, mo)[1]
+        start_str = f"{pay_month}-01"
+        end_str = f"{pay_month}-{days_in_month:02d}"
+        today_str = datetime.now(IST).strftime("%Y-%m-%d")
+
+        st_res = supabase.table("mg_staff_users").select("id, full_name, emp_code, week_off_type, alt_week_off_day").eq("id", staff_id).limit(1).execute().data
+        if not st_res:
+            raise HTTPException(status_code=404, detail="பணியாளர் விபரம் கிடைக்கவில்லை.")
+        st = st_res[0]
+
+        att_rows = supabase.table("hr_attendance").select("*").eq("staff_id", staff_id).gte("att_date", start_str).lte("att_date", end_str).execute().data or []
+        hol_rows = supabase.table("hr_holidays").select("*").gte("holiday_date", start_str).lte("holiday_date", end_str).execute().data or []
+        req_rows = supabase.table("hr_leave_requests").select("*").eq("staff_id", staff_id).lte("from_date", end_str).gte("to_date", start_str).execute().data or []
+
+        att_map = {a["att_date"]: a for a in att_rows}
+        hol_map = {h["holiday_date"]: h for h in hol_rows}
+
+        # தேதி வாரியாக விண்ணப்பங்களைப் பிரித்தல்
+        req_by_date = {}
+        approved_perm_units = 0
+        for r in req_rows:
+            r_status = str(r.get("status") or "PENDING").upper()
+            rcat = str(r.get("request_category") or "LEAVE").upper()
+            if r_status == "APPROVED" and str(r.get("from_date") or "")[:7] == pay_month:
+                if rcat == "PERMISSION":
+                    approved_perm_units += int(r.get("permission_units") or 1)
+                elif rcat in ("LATE_EXCUSE", "EARLY_EXIT"):
+                    approved_perm_units += 1
+
+            try:
+                d_cur = datetime.strptime(str(r["from_date"])[:10], "%Y-%m-%d")
+                d_end = datetime.strptime(str(r.get("to_date") or r["from_date"])[:10], "%Y-%m-%d")
+                while d_cur <= d_end:
+                    ds = d_cur.strftime("%Y-%m-%d")
+                    if start_str <= ds <= end_str:
+                        req_by_date.setdefault(ds, []).append(r)
+                    d_cur = d_cur + timedelta(days=1)
+            except Exception:
+                pass
+
+        days_list = []
+        present_cnt = 0
+        week_off_cnt = 0
+        holiday_cnt = 0
+        paid_leave_cnt = 0
+        absent_cnt = 0
+        unapproved_late_early = 0
+
+        for day_i in range(1, days_in_month + 1):
+            dt_obj = datetime(yr, mo, day_i)
+            d_str = dt_obj.strftime("%Y-%m-%d")
+            is_future = d_str > today_str
+
+            att = att_map.get(d_str)
+            hol = hol_map.get(d_str)
+            d_reqs = req_by_date.get(d_str, [])
+            is_wo = _is_week_off_date(dt_obj, st.get("week_off_type"), st.get("alt_week_off_day"))
+
+            # அந்த நாளின் ஒப்புதல் / நிலுவை விண்ணப்பங்கள்
+            late_req = next((x for x in d_reqs if x.get("request_category") == "LATE_EXCUSE"), None)
+            early_req = next((x for x in d_reqs if x.get("request_category") == "EARLY_EXIT"), None)
+            perm_reqs = [x for x in d_reqs if x.get("request_category") == "PERMISSION"]
+            leave_req = next((x for x in d_reqs if x.get("request_category") == "LEAVE" and x.get("status") != "REJECTED"), None)
+
+            day_type = "FUTURE"
+            badges = []
+
+            if att and att.get("check_in_time"):
+                present_cnt += 1
+                if hol and hol.get("holiday_type") == "SHARED_HOLIDAY":
+                    day_type = "SHARED_WORK"
+                    badges.append({"text": "🤝 Shared Work (+1 Comp-Off)", "tone": "amber"})
+                else:
+                    day_type = "PRESENT"
+
+                if att.get("is_late"):
+                    lm = int(att.get("late_minutes") or 0)
+                    if late_req and late_req.get("status") == "APPROVED":
+                        badges.append({"text": f"✅ Late {lm}m (HQ Approved)", "tone": "teal"})
+                    elif late_req and late_req.get("status") == "PENDING":
+                        badges.append({"text": f"⏳ Late {lm}m (Pending)", "tone": "amber"})
+                    else:
+                        unapproved_late_early += 1
+                        badges.append({"text": f"⚠️ Late {lm}m (அனுமதி இல்லை)", "tone": "rose"})
+
+                if att.get("is_early_exit"):
+                    em = int(att.get("early_exit_minutes") or 0)
+                    if early_req and early_req.get("status") == "APPROVED":
+                        badges.append({"text": f"✅ Early {em}m (HQ Approved)", "tone": "teal"})
+                    elif early_req and early_req.get("status") == "PENDING":
+                        badges.append({"text": f"⏳ Early {em}m (Pending)", "tone": "amber"})
+                    else:
+                        unapproved_late_early += 1
+                        badges.append({"text": f"⚠️ Early {em}m (அனுமதி இல்லை)", "tone": "rose"})
+
+            elif hol:
+                holiday_cnt += 1
+                day_type = "HOLIDAY"
+                h_lbl = "🔒 முழு விடுமுறை" if hol.get("holiday_type") == "FULL_HOLIDAY" else "🤝 பகிர்வு விடுமுறை"
+                badges.append({"text": f"{h_lbl}: {hol.get('holiday_name')}", "tone": "purple"})
+            elif is_wo:
+                week_off_cnt += 1
+                day_type = "WEEK_OFF"
+                badges.append({"text": "🔵 வார விடுமுறை (Week Off)", "tone": "blue"})
+            elif leave_req:
+                lcode = str(leave_req.get("leave_type_code") or "PL").upper()
+                lst = str(leave_req.get("status") or "PENDING").upper()
+                if lcode == "COMP_OFF":
+                    day_type = "LEAVE_COMP"
+                    if lst == "APPROVED":
+                        paid_leave_cnt += 1
+                    badges.append({"text": f"🤝 Comp-Off ({lst})", "tone": "emerald" if lst == "APPROVED" else "amber"})
+                elif lcode == "PL":
+                    day_type = "LEAVE_PL"
+                    if lst == "APPROVED":
+                        paid_leave_cnt += 1
+                    badges.append({"text": f"🗓️ சம்பள விடுப்பு PL ({lst})", "tone": "emerald" if lst == "APPROVED" else "amber"})
+                else:
+                    day_type = "LEAVE_LOP"
+                    badges.append({"text": f"🔴 LOP விடுப்பு ({lst})", "tone": "rose"})
+            elif not is_future:
+                absent_cnt += 1
+                day_type = "ABSENT"
+                badges.append({"text": "🔴 வரவில்லை (Absent / LOP)", "tone": "rose"})
+
+            # பெர்மிசன் விபரம் (வருகை இருந்தாலும் இல்லாவிட்டாலும் காட்டும்)
+            for pr in perm_reqs:
+                pst = str(pr.get("status") or "PENDING").upper()
+                pu = int(pr.get("permission_units") or 1)
+                pm = int(pr.get("duration_minutes") or 0)
+                if pst == "APPROVED":
+                    badges.append({"text": f"⏱️ Perm {pu}u / {pm}m (✅ HQ)", "tone": "amber"})
+                elif pst == "PENDING":
+                    badges.append({"text": f"⏱️ Perm {pu}u (⏳ Pending)", "tone": "amber"})
+                else:
+                    badges.append({"text": f"⏱️ Perm {pu}u (❌ Rejected)", "tone": "rose"})
+
+            days_list.append({
+                "day": day_i,
+                "date": d_str,
+                "day_type": day_type,
+                "check_in_time": att.get("check_in_time") if att else None,
+                "check_out_time": att.get("check_out_time") if att else None,
+                "badges": badges
+            })
+
+        # ஞாயிறு = 0, திங்கள் = 1 ... சனி = 6
+        first_weekday_sun0 = (datetime(yr, mo, 1).weekday() + 1) % 7
+
+        return {
+            "status": "success",
+            "month": pay_month,
+            "staff_name": st.get("full_name"),
+            "first_weekday": first_weekday_sun0,
+            "days_in_month": days_in_month,
+            "summary": {
+                "present_days": present_cnt,
+                "week_off_days": week_off_cnt,
+                "holiday_days": holiday_cnt,
+                "paid_leave_days": paid_leave_cnt,
+                "absent_days": absent_cnt,
+                "approved_perm_units": approved_perm_units,
+                "unapproved_late_early": unapproved_late_early
+            },
+            "days": days_list
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"மாதக் கலண்டர் பிழை: {str(e)}")

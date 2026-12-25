@@ -176,10 +176,11 @@
           <div id="lr_type_wrap">
             <label class="font-bold block mb-1">விடுப்பு வகை *</label>
             <select id="lr_leave_type" class="w-full border p-2 rounded-xl bg-white font-bold">
-              <option value="PL">சம்பள விடுப்பு (PL)</option>
-              <option value="COMP_OFF">பகிர்வு விடுமுறை மாற்று நாள் (Comp-Off)</option>
+              <option value="PL" id="opt_lv_PL">சம்பள விடுப்பு (PL)</option>
+              <option value="COMP_OFF" id="opt_lv_COMP">பகிர்வு விடுமுறை மாற்று நாள் (Comp-Off)</option>
               <option value="LOP">சம்பளப் பிடித்த விடுப்பு (LOP)</option>
             </select>
+            <span id="lr_bal_hint" class="text-[10px] text-rose-600 font-bold block mt-0.5"></span>
           </div>
           <div id="lr_dur_wrap" class="hidden">
             <label class="font-bold block mb-1 text-amber-900">பெர்மிசன் நேரம் (நிமிடங்களில்) *</label>
@@ -257,10 +258,8 @@
           </div>
         </div>
 
-        <!-- மாதச் சுருக்கப் பட்டை (Monthly Summary Strip) -->
         <div id="calSummaryStrip" class="flex flex-wrap gap-2 text-[11px] font-bold"></div>
 
-        <!-- 7-நாள் கலண்டர் கட்டம் -->
         <div class="overflow-x-auto">
           <div style="min-width: 680px;">
             <div class="cal-grid text-center text-[11px] font-black text-white mb-1.5">
@@ -400,8 +399,8 @@
       <div class="bg-white rounded-3xl p-5 shadow-md border-2 border-purple-200 space-y-3">
         <div class="flex flex-wrap justify-between items-center gap-2 border-b border-purple-100 pb-2">
           <div>
-            <h2 class="text-base font-black text-purple-900">👥 பணியாளர்கள் HR விபரம், புதிய சேர்க்கை & 50+ சாப்ட்வேர் அனுமதிகள்</h2>
-            <p class="text-xs text-slate-500">HR பணியாளர் புதிய பணியாளர் & Shift/Week-Off திருத்தலாம் • Admin (MD) மட்டுமே சம்பளம் & 50+ சாப்ட்வேர் அனுமதிகளை மாற்ற முடியும்</p>
+            <h2 class="text-base font-black text-purple-900">👥 பணியாளர்கள் HR விபரம், விடுப்பு இருப்பு & 50+ சாப்ட்வேர் அனுமதிகள்</h2>
+            <p class="text-xs text-slate-500">HR பணியாளர் புதிய பணியாளர், விடுப்பு இருப்பு & Shift/Week-Off திருத்தலாம் • Admin (MD) மட்டுமே சம்பளம் & 50+ சாப்ட்வேர் அனுமதிகளை மாற்ற முடியும்</p>
           </div>
           <div class="flex gap-2">
             <button type="button" onclick="openNewStaffModal()" class="px-4 py-1.5 rounded-xl gold-btn text-xs shadow cursor-pointer">➕ புதிய பணியாளர் சேர்</button>
@@ -416,7 +415,7 @@
                 <th class="p-2.5">பணியாளர் & பதவி</th>
                 <th class="p-2.5">கிளை</th>
                 <th class="p-2.5">Shift நேரம் & Grace</th>
-                <th class="p-2.5">வார விடுமுறை (Week-Off)</th>
+                <th class="p-2.5">விடுப்பு இருப்பு (PL / Comp)</th>
                 <th class="p-2.5 text-right">மாதச் சம்பளம்</th>
                 <th class="p-2.5 text-center">நிலை</th>
                 <th class="p-2.5 text-center">செயல்</th>
@@ -453,6 +452,37 @@
     </section>
 
   </main>
+
+  <!-- 🗓️ பணியாளர் விடுப்பு இருப்பு சேர்க்கும் சாரளம் (Leave Balance Modal) -->
+  <div id="leaveBalModal" class="fixed inset-0 bg-slate-900/75 hidden items-center justify-center p-3 z-50 overflow-y-auto">
+    <div class="bg-white rounded-3xl p-5 max-w-md w-full shadow-2xl border-2 border-emerald-500 space-y-4 my-auto text-xs">
+      <div class="flex justify-between items-center border-b border-emerald-100 pb-2">
+        <h3 id="lbModalTitle" class="text-sm font-black text-purple-900">🗓️ விடுப்பு இருப்பு அமைப்பு</h3>
+        <button type="button" onclick="closeLeaveBalModal()" class="text-slate-400 hover:text-slate-800 text-xl font-bold cursor-pointer">✕</button>
+      </div>
+      <input type="hidden" id="lb_staff_id" />
+      <div class="space-y-3">
+        <div>
+          <label class="font-bold block mb-1">ஆண்டு (Year)</label>
+          <input type="number" id="lb_year" class="w-full border p-2 rounded-xl font-mono font-bold bg-slate-50" readonly />
+        </div>
+        <div class="p-3 bg-purple-50 rounded-2xl border border-purple-200 space-y-1.5">
+          <label class="font-bold block text-purple-900">மொத்த சம்பள விடுப்பு (PL Credited Days)</label>
+          <input type="number" step="0.5" min="0" id="lb_pl_credited" class="w-full border-2 border-purple-300 p-2 rounded-xl font-bold text-base bg-white" />
+          <div id="lb_pl_info" class="text-[11px] text-slate-600 font-bold"></div>
+        </div>
+        <div class="p-3 bg-emerald-50 rounded-2xl border border-emerald-200 space-y-1.5">
+          <label class="font-bold block text-emerald-900">பகிர்வு விடுமுறை மாற்று நாள் (Comp-Off Credited)</label>
+          <input type="number" step="0.5" min="0" id="lb_comp_credited" class="w-full border-2 border-emerald-300 p-2 rounded-xl font-bold text-base bg-white" />
+          <div id="lb_comp_info" class="text-[11px] text-slate-600 font-bold"></div>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t">
+        <button type="button" onclick="closeLeaveBalModal()" class="px-4 py-2 bg-slate-200 rounded-xl font-bold cursor-pointer">ரத்து</button>
+        <button type="button" onclick="saveStaffLeaveBalance()" class="px-5 py-2 rounded-xl gold-btn shadow cursor-pointer">💾 இருப்பு சேமி</button>
+      </div>
+    </div>
+  </div>
 
   <!-- ➕ புதிய பணியாளர் உருவாக்கும் சாரளம் -->
   <div id="newStaffModal" class="fixed inset-0 bg-slate-900/75 hidden items-center justify-center p-3 z-50 overflow-y-auto">
@@ -590,6 +620,8 @@
   <script>
     let currentUser = null;
     let hrmsData = { branches: [], staff: [], today_attendance: [], today: '' };
+    let allLeaveBalances = [];
+    let myLeaveSummary = { pl_balance: 0, comp_off_balance: 0, in_probation: false };
     let latestPayrollRows = [];
     let myPayslipRows = [];
     let myLat = null, myLng = null;
@@ -796,6 +828,12 @@
       }
       renderMyAttendance();
       if (isHrStaff(currentUser)) {
+        try {
+          const bRes = await fetch('/api/hrms/leave/balances?t=' + Date.now());
+          const bOut = await bRes.json();
+          allLeaveBalances = bOut.data || [];
+        } catch (e) { allLeaveBalances = []; }
+
         renderTodayAllAttendance();
         renderHrStaffTable();
         const activeOpts = (hrmsData.staff || []).filter(s => s.is_active !== false).map(s => `<option value="${s.id}">${s.full_name} (${s.username})</option>`).join('');
@@ -858,7 +896,55 @@
       }).join('');
     }
 
-    // ==================== PHASE 6: MONTHLY CALENDAR ====================
+    // ==================== LEAVE BALANCE MODAL (HR & ADMIN) ====================
+    function openLeaveBalModal(staffId) {
+      const s = (hrmsData.staff || []).find(x => Number(x.id) === Number(staffId));
+      if (!s) return;
+      const curYr = hrmsData.today ? parseInt(hrmsData.today.slice(0, 4)) : new Date().getFullYear();
+      const plRec = allLeaveBalances.find(b => Number(b.staff_id) === Number(staffId) && b.leave_type_code === 'PL');
+      const cpRec = allLeaveBalances.find(b => Number(b.staff_id) === Number(staffId) && b.leave_type_code === 'COMP_OFF');
+
+      document.getElementById('lb_staff_id').value = staffId;
+      document.getElementById('lbModalTitle').innerText = `🗓️ ${s.full_name} — விடுப்பு இருப்பு (${curYr})`;
+      document.getElementById('lb_year').value = curYr;
+      document.getElementById('lb_pl_credited').value = plRec ? Number(plRec.credited_days || 0) : 0;
+      document.getElementById('lb_comp_credited').value = cpRec ? Number(cpRec.credited_days || 0) : 0;
+      document.getElementById('lb_pl_info').innerText = plRec
+        ? `பயன்படுத்தியது: ${plRec.used_days || 0} நாட்கள் | மீதி இருப்பு: ${plRec.balance_days || 0} நாட்கள்`
+        : 'இன்னும் PL இருப்பு சேர்க்கப்படவில்லை (0 நாட்கள்)';
+      document.getElementById('lb_comp_info').innerText = cpRec
+        ? `பயன்படுத்தியது: ${cpRec.used_days || 0} நாட்கள் | மீதி இருப்பு: ${cpRec.balance_days || 0} நாட்கள்`
+        : 'இன்னும் Comp-Off இருப்பு சேர்க்கப்படவில்லை (0 நாட்கள்)';
+
+      const m = document.getElementById('leaveBalModal');
+      m.classList.remove('hidden'); m.style.display = 'flex';
+    }
+
+    function closeLeaveBalModal() {
+      const m = document.getElementById('leaveBalModal');
+      m.classList.add('hidden'); m.style.display = 'none';
+    }
+
+    async function saveStaffLeaveBalance() {
+      const payload = {
+        staff_id: parseInt(document.getElementById('lb_staff_id').value),
+        year: parseInt(document.getElementById('lb_year').value),
+        pl_credited: parseFloat(document.getElementById('lb_pl_credited').value) || 0,
+        comp_credited: parseFloat(document.getElementById('lb_comp_credited').value) || 0
+      };
+      const res = await fetch('/api/hrms/leave/balance/save', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const out = await res.json();
+      alert(res.ok ? out.message : ('❌ ' + (out.detail || 'பிழை')));
+      if (res.ok) {
+        closeLeaveBalModal();
+        await loadHrmsInitData();
+      }
+    }
+
+    // ==================== MONTHLY CALENDAR ====================
     async function loadMonthlyCalendar() {
       const grid = document.getElementById('monthlyCalendarGrid');
       const strip = document.getElementById('calSummaryStrip');
@@ -1155,10 +1241,35 @@
         const sRes = await fetch(`/api/hrms/leave/summary/${currentUser.id}?t=${Date.now()}`);
         const sOut = await sRes.json();
         if (sRes.ok) {
+          myLeaveSummary = sOut;
           document.getElementById('lv_pl_bal').innerText = `${sOut.pl_balance} நாட்கள்`;
           document.getElementById('lv_prob_note').innerText = sOut.in_probation ? `⚠️ முதல் ${sOut.probation_months} மாத Probation காலம்` : '✅ சம்பள விடுப்பு தகுதி உள்ளது';
           document.getElementById('lv_comp_bal').innerText = `${sOut.comp_off_balance} நாட்கள்`;
           document.getElementById('lv_perm_used').innerText = `${sOut.month_permissions_used} / ${sOut.month_permissions_limit}`;
+
+          // PL & Comp-Off இருப்பு இல்லையென்றால் Dropdown-ல் தானாகப் பூட்டுதல்
+          const optPL = document.getElementById('opt_lv_PL');
+          const optCP = document.getElementById('opt_lv_COMP');
+          const lvSel = document.getElementById('lr_leave_type');
+          const hint = document.getElementById('lr_bal_hint');
+
+          const canPL = !sOut.in_probation && Number(sOut.pl_balance || 0) > 0;
+          const canCP = Number(sOut.comp_off_balance || 0) > 0;
+
+          if (optPL) {
+            optPL.disabled = !canPL;
+            optPL.innerText = canPL ? `சம்பள விடுப்பு (PL — இருப்பு: ${sOut.pl_balance})` : 'சம்பள விடுப்பு (PL — இருப்பு இல்லை 🔒)';
+          }
+          if (optCP) {
+            optCP.disabled = !canCP;
+            optCP.innerText = canCP ? `Comp-Off (இருப்பு: ${sOut.comp_off_balance})` : 'Comp-Off (இருப்பு இல்லை 🔒)';
+          }
+          if (lvSel && ((lvSel.value === 'PL' && !canPL) || (lvSel.value === 'COMP_OFF' && !canCP))) {
+            lvSel.value = canPL ? 'PL' : (canCP ? 'COMP_OFF' : 'LOP');
+          }
+          if (hint) {
+            hint.innerText = !canPL ? '⚠️ PL இருப்பு இல்லாததால் LOP விடுப்பாக மட்டுமே விண்ணப்பிக்க முடியும்.' : '';
+          }
         }
       } catch (e) {}
 
@@ -1191,21 +1302,26 @@
             }).join('');
       }
 
-      // மாதக் கலண்டரை உடனே ஏற்றுதல்
       await loadMonthlyCalendar();
     }
 
     async function submitLeaveRequest() {
       const cat = document.getElementById('lr_category').value;
+      const lvType = document.getElementById('lr_leave_type').value;
       const fromDt = document.getElementById('lr_from_date').value;
       const toDt = cat === 'LEAVE' ? document.getElementById('lr_to_date').value : fromDt;
       const reason = document.getElementById('lr_reason').value.trim();
       if (!fromDt || !reason) return alert('தேதி மற்றும் காரணத்தை உள்ளிடவும்!');
+
+      if (cat === 'LEAVE' && lvType === 'PL' && (myLeaveSummary.in_probation || Number(myLeaveSummary.pl_balance || 0) <= 0)) {
+        return alert('❌ உங்கள் சம்பள விடுப்பு (PL) இருப்பு இல்லை! LOP விடுப்பாக விண்ணப்பிக்கவும்.');
+      }
+
       const res = await fetch('/api/hrms/leave/request', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           staff_id: currentUser.id, branch_id: currentUser.branch_id || 1, request_category: cat,
-          leave_type_code: document.getElementById('lr_leave_type').value, from_date: fromDt, to_date: toDt || fromDt,
+          leave_type_code: lvType, from_date: fromDt, to_date: toDt || fromDt,
           is_half_day: document.getElementById('lr_is_half_day').checked, duration_minutes: parseInt(document.getElementById('lr_duration_min').value) || 0, reason: reason
         })
       });
@@ -1265,23 +1381,26 @@
       const tbody = document.getElementById('hrStaffTbody');
       if (!tbody) return;
       const bMap = Object.fromEntries((hrmsData.branches || []).map(b => [b.id, b.branch_name]));
-      const woLabels = { 'EVERY_SUNDAY': 'எல்லா ஞாயிறும்', 'ALT_SUNDAY_ODD': 'சுழற்சி A (1,3,5 ஞாயிறு)', 'ALT_SUNDAY_EVEN': 'சுழற்சி B (2,4 ஞாயிறு)' };
       const isAdm = isSuperAdmin(currentUser);
 
       tbody.innerHTML = (hrmsData.staff || []).map(s => {
         const isAct = s.is_active !== false;
-        const woTxt = (s.week_off_type && s.week_off_type !== 'EVERY_SUNDAY') ? `${woLabels[s.week_off_type]}<br><span class="text-[10px] text-amber-800 font-bold">மாற்று: ${s.alt_week_off_day || 'TUESDAY'}</span>` : 'எல்லா ஞாயிறும்';
-        const permBtn = isAdm ? `<button type="button" onclick="openAppPermModal(${s.id})" class="px-2.5 py-1 bg-purple-100 hover:bg-purple-200 text-purple-900 border border-purple-300 rounded-lg font-bold cursor-pointer">🔐 App Access</button>` : '';
+        const plRec = allLeaveBalances.find(b => Number(b.staff_id) === Number(s.id) && b.leave_type_code === 'PL');
+        const cpRec = allLeaveBalances.find(b => Number(b.staff_id) === Number(s.id) && b.leave_type_code === 'COMP_OFF');
+        const plBal = plRec ? Number(plRec.balance_days || 0) : 0;
+        const cpBal = cpRec ? Number(cpRec.balance_days || 0) : 0;
+        const permBtn = isAdm ? `<button type="button" onclick="openAppPermModal(${s.id})" class="px-2 py-1 bg-purple-100 hover:bg-purple-200 text-purple-900 border border-purple-300 rounded-lg font-bold cursor-pointer">🔐 Access</button>` : '';
         return `
           <tr class="${isAct ? '' : 'bg-rose-50/50 opacity-75'}">
             <td class="p-2.5"><b>${s.full_name}</b> <span class="text-[10px] font-mono text-purple-800">(${s.emp_code || s.username})</span><br><span class="text-[10px] text-slate-500">${s.designation || s.role_key}</span></td>
             <td class="p-2.5 font-bold">${bMap[s.branch_id] || '-'}</td>
             <td class="p-2.5 font-mono">${s.shift_start_time || '09:30'} - ${s.shift_end_time || '18:30'}<br><span class="text-[10px] text-slate-500">Grace: ${s.grace_minutes ?? 5}m</span></td>
-            <td class="p-2.5">${woTxt}</td>
+            <td class="p-2.5 font-mono font-bold"><span class="text-purple-900">PL: ${plBal}</span> | <span class="text-emerald-700">Comp: ${cpBal}</span></td>
             <td class="p-2.5 text-right font-mono font-black text-emerald-700">₹${Number(s.gross_salary || 0).toLocaleString('en-IN')}</td>
             <td class="p-2.5 text-center">${isAct ? '<span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold">Active</span>' : '<span class="px-2 py-0.5 bg-rose-100 text-rose-800 rounded font-bold">Inactive</span>'}</td>
             <td class="p-2.5 text-center space-x-1 whitespace-nowrap">
-              <button type="button" onclick="openHrStaffEdit(${s.id})" class="px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-400 rounded-lg font-bold cursor-pointer">✏️ HR</button>
+              <button type="button" onclick="openHrStaffEdit(${s.id})" class="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-400 rounded-lg font-bold cursor-pointer">✏️ HR</button>
+              <button type="button" onclick="openLeaveBalModal(${s.id})" class="px-2 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-400 rounded-lg font-bold cursor-pointer">🗓️ விடுப்பு</button>
               ${permBtn}
             </td>
           </tr>

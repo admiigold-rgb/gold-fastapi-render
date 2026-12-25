@@ -11435,3 +11435,102 @@ window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanN
   setInterval(ensureHrmsButton, 1500);
   setTimeout(ensureHrmsButton, 500);
 })();
+
+// ===== 🔐 TELEGRAM LOGIN OTP INTERCEPTOR (PASSWORD LOGIN-க்கு மட்டும்) =====
+(function setupTelegramLoginOtp() {
+  if (window._mgTelegramOtpReady) return;
+  window._mgTelegramOtpReady = true;
+
+  const origFetch = window.fetch.bind(window);
+
+  function askTelegramOtpModal(staffId, username, password) {
+    return new Promise((resolve) => {
+      document.getElementById('mg_tg_otp_modal')?.remove();
+      const wrap = document.createElement('div');
+      wrap.id = 'mg_tg_otp_modal';
+      wrap.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.82);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;';
+      wrap.innerHTML = `
+        <div style="background:#fff;border:3px solid #d4af37;border-radius:20px;max-width:380px;width:100%;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,0.4);font-family:system-ui,sans-serif;">
+          <h3 style="margin:0 0 6px;color:#4a1566;font-size:17px;font-weight:900;">🔐 Telegram Login OTP</h3>
+          <p style="margin:0 0 14px;color:#475569;font-size:12px;">உங்கள் Telegram-க்கு அனுப்பப்பட்ட 6 இலக்க OTP எண்ணை உள்ளிடவும் (5 நிமிடம் செல்லுபடியாகும்).</p>
+          <input id="mg_tg_otp_input" type="text" maxlength="6" inputmode="numeric" placeholder="6 இலக்க OTP"
+            style="width:100%;box-sizing:border-box;padding:12px;font-size:20px;font-weight:900;letter-spacing:6px;text-align:center;border:2px solid #723a91;border-radius:12px;margin-bottom:10px;" />
+          <div id="mg_tg_otp_err" style="color:#dc2626;font-size:12px;font-weight:700;min-height:18px;margin-bottom:10px;"></div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button type="button" id="mg_tg_otp_cancel" style="padding:9px 14px;border-radius:10px;border:none;background:#e2e8f0;color:#1e293b;font-weight:700;cursor:pointer;">ரத்து</button>
+            <button type="button" id="mg_tg_otp_verify" style="padding:9px 18px;border-radius:10px;border:none;background:linear-gradient(135deg,#723a91,#4a1566);color:#f7dc7c;font-weight:900;cursor:pointer;">✅ சரிபார் & உள்நுழை</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(wrap);
+
+      const inp = document.getElementById('mg_tg_otp_input');
+      const errBox = document.getElementById('mg_tg_otp_err');
+      const btnVer = document.getElementById('mg_tg_otp_verify');
+      inp.focus();
+
+      document.getElementById('mg_tg_otp_cancel').onclick = () => { wrap.remove(); resolve(false); };
+
+      async function doVerify() {
+        const code = (inp.value || '').trim();
+        if (code.length < 6) { errBox.innerText = '6 இலக்க OTP-ஐ முழுமையாக உள்ளிடவும்.'; return; }
+        btnVer.disabled = true; btnVer.innerText = '⏳ சரிபார்க்கிறது...';
+        errBox.innerText = '';
+        try {
+          const vRes = await origFetch('/api/auth/telegram-otp/verify', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ staff_id: staffId, otp_code: code })
+          });
+          const vOut = await vRes.json();
+          if (vRes.ok && vOut.status === 'verified') {
+            wrap.remove();
+            resolve(true);
+          } else {
+            errBox.innerText = vOut.detail || 'தவறான OTP!';
+            btnVer.disabled = false; btnVer.innerText = '✅ சரிபார் & உள்நுழை';
+          }
+        } catch (e) {
+          errBox.innerText = 'இணைப்புப் பிழை!';
+          btnVer.disabled = false; btnVer.innerText = '✅ சரிபார் & உள்நுழை';
+        }
+      }
+
+      btnVer.onclick = doVerify;
+      inp.onkeydown = (ev) => { if (ev.key === 'Enter') doVerify(); };
+    });
+  }
+
+  window.fetch = async function(input, init) {
+    const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+    const method = String((init && init.method) || 'GET').toUpperCase();
+
+    if (method === 'POST' && /\/api\/(staff\/)?login(\?|$)/i.test(url)) {
+      try {
+        const bodyObj = init && init.body ? JSON.parse(init.body) : {};
+        if (bodyObj.username && bodyObj.password) {
+          const otpRes = await origFetch('/api/auth/telegram-otp/send', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: bodyObj.username, password: bodyObj.password })
+          });
+          const otpOut = await otpRes.json();
+
+          if (!otpRes.ok) {
+            return new Response(JSON.stringify({ detail: otpOut.detail || 'Login OTP பிழை' }), {
+              status: otpRes.status, headers: { 'Content-Type': 'application/json' }
+            });
+          }
+
+          if (otpOut.status === 'otp_sent') {
+            const ok = await askTelegramOtpModal(otpOut.staff_id, bodyObj.username, bodyObj.password);
+            if (!ok) {
+              return new Response(JSON.stringify({ detail: 'OTP சரிபார்ப்பு ரத்து செய்யப்பட்டது.' }), {
+                status: 401, headers: { 'Content-Type': 'application/json' }
+              });
+            }
+          }
+        }
+      } catch (e) {}
+    }
+    return origFetch(input, init);
+  };
+})();

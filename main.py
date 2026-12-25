@@ -14165,7 +14165,7 @@ def hrms_get_leave_summary(staff_id: int):
 
 @app.post("/api/hrms/leave/request")
 def hrms_create_leave_request(data: dict):
-    """விடுப்பு / பெர்மிசன் / லேட் / ஏர்லி எக்சிட் விண்ணப்பம் சமர்ப்பித்தல்."""
+    """விடுப்பு / பெர்மிசன் / லேட் / ஏர்லி எக்சிட் விண்ணப்பம் (PL & Comp-Off Balance சரிபார்ப்புடன்)."""
     try:
         staff_id = int(data.get("staff_id"))
         branch_id = int(data.get("branch_id") or 1)
@@ -14189,8 +14189,61 @@ def hrms_create_leave_request(data: dict):
                 raise HTTPException(status_code=400, detail="முடிவுத் தேதி தொடக்கத் தேதிக்கு முன் இருக்க முடியாது!")
             is_half = bool(data.get("is_half_day", False))
             total_days = 0.5 if is_half else float((d2 - d1).days + 1)
+
+            # 🔒 Paid Leave (PL) & Comp-Off இருப்பு சரிபார்ப்பு
+            if leave_code in ("PL", "COMP_OFF"):
+                req_year = d1.year
+                if leave_code == "PL":
+                    st_res = supabase.table("mg_staff_users").select("joining_date, probation_months").eq("id", staff_id).limit(1).execute().data
+                    st = st_res[0] if st_res else {}
+                    prob_m = int(st.get("probation_months") if st.get("probation_months") is not None else 3)
+                    j_dt = st.get("joining_date")
+                    if j_dt and prob_m > 0:
+                        try:
+                            jd = datetime.strptime(str(j_dt)[:10], "%Y-%m-%d")
+                            now_ist = datetime.now(IST)
+                            months_worked = (now_ist.year - jd.year) * 12 + (now_ist.month - jd.month)
+                            if months_worked < prob_m:
+                                raise HTTPException(status_code=400, detail=f"⚠️ முதல் {prob_m} மாத Probation காலத்தில் சம்பள விடுப்பு (PL) எடுக்க முடியாது! LOP விடுப்பாக விண்ணப்பிக்கவும்.")
+                        except HTTPException:
+                            raise
+                        except Exception:
+                            pass
+
+                bal_rows = (
+                    supabase.table("hr_leave_balances")
+                    .select("balance_days")
+                    .eq("staff_id", staff_id)
+                    .eq("leave_type_code", leave_code)
+                    .eq("year", req_year)
+                    .limit(1)
+                    .execute()
+                    .data or []
+                )
+                cur_bal = float(bal_rows[0].get("balance_days") or 0) if bal_rows else 0.0
+
+                # ஏற்கனவே PENDING-ல் உள்ள அதே வகை விடுப்பு நாட்களையும் கழித்துப் பார்த்தல்
+                pend_rows = (
+                    supabase.table("hr_leave_requests")
+                    .select("total_days")
+                    .eq("staff_id", staff_id)
+                    .eq("request_category", "LEAVE")
+                    .eq("leave_type_code", leave_code)
+                    .eq("status", "PENDING")
+                    .execute()
+                    .data or []
+                )
+                pend_days = sum(float(p.get("total_days") or 0) for p in pend_rows)
+                avail_bal = max(0.0, cur_bal - pend_days)
+
+                if avail_bal < total_days:
+                    lbl = "சம்பள விடுப்பு (PL)" if leave_code == "PL" else "Comp-Off"
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"❌ உங்கள் {lbl} இருப்பு ({avail_bal} நாட்கள்) போதவில்லை! நீங்கள் கேட்டது: {total_days} நாட்கள். LOP விடுப்பாக விண்ணப்பிக்கவும்."
+                    )
+
         elif req_cat == "PERMISSION":
-            # 1 மணி = 1, >1-2 மணி = 2, >2-3 மணி = 3, >3 மணி = அரை நாள் விடுப்பு
             if duration_min <= 0:
                 raise HTTPException(status_code=400, detail="பெர்மிசன் நேரத்தை (நிமிடங்களில்) உள்ளிடவும்.")
             if duration_min <= 60:
@@ -14203,6 +14256,7 @@ def hrms_create_leave_request(data: dict):
                 perm_units = 0
                 total_days = 0.5
                 req_cat = "LEAVE"
+                leave_code = "LOP"
         elif req_cat in ("LATE_EXCUSE", "EARLY_EXIT"):
             perm_units = 1
 
@@ -14226,7 +14280,7 @@ def hrms_create_leave_request(data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"விண்ணப்பப் பிழை: {str(e)}")
-
+        
 @app.get("/api/hrms/leave/requests")
 def hrms_list_leave_requests(staff_id: int = 0, status: str = "ALL"):
     """விண்ணப்பங்கள் பட்டியல் (பணியாளர் அல்லது HQ Admin)."""
@@ -14933,3 +14987,60 @@ def hrms_get_monthly_calendar(staff_id: int, month: str):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"மாதக் கலண்டர் பிழை: {str(e)}")
+
+# ==============================================================================
+# 🗓️ HRMS MODULE — LEAVE BALANCE MANAGEMENT (CREDIT / SET PL & COMP-OFF)
+# ==============================================================================
+
+@app.get("/api/hrms/leave/balances")
+def hrms_get_all_leave_balances(year: int = 0):
+    """அனைத்துப் பணியாளர்களின் PL & Comp-Off விடுப்பு இருப்புப் பட்டியல்."""
+    try:
+        yr = year if year > 2000 else datetime.now(IST).year
+        rows = supabase.table("hr_leave_balances").select("*").eq("year", yr).execute().data or []
+        return {"status": "success", "year": yr, "data": rows}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/hrms/leave/balance/save")
+def hrms_save_staff_leave_balance(data: dict):
+    """பணியாளருக்கு Paid Leave (PL) மற்றும் Comp-Off இருப்பு சேர்த்தல் / புதுப்பித்தல்."""
+    try:
+        staff_id = int(data.get("staff_id"))
+        yr = int(data.get("year") or datetime.now(IST).year)
+        pl_credited = float(data.get("pl_credited") or 0)
+        comp_credited = float(data.get("comp_credited") or 0)
+
+        for code, cred_val in [("PL", pl_credited), ("COMP_OFF", comp_credited)]:
+            ex = (
+                supabase.table("hr_leave_balances")
+                .select("*")
+                .eq("staff_id", staff_id)
+                .eq("leave_type_code", code)
+                .eq("year", yr)
+                .limit(1)
+                .execute()
+                .data or []
+            )
+            if ex:
+                used = float(ex[0].get("used_days") or 0)
+                bal = max(0.0, cred_val - used)
+                supabase.table("hr_leave_balances").update({
+                    "credited_days": cred_val,
+                    "balance_days": bal,
+                    "updated_at": datetime.now(IST).isoformat()
+                }).eq("id", ex[0]["id"]).execute()
+            else:
+                supabase.table("hr_leave_balances").insert({
+                    "staff_id": staff_id,
+                    "leave_type_code": code,
+                    "year": yr,
+                    "credited_days": cred_val,
+                    "used_days": 0.0,
+                    "balance_days": max(0.0, cred_val),
+                    "updated_at": datetime.now(IST).isoformat()
+                }).execute()
+
+        return {"status": "success", "message": f"✅ {yr} ஆண்டிற்கான விடுப்பு இருப்பு (PL: {pl_credited}, Comp-Off: {comp_credited}) சேமிக்கப்பட்டது!"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"விடுப்பு இருப்பு சேமிப்புப் பிழை: {str(e)}")

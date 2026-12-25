@@ -42,6 +42,11 @@
       font-weight: 700;
       border: 1px solid rgba(212,175,55,0.45);
     }
+    .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 6px;
+    }
   </style>
 </head>
 <body class="min-h-screen pb-10">
@@ -136,7 +141,7 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 2: விடுப்பு & பெர்மிசன் ==================== -->
+    <!-- ==================== TAB 2: விடுப்பு & பெர்மிசன் + மாதக் கலண்டர் ==================== -->
     <section id="sec_LEAVE" class="hidden space-y-5 text-xs">
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div class="bg-white p-4 rounded-2xl border-2 border-purple-200 shadow-sm">
@@ -235,6 +240,40 @@
             </thead>
             <tbody id="myLeavesTbody" class="divide-y divide-purple-100"></tbody>
           </table>
+        </div>
+      </div>
+
+      <!-- 🗓️ மாதாந்திர வருகை, பெர்மிசன் & விடுமுறை கலண்டர் -->
+      <div class="bg-white p-5 rounded-3xl shadow-md border-2 border-purple-300 space-y-4">
+        <div class="flex flex-wrap justify-between items-center gap-3 border-b border-purple-100 pb-3">
+          <div>
+            <h2 class="text-sm md:text-base font-black text-purple-900">🗓️ மாதாந்திர வருகை, பெர்மிசன் & விடுமுறை கலண்டர்</h2>
+            <p class="text-[11px] text-slate-500">வருகை, தாமதம் (HQ ஒப்புதல் / அனுமதி இல்லை), பெர்மிசன், வார விடுமுறை & பகிர்வு விடுமுறை அனைத்தும் ஒரே பார்வையில்</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="cal_staff_select" onchange="loadMonthlyCalendar()" class="hidden border-2 border-amber-400 px-3 py-1.5 rounded-xl bg-amber-50 font-bold text-purple-900"></select>
+            <input type="month" id="cal_month_picker" onchange="loadMonthlyCalendar()" class="border-2 border-purple-300 px-3 py-1.5 rounded-xl font-bold bg-white" />
+            <button type="button" onclick="loadMonthlyCalendar()" class="px-3 py-1.5 bg-purple-100 text-purple-900 rounded-xl font-bold cursor-pointer">🔄 புதுப்பி</button>
+          </div>
+        </div>
+
+        <!-- மாதச் சுருக்கப் பட்டை (Monthly Summary Strip) -->
+        <div id="calSummaryStrip" class="flex flex-wrap gap-2 text-[11px] font-bold"></div>
+
+        <!-- 7-நாள் கலண்டர் கட்டம் -->
+        <div class="overflow-x-auto">
+          <div style="min-width: 680px;">
+            <div class="cal-grid text-center text-[11px] font-black text-white mb-1.5">
+              <div class="py-1.5 rounded-lg bg-rose-700">ஞாயிறு</div>
+              <div class="py-1.5 rounded-lg bg-purple-900">திங்கள்</div>
+              <div class="py-1.5 rounded-lg bg-purple-900">செவ்வாய்</div>
+              <div class="py-1.5 rounded-lg bg-purple-900">புதன்</div>
+              <div class="py-1.5 rounded-lg bg-purple-900">வியாழன்</div>
+              <div class="py-1.5 rounded-lg bg-purple-900">வெள்ளி</div>
+              <div class="py-1.5 rounded-lg bg-purple-900">சனி</div>
+            </div>
+            <div id="monthlyCalendarGrid" class="cal-grid"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -752,14 +791,21 @@
         const tEl = document.getElementById('lr_to_date'); if (tEl && !tEl.value) tEl.value = out.today;
         const pm = document.getElementById('pay_month_picker'); if (pm && !pm.value) pm.value = ym;
         const am = document.getElementById('adv_month'); if (am && !am.value) am.value = ym;
+        const cm = document.getElementById('cal_month_picker'); if (cm && !cm.value) cm.value = ym;
         const jd = document.getElementById('ns_joining_date'); if (jd && !jd.value) jd.value = out.today;
       }
       renderMyAttendance();
       if (isHrStaff(currentUser)) {
         renderTodayAllAttendance();
         renderHrStaffTable();
-        const advSel = document.getElementById('adv_staff_id');
-        if (advSel) advSel.innerHTML = (hrmsData.staff || []).filter(s => s.is_active !== false).map(s => `<option value="${s.id}">${s.full_name} (${s.username})</option>`).join('');
+        const activeOpts = (hrmsData.staff || []).filter(s => s.is_active !== false).map(s => `<option value="${s.id}">${s.full_name} (${s.username})</option>`).join('');
+        const advSel = document.getElementById('adv_staff_id'); if (advSel) advSel.innerHTML = activeOpts;
+        const calSel = document.getElementById('cal_staff_select');
+        if (calSel) {
+          calSel.innerHTML = activeOpts;
+          calSel.value = currentUser.id;
+          calSel.classList.remove('hidden');
+        }
         const brOpts = (hrmsData.branches || []).map(b => `<option value="${b.id}">${b.branch_name} (${b.branch_code})</option>`).join('');
         const nsBr = document.getElementById('ns_branch_id'); if (nsBr) nsBr.innerHTML = brOpts;
         const apBr = document.getElementById('ap_branch_id'); if (apBr) apBr.innerHTML = brOpts;
@@ -810,6 +856,88 @@
         const st = sMap[r.staff_id] || {};
         return `<tr><td class="p-2 font-bold">${st.full_name || 'Staff #' + r.staff_id}</td><td class="p-2 font-mono">${fmtTime(r.check_in_time)} ${r.is_late ? '<span class="text-rose-600 font-bold">(Late)</span>' : ''}</td><td class="p-2 font-mono">${fmtTime(r.check_out_time)}</td><td class="p-2">${r.check_in_inside_fence ? '✅ கிளைக்குள்' : `⚠️ வெளியே (${r.check_in_distance_m}m)`}</td></tr>`;
       }).join('');
+    }
+
+    // ==================== PHASE 6: MONTHLY CALENDAR ====================
+    async function loadMonthlyCalendar() {
+      const grid = document.getElementById('monthlyCalendarGrid');
+      const strip = document.getElementById('calSummaryStrip');
+      const ymEl = document.getElementById('cal_month_picker');
+      if (!grid || !ymEl || !ymEl.value || !currentUser?.id) return;
+
+      const calSel = document.getElementById('cal_staff_select');
+      const targetSid = (isHrStaff(currentUser) && calSel && calSel.value) ? parseInt(calSel.value) : currentUser.id;
+      grid.innerHTML = `<div class="col-span-7 p-6 text-center text-slate-400 font-bold">கலண்டர் ஏற்றப்படுகிறது...</div>`;
+
+      try {
+        const res = await fetch(`/api/hrms/monthly-calendar?staff_id=${targetSid}&month=${encodeURIComponent(ymEl.value)}&t=${Date.now()}`);
+        const out = await res.json();
+        if (!res.ok) {
+          grid.innerHTML = `<div class="col-span-7 p-4 text-center text-rose-600 font-bold">❌ ${out.detail || 'பிழை'}</div>`;
+          return;
+        }
+
+        const sm = out.summary || {};
+        strip.innerHTML = `
+          <span class="px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-900 border border-emerald-300">🟢 வருகை: ${sm.present_days || 0}</span>
+          <span class="px-2.5 py-1 rounded-xl bg-blue-100 text-blue-900 border border-blue-300">🔵 வார விடுமுறை: ${sm.week_off_days || 0}</span>
+          <span class="px-2.5 py-1 rounded-xl bg-purple-100 text-purple-900 border border-purple-300">🟣 பொது விடுமுறை: ${sm.holiday_days || 0}</span>
+          <span class="px-2.5 py-1 rounded-xl bg-teal-100 text-teal-900 border border-teal-300">🗓️ சம்பள விடுப்பு/Comp-Off: ${sm.paid_leave_days || 0}</span>
+          <span class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-950 border border-amber-300">⏱️ பெர்மிசன்: ${sm.approved_perm_units || 0} / 3</span>
+          <span class="px-2.5 py-1 rounded-xl bg-rose-100 text-rose-900 border border-rose-300">⚠️ அனுமதி பெறாத Late/Early: ${sm.unapproved_late_early || 0}</span>
+          <span class="px-2.5 py-1 rounded-xl bg-red-100 text-red-900 border border-red-300">🔴 வராத நாட்கள் (Absent): ${sm.absent_days || 0}</span>
+        `;
+
+        const toneCss = {
+          emerald: 'bg-emerald-100 text-emerald-900',
+          teal: 'bg-teal-100 text-teal-900',
+          amber: 'bg-amber-100 text-amber-950',
+          rose: 'bg-rose-100 text-rose-900',
+          purple: 'bg-purple-100 text-purple-900',
+          blue: 'bg-blue-100 text-blue-900'
+        };
+
+        const cellBgMap = {
+          PRESENT: 'bg-emerald-50/70 border-emerald-200',
+          SHARED_WORK: 'bg-amber-50 border-amber-300',
+          HOLIDAY: 'bg-purple-50 border-purple-200',
+          WEEK_OFF: 'bg-blue-50/70 border-blue-200',
+          LEAVE_PL: 'bg-teal-50 border-teal-200',
+          LEAVE_COMP: 'bg-teal-50 border-teal-200',
+          LEAVE_LOP: 'bg-rose-50 border-rose-200',
+          ABSENT: 'bg-rose-50/70 border-rose-200',
+          FUTURE: 'bg-slate-50 border-slate-200 opacity-70'
+        };
+
+        let html = '';
+        for (let i = 0; i < (out.first_weekday || 0); i++) {
+          html += `<div class="min-h-[82px] rounded-xl bg-slate-50/50 border border-dashed border-slate-200"></div>`;
+        }
+
+        (out.days || []).forEach(d => {
+          const bg = cellBgMap[d.day_type] || 'bg-white border-slate-200';
+          const timeHtml = d.check_in_time
+            ? `<div class="text-[10px] font-mono font-bold text-emerald-900 mt-0.5">${fmtTime(d.check_in_time)} - ${fmtTime(d.check_out_time)}</div>`
+            : '';
+          const badgesHtml = (d.badges || []).map(b =>
+            `<div class="text-[9.5px] leading-tight px-1.5 py-0.5 rounded font-bold mt-1 ${toneCss[b.tone] || 'bg-slate-100 text-slate-800'}">${b.text}</div>`
+          ).join('');
+
+          html += `
+            <div class="min-h-[84px] p-1.5 rounded-xl border ${bg} flex flex-col justify-start">
+              <div class="flex justify-between items-center">
+                <span class="text-xs font-black text-slate-800">${d.day}</span>
+                ${d.day_type === 'PRESENT' ? '<span class="text-[10px]">🟢</span>' : ''}
+              </div>
+              ${timeHtml}
+              ${badgesHtml}
+            </div>
+          `;
+        });
+        grid.innerHTML = html;
+      } catch (e) {
+        grid.innerHTML = `<div class="col-span-7 p-4 text-center text-rose-600 font-bold">இணைப்புப் பிழை: ${e.message}</div>`;
+      }
     }
 
     function openNewStaffModal() {
@@ -1062,6 +1190,9 @@
               return `<tr><td class="p-2.5"><b>${r.staff_name}</b><br><span class="text-[10px] text-slate-500">${r.branch_name}</span></td><td class="p-2.5 font-bold text-purple-900">${r.request_category}<br><span class="text-[11px] text-amber-900">${qty}</span></td><td class="p-2.5 font-mono">${r.from_date}${r.to_date && r.to_date !== r.from_date ? ' ➔ ' + r.to_date : ''}</td><td class="p-2.5">${r.reason}</td><td class="p-2.5 text-center space-x-1 whitespace-nowrap"><button type="button" onclick="decideLeaveReq(${r.id}, 'APPROVE')" style="background:#059669;color:#fff;" class="px-3 py-1 rounded-lg font-bold cursor-pointer">✓ Approve</button><button type="button" onclick="decideLeaveReq(${r.id}, 'REJECT')" style="background:#dc2626;color:#fff;" class="px-2.5 py-1 rounded-lg font-bold cursor-pointer">✕ Reject</button></td></tr>`;
             }).join('');
       }
+
+      // மாதக் கலண்டரை உடனே ஏற்றுதல்
+      await loadMonthlyCalendar();
     }
 
     async function submitLeaveRequest() {

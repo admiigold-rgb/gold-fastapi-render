@@ -15139,3 +15139,165 @@ def hrms_save_staff_leave_balance(data: dict):
         return {"status": "success", "message": f"✅ {yr} ஆண்டிற்கான விடுப்பு இருப்பு (PL: {pl_credited}, Comp-Off: {comp_credited}, LOP: {lop_credited}) சேமிக்கப்பட்டது!"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"விடுப்பு இருப்பு சேமிப்புப் பிழை: {str(e)}")
+
+# ==============================================================================
+# 🔐 TELEGRAM LOGIN OTP MODULE (SEND, VERIFY & ADMIN BYPASS SETTINGS)
+# ==============================================================================
+import os
+import json
+import random
+import urllib.request
+
+def _send_telegram_text(chat_id: str, text_msg: str):
+    """Telegram Bot வழியாக OTP செய்தி அனுப்பும்."""
+    bot_token = str(os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+    if not bot_token:
+        raise HTTPException(status_code=500, detail="⚠️ Render-ல் TELEGRAM_BOT_TOKEN அமைக்கப்படவில்லை!")
+    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    payload = json.dumps({
+        "chat_id": str(chat_id).strip(),
+        "text": text_msg,
+        "parse_mode": "HTML"
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            if resp.status != 200:
+                raise HTTPException(status_code=500, detail="Telegram OTP அனுப்புவதில் சிக்கல் ஏற்பட்டது.")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"❌ Telegram செய்தி செல்லவில்லை! பணியாளர் Bot-ல் Start அழுத்தியுள்ளாரா மற்றும் Chat ID சரியா என்று பார்க்கவும். ({str(e)})")
+
+@app.post("/api/auth/telegram-otp/send")
+def auth_send_telegram_otp(data: dict):
+    """லாகின் செய்யும்போது Password சரிபார்த்து Telegram OTP அனுப்பும் (Admin Bypass உட்பட)."""
+    try:
+        username = str(data.get("username") or "").strip()
+        password = str(data.get("password") or "").strip()
+        if not username or not password:
+            raise HTTPException(status_code=400, detail="Username மற்றும் Password உள்ளிடவும்!")
+
+        res = (
+            supabase.table("mg_staff_users")
+            .select("id, full_name, username, password, is_active, telegram_chat_id, bypass_login_otp")
+            .eq("username", username)
+            .limit(1)
+            .execute()
+            .data or []
+        )
+        if not res or str(res[0].get("password") or "") != password:
+            raise HTTPException(status_code=401, detail="❌ தவறான Username அல்லது Password!")
+
+        st = res[0]
+        if st.get("is_active") is False:
+            raise HTTPException(status_code=403, detail="⛔ உங்கள் கணக்கு முடக்கப்பட்டுள்ளது (Inactive). அட்மினைத் தொடர்பு கொள்ளவும்.")
+
+        # Admin OTP விலக்கு (Bypass) அனுமதி அளித்திருந்தால் OTP தேவையில்லை
+        if st.get("bypass_login_otp") is True:
+            return {"status": "bypass", "staff_id": st["id"], "message": "✅ OTP விலக்கு அனுமதி உள்ளது."}
+
+        chat_id = str(st.get("telegram_chat_id") or "").strip()
+        if not chat_id:
+            raise HTTPException(
+                status_code=400,
+                detail="⚠️ உங்கள் Telegram Chat ID இன்னும் இணைக்கப்படவில்லை! அட்மின் (MD)-ஐத் தொடர்பு கொள்ளவும்."
+            )
+
+        otp_code = f"{random.randint(100000, 999999)}"
+        expires_at = (datetime.now(IST) + timedelta(minutes=5)).isoformat()
+
+        supabase.table("mg_login_otps").insert({
+            "staff_id": st["id"],
+            "otp_code": otp_code,
+            "expires_at": expires_at,
+            "is_used": False
+        }).execute()
+
+        now_str = datetime.now(IST).strftime("%d-%m-%Y %I:%M %p")
+        msg = (
+            f"🔐 <b>MUTHUSISE GOLD — LOGIN OTP</b>\n\n"
+            f"பணியாளர்: <b>{st.get('full_name') or username}</b>\n"
+            f"உங்கள் OTP: <code>{otp_code}</code>\n\n"
+            f"⏱️ இது 5 நிமிடங்களுக்கு மட்டுமே செல்லுபடியாகும்.\n"
+            f"📅 நேரம்: {now_str}"
+        )
+        _send_telegram_text(chat_id, msg)
+
+        return {
+            "status": "otp_sent",
+            "staff_id": st["id"],
+            "message": "✅ உங்கள் Telegram-க்கு 6 இலக்க OTP அனுப்பப்பட்டுள்ளது!"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"OTP அனுப்பும் பிழை: {str(e)}")
+
+@app.post("/api/auth/telegram-otp/verify")
+def auth_verify_telegram_otp(data: dict):
+    """பணியாளர் உள்ளிடும் Telegram OTP-ஐச் சரிபார்க்கும்."""
+    try:
+        staff_id = int(data.get("staff_id") or 0)
+        otp_code = str(data.get("otp_code") or "").strip()
+        if not staff_id or not otp_code:
+            raise HTTPException(status_code=400, detail="6 இலக்க OTP-ஐ உள்ளிடவும்!")
+
+        rows = (
+            supabase.table("mg_login_otps")
+            .select("*")
+            .eq("staff_id", staff_id)
+            .eq("otp_code", otp_code)
+            .eq("is_used", False)
+            .order("id", desc=True)
+            .limit(1)
+            .execute()
+            .data or []
+        )
+        if not rows:
+            raise HTTPException(status_code=400, detail="❌ தவறான OTP! மீண்டும் சரிபார்க்கவும்.")
+
+        rec = rows[0]
+        exp_str = str(rec.get("expires_at") or "").replace("Z", "+00:00")
+        try:
+            exp_dt = datetime.fromisoformat(exp_str)
+            if datetime.now(exp_dt.tzinfo) > exp_dt:
+                raise HTTPException(status_code=400, detail="⏳ OTP காலாவதியாகிவிட்டது! புதிய OTP பெறவும்.")
+        except HTTPException:
+            raise
+        except Exception:
+            pass
+
+        supabase.table("mg_login_otps").update({"is_used": True}).eq("id", rec["id"]).execute()
+        return {"status": "verified", "message": "✅ OTP சரிபார்க்கப்பட்டது!"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"OTP சரிபார்ப்புப் பிழை: {str(e)}")
+
+@app.put("/api/hrms/staff/{staff_id}/telegram-settings")
+def hrms_update_staff_telegram_settings(staff_id: int, data: dict):
+    """பணியாளரின் Telegram Chat ID & OTP Bypass அனுமதி — Admin (MD) மட்டும்."""
+    try:
+        admin_id = int(data.get("admin_id") or 0)
+        if not _is_super_admin_staff(admin_id):
+            raise HTTPException(status_code=403, detail="⛔ அட்மின் (Admin / MD) மட்டுமே Telegram OTP அமைப்பை மாற்ற முடியும்!")
+
+        chat_id = str(data.get("telegram_chat_id") or "").strip() or None
+        bypass = bool(data.get("bypass_login_otp", False))
+
+        supabase.table("mg_staff_users").update({
+            "telegram_chat_id": chat_id,
+            "bypass_login_otp": bypass
+        }).eq("id", staff_id).execute()
+
+        return {"status": "success", "message": "✅ Telegram OTP அமைப்புகள் வெற்றிகரமாகச் சேமிக்கப்பட்டன!"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Telegram அமைப்புப் பிழை: {str(e)}")

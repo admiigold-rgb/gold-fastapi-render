@@ -14558,3 +14558,78 @@ def hrms_lock_payroll(data: dict):
         return {"status": "success", "message": f"🔒 {pay_month} மாதச் சம்பளம் நிரந்தரமாகப் பூட்டப்பட்டது (LOCKED)!"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+# ==============================================================================
+# 🔐 HRMS MODULE — PHASE 4 (3-TIER ACCESS, MY PAYSLIPS & ADMIN APP PERMISSIONS)
+# ==============================================================================
+
+def _is_super_admin_staff(staff_id: int) -> bool:
+    """அட்மின் / MD தானா என்பதைச் சரிபார்க்கும்."""
+    try:
+        res = supabase.table("mg_staff_users").select("role_key, can_manage_users").eq("id", staff_id).limit(1).execute().data
+        if not res:
+            return False
+        role = str(res[0].get("role_key") or "").upper()
+        return role in ("HQ_ADMIN", "ADMIN", "SUPER_ADMIN", "MD", "CEO") or bool(res[0].get("can_manage_users"))
+    except Exception:
+        return False
+
+@app.get("/api/hrms/my-payslips/{staff_id}")
+def hrms_get_my_payslips(staff_id: int):
+    """பணியாளர் தனது சொந்த மாத Payslip-களை மட்டும் பார்க்கும் வசதி."""
+    try:
+        rows = (
+            supabase.table("hr_payroll_runs")
+            .select("*")
+            .eq("staff_id", staff_id)
+            .order("pay_month", desc=True)
+            .limit(24)
+            .execute()
+            .data or []
+        )
+        st_res = supabase.table("mg_staff_users").select("id, full_name, emp_code, designation, bank_name, bank_account_no, branch_id").eq("id", staff_id).limit(1).execute().data
+        st = st_res[0] if st_res else {}
+        br_name = "-"
+        if st.get("branch_id"):
+            br = supabase.table("mg_branches").select("branch_name").eq("id", st["branch_id"]).limit(1).execute().data
+            if br:
+                br_name = br[0].get("branch_name") or "-"
+
+        for r in rows:
+            r["staff_name"] = st.get("full_name") or f"Staff #{staff_id}"
+            r["emp_code"] = st.get("emp_code") or f"EMP{staff_id}"
+            r["designation"] = st.get("designation") or "Staff"
+            r["bank_name"] = st.get("bank_name") or "-"
+            r["bank_account_no"] = st.get("bank_account_no") or "-"
+            r["branch_name"] = br_name
+
+        return {"status": "success", "data": rows}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Payslip எடுக்கும் பிழை: {str(e)}")
+
+@app.put("/api/hrms/staff/{staff_id}/app-permissions")
+def hrms_update_staff_app_permissions(staff_id: int, data: dict):
+    """சாப்ட்வேர் அணுகல் அனுமதிகள் (App Permissions) — Admin (MD) மட்டுமே மாற்ற முடியும்."""
+    try:
+        admin_id = int(data.get("admin_id") or 0)
+        if not _is_super_admin_staff(admin_id):
+            raise HTTPException(status_code=403, detail="⛔ அட்மின் (Admin / MD) மட்டுமே சாப்ட்வேர் அனுமதிகளை மாற்ற முடியும்!")
+
+        allowed_keys = [
+            "can_access_counter", "can_approve_kyc", "can_approve_updates",
+            "can_manage_users", "can_approve_expenses", "can_manage_treasury",
+            "can_manage_bank_transfers", "can_approve_otp_exempt", "can_approve_rebate",
+            "can_manage_gp_stock", "can_approve_gss_benefit", "can_access_hq_packets",
+            "can_approve_hq_packets", "can_audit_documents", "can_access_mis",
+            "can_access_hrms_admin", "is_active"
+        ]
+        upd = {k: bool(data[k]) for k in allowed_keys if k in data}
+        if not upd:
+            raise HTTPException(status_code=400, detail="மாற்ற வேண்டிய அனுமதிகள் எதுவும் இல்லை.")
+
+        supabase.table("mg_staff_users").update(upd).eq("id", staff_id).execute()
+        return {"status": "success", "message": "✅ பணியாளரின் சாப்ட்வேர் அணுகல் அனுமதிகள் வெற்றிகரமாகப் புதுப்பிக்கப்பட்டன!"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"அனுமதி சேமிப்புப் பிழை: {str(e)}")

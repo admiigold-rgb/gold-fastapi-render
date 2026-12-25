@@ -11504,13 +11504,25 @@ window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanN
     const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
     const method = String((init && init.method) || 'GET').toUpperCase();
 
-    if (method === 'POST' && /\/api\/(staff\/)?login(\?|$)/i.test(url)) {
+    if (method === 'POST' && /login/i.test(url) && !/telegram-otp/i.test(url)) {
       try {
-        const bodyObj = init && init.body ? JSON.parse(init.body) : {};
-        if (bodyObj.username && bodyObj.password) {
+        let bodyObj = {};
+        if (init && init.body) {
+          if (typeof init.body === 'string') {
+            try { bodyObj = JSON.parse(init.body); } catch (e) {
+              const sp = new URLSearchParams(init.body);
+              bodyObj = { username: sp.get('username') || sp.get('user'), password: sp.get('password') || sp.get('pass') };
+            }
+          } else if (init.body instanceof FormData) {
+            bodyObj = { username: init.body.get('username') || init.body.get('user'), password: init.body.get('password') || init.body.get('pass') };
+          }
+        }
+        const uname = String(bodyObj.username || bodyObj.user || '').trim();
+        const upass = String(bodyObj.password || bodyObj.pass || '').trim();
+        if (uname && upass) {
           const otpRes = await origFetch('/api/auth/telegram-otp/send', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username: bodyObj.username, password: bodyObj.password })
+            body: JSON.stringify({ username: uname, password: upass })
           });
           const otpOut = await otpRes.json();
 
@@ -11521,7 +11533,7 @@ window.viewPacketPhotoLazy = async function(packetId, photoType = 'TOKEN', loanN
           }
 
           if (otpOut.status === 'otp_sent') {
-            const ok = await askTelegramOtpModal(otpOut.staff_id, bodyObj.username, bodyObj.password);
+            const ok = await askTelegramOtpModal(otpOut.staff_id, uname, upass)
             if (!ok) {
               return new Response(JSON.stringify({ detail: 'OTP சரிபார்ப்பு ரத்து செய்யப்பட்டது.' }), {
                 status: 401, headers: { 'Content-Type': 'application/json' }

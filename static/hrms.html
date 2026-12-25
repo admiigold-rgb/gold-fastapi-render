@@ -415,7 +415,7 @@
 
   </main>
 
-  <!-- ➕ புதிய பணியாளர் உருவாக்கும் சாரளம் (Create New Staff Modal) -->
+  <!-- ➕ புதிய பணியாளர் உருவாக்கும் சாரளம் -->
   <div id="newStaffModal" class="fixed inset-0 bg-slate-900/75 hidden items-center justify-center p-3 z-50 overflow-y-auto">
     <div class="bg-white rounded-3xl p-5 max-w-2xl w-full shadow-2xl border-2 border-yellow-400 space-y-4 my-auto max-h-[92vh] overflow-y-auto text-xs">
       <div class="flex justify-between items-center border-b border-purple-100 pb-2">
@@ -519,7 +519,6 @@
       </div>
       <input type="hidden" id="perm_target_staff_id" />
 
-      <!-- கிளை, பதவி & Password மாற்றம் -->
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-amber-50 p-3 rounded-2xl border border-amber-300">
         <div>
           <label class="font-bold block mb-1 text-amber-950">கிளை மாற்றம் (Branch)</label>
@@ -670,7 +669,7 @@
     function switchHrmsTab(key) {
       if ((key === 'PAYROLL' || key === 'STAFF') && !isHrStaff(currentUser)) return;
       if (key === 'GPS' && !isSuperAdmin(currentUser)) return;
-    
+
       ['ATT', 'LEAVE', 'MYPAY', 'HOLIDAY', 'PAYROLL', 'STAFF', 'GPS'].forEach(k => {
         const sec = document.getElementById('sec_' + k);
         if (sec) sec.classList.toggle('hidden', k !== key);
@@ -685,6 +684,12 @@
       if (key === 'HOLIDAY') loadHolidaysList();
       if (key === 'PAYROLL') loadPayrollList();
     }
+
+    async function startLiveCamera() {
+      try {
+        videoStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 } });
+        document.getElementById('cameraVideo').srcObject = videoStream;
+      } catch (e) { document.getElementById('camErrorMsg').classList.remove('hidden'); }
     }
 
     function refreshMyGps() {
@@ -797,6 +802,7 @@
 
     function renderTodayAllAttendance() {
       const tbody = document.getElementById('todayAllAttTbody');
+      if (!tbody) return;
       const sMap = Object.fromEntries((hrmsData.staff || []).map(s => [s.id, s]));
       const rows = hrmsData.today_attendance || [];
       if (!rows.length) { tbody.innerHTML = `<tr><td colspan="4" class="p-4 text-center text-slate-400">இன்று இன்னும் யாரும் பஞ்ச் செய்யவில்லை</td></tr>`; return; }
@@ -806,7 +812,6 @@
       }).join('');
     }
 
-    // ==================== NEW STAFF CREATE ====================
     function openNewStaffModal() {
       document.getElementById('ns_username').value = '';
       document.getElementById('ns_full_name').value = '';
@@ -847,7 +852,6 @@
       if (res.ok) { closeNewStaffModal(); await loadHrmsInitData(); }
     }
 
-    // ==================== MY PAYSLIPS ====================
     async function loadMyPayslips() {
       const tbody = document.getElementById('myPayslipsTbody');
       if (!tbody || !currentUser?.id) return;
@@ -875,7 +879,6 @@
       }).join('');
     }
 
-    // ==================== PAYROLL & PAYSLIP PRINT ====================
     async function createSalaryAdvance() {
       const sid = parseInt(document.getElementById('adv_staff_id').value);
       const amt = parseFloat(document.getElementById('adv_amount').value) || 0;
@@ -905,12 +908,13 @@
     }
 
     async function loadPayrollList() {
-      const ym = document.getElementById('pay_month_picker').value;
-      if (!ym) return;
-      const res = await fetch(`/api/hrms/payroll/list?pay_month=${encodeURIComponent(ym)}&t=${Date.now()}`);
+      const ymEl = document.getElementById('pay_month_picker');
+      if (!ymEl || !ymEl.value) return;
+      const res = await fetch(`/api/hrms/payroll/list?pay_month=${encodeURIComponent(ymEl.value)}&t=${Date.now()}`);
       const out = await res.json();
       latestPayrollRows = out.data || [];
       const tbody = document.getElementById('payrollTbody');
+      if (!tbody) return;
       if (!latestPayrollRows.length) {
         tbody.innerHTML = `<tr><td colspan="9" class="p-6 text-center text-slate-400 font-bold">இந்த மாதச் சம்பளம் இன்னும் கணக்கிடப்படவில்லை. மேலே "⚡ சம்பளம் கணக்கிடு" அழுத்தவும்.</td></tr>`;
         return;
@@ -1009,7 +1013,6 @@
       win.document.close();
     }
 
-    // ==================== LEAVE & HOLIDAYS ====================
     function toggleLeaveFormFields() {
       const cat = document.getElementById('lr_category').value;
       document.getElementById('lr_type_wrap').classList.toggle('hidden', cat !== 'LEAVE');
@@ -1127,9 +1130,9 @@
       await loadHolidaysList();
     }
 
-    // ==================== STAFF HR & 50+ APP PERMISSIONS ====================
     function renderHrStaffTable() {
       const tbody = document.getElementById('hrStaffTbody');
+      if (!tbody) return;
       const bMap = Object.fromEntries((hrmsData.branches || []).map(b => [b.id, b.branch_name]));
       const woLabels = { 'EVERY_SUNDAY': 'எல்லா ஞாயிறும்', 'ALT_SUNDAY_ODD': 'சுழற்சி A (1,3,5 ஞாயிறு)', 'ALT_SUNDAY_EVEN': 'சுழற்சி B (2,4 ஞாயிறு)' };
       const isAdm = isSuperAdmin(currentUser);
@@ -1280,6 +1283,7 @@
 
     function renderBranchesGpsTable() {
       const tbody = document.getElementById('hrBranchesGpsTbody');
+      if (!tbody) return;
       tbody.innerHTML = (hrmsData.branches || []).map(b => `
         <tr>
           <td class="p-2.5 font-bold text-purple-900">${b.branch_name} (${b.branch_code})</td>

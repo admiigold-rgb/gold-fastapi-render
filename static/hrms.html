@@ -617,6 +617,19 @@
           <input type="password" id="ap_new_password" placeholder="மாற்ற வேண்டாமெனில் காலியாக விடவும்" class="w-full border p-2 rounded-xl bg-white" />
         </div>
       </div>
+      <!-- 🔐 Telegram Login OTP அமைப்பு (Admin Only) -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-blue-50 p-3 rounded-2xl border-2 border-blue-300">
+        <div>
+          <label class="font-bold block mb-1 text-blue-950">📲 Telegram Chat ID (Login OTP-க்கு)</label>
+          <input type="text" id="ap_telegram_chat_id" placeholder="எ.கா: 1234567890" class="w-full border p-2 rounded-xl bg-white font-mono font-bold" />
+        </div>
+        <div class="flex items-end">
+          <label class="flex items-center gap-2 p-2.5 bg-white rounded-xl border border-blue-200 cursor-pointer font-bold text-blue-950 w-full">
+            <input type="checkbox" id="ap_bypass_login_otp" class="w-4 h-4" />
+            <span>⚡ OTP இல்லாமல் லாகின் அனுமதி (Admin Bypass)</span>
+          </label>
+        </div>
+      </div>
 
       <div id="appPermSectionsContainer" class="space-y-3"></div>
 
@@ -1523,6 +1536,8 @@
       document.getElementById('ap_branch_id').value = s.branch_id || 1;
       document.getElementById('ap_role_key').value = s.role_key || 'BRANCH_STAFF';
       document.getElementById('ap_new_password').value = '';
+      document.getElementById('ap_telegram_chat_id').value = s.telegram_chat_id || '';
+      document.getElementById('ap_bypass_login_otp').checked = s.bypass_login_otp === true;
 
       document.getElementById('appPermSectionsContainer').innerHTML = PERMISSION_SECTIONS.map(sec => `
         <div class="p-3 rounded-2xl border-2 ${sec.bg} space-y-2">
@@ -1559,7 +1574,15 @@
           if (el) payload[item.key] = el.checked;
         });
       });
-
+      
+      await fetch(`/api/hrms/staff/${sid}/telegram-settings`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          admin_id: currentUser.id,
+          telegram_chat_id: document.getElementById('ap_telegram_chat_id').value.trim(),
+          bypass_login_otp: document.getElementById('ap_bypass_login_otp').checked
+        })
+      });
       const res = await fetch(`/api/hrms/staff/${sid}/full-permissions`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)

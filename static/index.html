@@ -4227,7 +4227,7 @@
             </div>
             <button class="text-xs brand-gradient-gold-btn px-4 py-1.5 rounded-lg font-bold border border-yellow-500">தேர்ந்தெடு</button>
           `;
-          div.onclick = () => selectCustomer(cust);
+          div.onclick = () => openCustomerConfirmModal(cust);
           container.appendChild(div);
         });
       }
@@ -4263,6 +4263,71 @@
         console.error("வருகைப் பதிவு பிழை:", err);
       }
       return null;
+    }
+
+    // ✅ வாடிக்கையாளரைத் தேர்வு செய்யும் முன் படம், மொபைல் & முகவரி உறுதிப்படுத்தும் சாரளம்
+    function openCustomerConfirmModal(cust) {
+      let modal = document.getElementById('customerConfirmModal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'customerConfirmModal';
+        modal.style.cssText = 'position:fixed;inset:0;background:rgba(30,10,48,0.78);z-index:99999;display:none;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(2px);';
+        document.body.appendChild(modal);
+      }
+
+      const isVerified = String(cust.kyc_status || '').toUpperCase() === 'VERIFIED';
+      const photoHtml = cust.customer_photo
+        ? `<img src="${cust.customer_photo}" style="width:110px;height:110px;border-radius:50%;object-fit:cover;border:3px solid #d4af37;box-shadow:0 4px 12px rgba(0,0,0,0.2);margin:0 auto;">`
+        : `<div style="width:110px;height:110px;border-radius:50%;background:#f3e8ff;color:#723a91;border:3px solid #d4af37;display:flex;align-items:center;justify-content:center;font-size:44px;margin:0 auto;">👤</div>`;
+
+      const kycWarning = isVerified
+        ? `<span style="display:inline-block;background:#dcfce7;color:#166534;border:1px solid #86efac;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:800;">✓ KYC VERIFIED</span>`
+        : `<div style="margin-top:8px;background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;padding:6px 10px;border-radius:10px;font-size:11.5px;font-weight:800;">⚠️ எச்சரிக்கை: KYC நிலை '${cust.kyc_status || 'PENDING'}' — HQ ஒப்புதல் இன்றி OTP/தீர்வு செய்ய முடியாது.</div>`;
+
+      modal.innerHTML = `
+        <div style="background:#ffffff;border:2.5px solid #d4af37;border-radius:20px;max-width:420px;width:100%;overflow:hidden;box-shadow:0 24px 50px rgba(0,0,0,0.45);font-family:inherit;">
+          <div style="background:#723a91;color:#ffffff;padding:14px 18px;text-align:center;">
+            <div style="font-size:15px;font-weight:900;letter-spacing:0.3px;">🔎 வாடிக்கையாளர் உறுதிப்படுத்தல்</div>
+            <div style="font-size:11px;color:#fde68a;margin-top:2px;">நேரில் உள்ள நபரும் கீழே உள்ள விபரங்களும் சரியானதா எனச் சரிபார்க்கவும்</div>
+          </div>
+
+          <div style="padding:18px;text-align:center;">
+            ${photoHtml}
+            <div style="margin-top:10px;font-size:18px;font-weight:900;color:#4a1566;">${cust.name || '-'}</div>
+            <div style="margin-top:4px;">${kycWarning}</div>
+
+            <div style="margin-top:12px;background:#faf5ff;border:1.5px dashed #723a91;border-radius:12px;padding:10px;">
+              <div style="font-size:11px;color:#64748b;font-weight:700;">📞 தொடர்பு எண் (வாடிக்கையாளரிடம் கேட்டு உறுதிசெய்யவும்)</div>
+              <div style="font-size:20px;font-weight:900;color:#723a91;font-family:monospace;letter-spacing:1px;margin-top:2px;">${cust.mobile || '-'}</div>
+            </div>
+
+            <div style="margin-top:12px;text-align:left;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;font-size:12px;color:#334155;line-height:1.6;">
+              <div><b>${cust.relation_type || 'உறவினர்'}:</b> ${cust.guardian_name || '-'}</div>
+              <div><b>அடையாள எண் (ID):</b> <span style="font-family:monospace;font-weight:700;">${cust.id_proof_no || '-'}</span></div>
+              <div><b>முகவரி:</b> ${cust.address || 'முகவரி இல்லை'}</div>
+            </div>
+          </div>
+
+          <div style="padding:0 18px 18px 18px;display:flex;gap:10px;">
+            <button type="button" id="btnCancelCustConfirm" style="flex:1;padding:11px;border-radius:12px;border:1.5px solid #cbd5e1;background:#f1f5f9;color:#475569;font-size:12.5px;font-weight:800;cursor:pointer;">
+              ✕ தவறானவர் (ரத்து)
+            </button>
+            <button type="button" id="btnProceedCustConfirm" style="flex:1.4;padding:11px;border-radius:12px;border:none;background:#059669;color:#ffffff;font-size:12.5px;font-weight:900;cursor:pointer;box-shadow:0 4px 10px rgba(5,150,105,0.3);">
+              ✓ சரி, தொடரவும்
+            </button>
+          </div>
+        </div>
+      `;
+
+      modal.style.display = 'flex';
+
+      document.getElementById('btnCancelCustConfirm').onclick = () => {
+        modal.style.display = 'none';
+      };
+      document.getElementById('btnProceedCustConfirm').onclick = () => {
+        modal.style.display = 'none';
+        selectCustomer(cust);
+      };
     }
     
     async function selectCustomer(cust) {

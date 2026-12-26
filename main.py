@@ -1572,14 +1572,63 @@ def get_cash_day_report(branch_id: int, date_str: str):
                 for real_lno in real_lnos:
                     act_text = re.sub(r"புதிய அடகு #\d+", real_lno, act_text, count=1)
 
+            g_in_val = (c_in + b_in) if (c_in + b_in) > 0 else 0.0
+            g_out_val = (c_out + b_out) if (c_out + b_out) > 0 else 0.0
+
+            # ✅ ₹0 நிகரத் தொகை (Zero-Cash Adjustment / மறு-அடகு) வருகைக்கு வரவு/பற்று தொகையைக் கணக்கிடுதல்
+            if g_in_val == 0.0 and g_out_val == 0.0 and v_id_val:
+                adj_in = 0.0
+                adj_out = 0.0
+                try:
+                    gl_rows = supabase.table("mg_gold_loans").select("loan_amount, charges_amount").eq("visit_id", v_id_val).execute().data or []
+                    for r in gl_rows:
+                        adj_out += float(r.get("loan_amount") or 0.0)
+                        adj_in += float(r.get("charges_amount") or 0.0)
+                except Exception:
+                    pass
+                try:
+                    rp_rows = supabase.table("mg_loan_repayments").select("principal_paid, interest_paid, other_charges, auction_notice_charges, discount_amount").eq("visit_id", v_id_val).execute().data or []
+                    for r in rp_rows:
+                        adj_in += (
+                            float(r.get("principal_paid") or 0.0)
+                            + float(r.get("interest_paid") or 0.0)
+                            + float(r.get("other_charges") or 0.0)
+                            + float(r.get("auction_notice_charges") or 0.0)
+                            - float(r.get("discount_amount") or 0.0)
+                        )
+                except Exception:
+                    pass
+                try:
+                    rd_rows = supabase.table("mg_rd_transactions").select("amount_paid").eq("visit_id", v_id_val).execute().data or []
+                    for r in rd_rows:
+                        adj_in += float(r.get("amount_paid") or 0.0)
+                except Exception:
+                    pass
+                try:
+                    sb_rows = supabase.table("mg_sb_transactions").select("txn_type, amount").eq("visit_id", v_id_val).execute().data or []
+                    for r in sb_rows:
+                        amt_sb = float(r.get("amount") or 0.0)
+                        if str(r.get("txn_type") or "").upper() in ("WITHDRAWAL", "WITHDRAW", "DEBIT", "DR"):
+                            adj_out += amt_sb
+                        else:
+                            adj_in += amt_sb
+                except Exception:
+                    pass
+
+                # வரவும் பற்றும் சமமாக உள்ள ₹0 வருகை என்பதால், இரு பக்கமும் துல்லியமாகக் காட்டுதல்
+                eq_val = max(adj_in, adj_out)
+                if eq_val > 0:
+                    g_in_val = eq_val
+                    g_out_val = eq_val
+
             unified_entries.append({
                 "time": t_str,
                 "visit_no": v_code,
                 "entry_type": "வணிக வருகை",
                 "party_name": c_name,
                 "activity": act_text,
-                "gross_in": (c_in + b_in) if (c_in + b_in) > 0 else 0.0,
-                "gross_out": (c_out + b_out) if (c_out + b_out) > 0 else 0.0,
+                "gross_in": g_in_val,
+                "gross_out": g_out_val,
                 "cash_change": (-c_out) if c_out > 0 else (c_in if c_in > 0 else 0.0),
                 "bank_change": (-b_out) if b_out > 0 else (b_in if b_in > 0 else 0.0),
                 "raw_time": created_t or str(v_id_val)

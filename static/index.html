@@ -3959,14 +3959,20 @@
           (e.gross_in || 0) > 0 || (e.gross_out || 0) > 0 || (e.cash_change || 0) !== 0 || (e.bank_change || 0) !== 0
         );
         tbody.innerHTML = validEntries.map((e, idx) => {
-          let cashCell = '<span style="color:#cbd5e1;">-</span>';
+          const isZeroCashAdj = (e.gross_in || 0) > 0 && (e.gross_out || 0) > 0 && (e.cash_change || 0) === 0 && (e.bank_change || 0) === 0;
+
+          let cashCell = isZeroCashAdj
+            ? `<span style="color:#64748b; font-weight:800; font-family:monospace; white-space:nowrap;">₹0.00</span>`
+            : '<span style="color:#cbd5e1;">-</span>';
           if (e.cash_change > 0) {
             cashCell = `<span style="color:#047857; font-weight:900; font-family:monospace; white-space:nowrap;">(+) ₹${e.cash_change.toLocaleString('en-IN', {minimumFractionDigits: 2})}</span>`;
           } else if (e.cash_change < 0) {
             cashCell = `<span style="color:#dc2626; font-weight:900; font-family:monospace; white-space:nowrap;">(-) ₹${Math.abs(e.cash_change).toLocaleString('en-IN', {minimumFractionDigits: 2})}</span>`;
           }
 
-          let bankCell = '<span style="color:#cbd5e1;">-</span>';
+          let bankCell = isZeroCashAdj
+            ? `<span style="color:#64748b; font-weight:800; font-family:monospace; white-space:nowrap;">₹0.00</span>`
+            : '<span style="color:#cbd5e1;">-</span>';
           if (e.bank_change !== 0) {
             const bSign = e.bank_change > 0 ? '(+) ' : '(-) ';
             const bColor = e.bank_change > 0 ? '#1d4ed8' : '#723a91';

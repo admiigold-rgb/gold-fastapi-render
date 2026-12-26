@@ -5116,7 +5116,13 @@
       const netElem = document.getElementById('cartNetTotal');
       const statusElem = document.getElementById('cartStatusText');
 
-      if (net > 0) {
+      if (Math.abs(net) < 0.01) {
+        currentDirection = "CUSTOMER_PAYABLE";
+        currentNetAbs = 0;
+        netElem.innerText = `₹ 0.00`;
+        netElem.className = "text-sm font-black text-brand-violet";
+        statusElem.innerText = "(நேர்செய்யப்பட்ட பரிவர்த்தனை — ரொக்கம்/வங்கி இல்லை)";
+      } else if (net > 0) {
         currentDirection = "COMPANY_PAYABLE";
         netElem.innerText = `₹ ${currentNetAbs.toFixed(2)}`;
         netElem.className = "text-sm font-black text-rose-600";
@@ -5167,13 +5173,17 @@
       if (!activeCustomer || activeCustomer.kyc_status !== 'VERIFIED') {
      return alert(`⚠️ KYC சரிபார்ப்பு இன்னும் முடியவில்லை (நிலை: ${activeCustomer?.kyc_status || 'PENDING'})!\nதலைமையகம் KYC-க்கு ஒப்புதல் (VERIFIED) அளித்த பிறகு மட்டுமே டினாமினேஷன் & OTP அனுப்ப முடியும்.`);
    }
-      if (!cartItems || cartItems.length === 0 || currentNetAbs <= 0) {
-        return alert("⚠️ பரிவர்த்தனை கூடையில் உருப்படிகள் இல்லை (သို့) தொகை 0 ஆக உள்ளது.");
+      if (!cartItems || cartItems.length === 0) {
+        return alert("⚠️ பரிவர்த்தனை கூடையில் உருப்படிகள் இல்லை!");
       }
       
       const sumSummary = document.getElementById('modalDirectionSummary');
       if (sumSummary) {
-        sumSummary.innerText = `நிகர தொகை: ₹${currentNetAbs.toFixed(2)} (${currentDirection === 'COMPANY_PAYABLE' ? 'நாம் கொடுக்க வேண்டியது' : 'நாம் பெறுவது'})`;
+        if (Math.round(currentNetAbs || 0) === 0) {
+          sumSummary.innerText = `நிகர தொகை: ₹0.00 (நேர்செய்யப்பட்ட பரிவர்த்தனை — ரொக்கம்/வங்கி இல்லை)`;
+        } else {
+          sumSummary.innerText = `நிகர தொகை: ₹${currentNetAbs.toFixed(2)} (${currentDirection === 'COMPANY_PAYABLE' ? 'நாம் கொடுக்க வேண்டியது' : 'நாம் பெறுவது'})`;
+        }
       }
       
       if (typeof updateDenomTitle === 'function') {

@@ -10725,6 +10725,9 @@ async function submitDirectorTransaction() {
   }
 }
 
+window._directorCurrentPage = 1;
+window._directorPageSize = 10;
+
 async function loadDirectorTransactions() {
   const user = _getDirectorActiveUser() || {};
   const flags = _getDirectorAccessFlags(user);
@@ -10737,13 +10740,24 @@ async function loadDirectorTransactions() {
   const res = await fetch(`/api/director/transactions?branch_id=0&status=${st}&from_date=${fDt}&to_date=${tDt}&staff_id=${user.id}&t=${Date.now()}`);
   const out = await res.json();
   if (!res.ok) return alert('❌ பிழை: ' + (out.detail || 'தரவு பெற முடியவில்லை'));
-  const rows = out.data || [];
-  window._directorRowsCache = rows;
+
+  window._directorRowsCache = out.data || [];
+  window._directorCurrentPage = 1;
 
   const s = out.summary || {};
   document.getElementById('dirKpiIn').innerText = `₹ ${Number(s.total_invested || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
   document.getElementById('dirKpiOut').innerText = `₹ ${Number(s.total_withdrawn || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
   document.getElementById('dirKpiNet').innerText = `₹ ${Number(s.net_balance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+
+  renderDirectorLedgerPage(1);
+}
+
+function renderDirectorLedgerPage(page) {
+  const rows = window._directorRowsCache || [];
+  const pageSize = window._directorPageSize || 10;
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  window._directorCurrentPage = safePage;
 
   const typeLabels = {
     OWNER_CASH_IN: '💵 கிளை ரொக்க உள்ளீடு',
@@ -10753,22 +10767,40 @@ async function loadDirectorTransactions() {
   };
 
   const tbody = document.getElementById('directorLedgerTbody');
+  if (!tbody) return;
   tbody.innerHTML = '';
+
+  let pager = document.getElementById('directorPaginationBar');
+  const tableWrap = document.getElementById('dirLedgerTableWrap');
+  if (!pager && tableWrap && tableWrap.parentElement) {
+    pager = document.createElement('div');
+    pager.id = 'directorPaginationBar';
+    pager.style.cssText = 'display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 4px 2px 4px;font-size:12px;';
+    tableWrap.insertAdjacentElement('afterend', pager);
+  }
+
   if (!rows.length) {
     tbody.innerHTML = '<tr><td colspan="8" class="p-4 text-center text-slate-400">பதிவுகள் எதுவும் இல்லை.</td></tr>';
+    if (pager) pager.innerHTML = '';
     return;
   }
 
-  rows.forEach(r => {
+  const startIdx = (safePage - 1) * pageSize;
+  const pageRows = rows.slice(startIdx, startIdx + pageSize);
+
+  pageRows.forEach(r => {
     const isIn = r.txn_type === 'OWNER_CASH_IN' || r.txn_type === 'OWNER_BANK_IN';
     const amtStr = `₹ ${Number(r.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
     const place = r.txn_type.includes('BANK') ? r.bank_label : r.branch_name;
-    let actionHtml = `<span class="px-2 py-0.5 rounded font-bold text-[10px] ${r.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">${r.status}</span>`;
+
+    let actionHtml = r.status === 'APPROVED'
+      ? `<span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:6px;font-weight:800;font-size:10px;">APPROVED</span>`
+      : `<span style="background:#fee2e2;color:#991b1b;padding:2px 8px;border-radius:6px;font-weight:800;font-size:10px;">${r.status}</span>`;
 
     if (r.status === 'PENDING') {
       actionHtml = `
-        <button type="button" onclick="decideDirectorTxn(${r.id}, 'APPROVE')" class="px-2 py-0.5 bg-emerald-600 text-white rounded font-bold text-[10px] mr-1 cursor-pointer">✔ Approve</button>
-        <button type="button" onclick="decideDirectorTxn(${r.id}, 'REJECT')" class="px-2 py-0.5 bg-rose-600 text-white rounded font-bold text-[10px] cursor-pointer">✕ Reject</button>
+        <button type="button" onclick="decideDirectorTxn(${r.id}, 'APPROVE')" style="background-color:#059669;color:#ffffff;border:none;padding:4px 9px;border-radius:6px;font-weight:800;font-size:11px;margin-right:4px;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,0.2);">✔ Approve</button>
+        <button type="button" onclick="decideDirectorTxn(${r.id}, 'REJECT')" style="background-color:#dc2626;color:#ffffff;border:none;padding:4px 9px;border-radius:6px;font-weight:800;font-size:11px;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,0.2);">✕ Reject</button>
       `;
     }
 
@@ -10785,6 +10817,27 @@ async function loadDirectorTransactions() {
     `;
     tbody.appendChild(tr);
   });
+
+  if (pager) {
+    const endIdx = Math.min(startIdx + pageSize, rows.length);
+    const prevDisabled = safePage <= 1;
+    const nextDisabled = safePage >= totalPages;
+    pager.innerHTML = `
+      <div style="color:#475569;font-weight:700;">
+        காண்பிப்பது: <b>${startIdx + 1} – ${endIdx}</b> / மொத்தம் <b>${rows.length}</b> பதிவுகள் (பக்கம் ${safePage} / ${totalPages})
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button type="button" ${prevDisabled ? 'disabled' : ''} onclick="renderDirectorLedgerPage(${safePage - 1})"
+          style="padding:5px 12px;border-radius:8px;font-weight:800;border:1px solid #cbd5e1;background:${prevDisabled ? '#f1f5f9' : '#723a91'};color:${prevDisabled ? '#94a3b8' : '#ffffff'};cursor:${prevDisabled ? 'not-allowed' : 'pointer'};">
+          ⬅️ முந்தைய 10
+        </button>
+        <button type="button" ${nextDisabled ? 'disabled' : ''} onclick="renderDirectorLedgerPage(${safePage + 1})"
+          style="padding:5px 12px;border-radius:8px;font-weight:800;border:1px solid #cbd5e1;background:${nextDisabled ? '#f1f5f9' : '#723a91'};color:${nextDisabled ? '#94a3b8' : '#ffffff'};cursor:${nextDisabled ? 'not-allowed' : 'pointer'};">
+          அடுத்த 10 ➡️
+        </button>
+      </div>
+    `;
+  }
 }
 
 async function decideDirectorTxn(id, action) {

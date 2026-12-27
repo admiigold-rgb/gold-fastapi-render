@@ -10466,18 +10466,22 @@ function openDirectorLedgerModal(forceMode) {
   if (!modal) {
     modal = document.createElement('div');
     modal.id = 'directorLedgerModal';
-    modal.className = 'fixed inset-0 bg-slate-900/75 backdrop-blur-sm hidden items-center justify-center z-[9998] p-3 overflow-y-auto';
+    modal.className = 'fixed inset-0 bg-slate-900/75 backdrop-blur-sm hidden z-[9998]';
+    modal.style.cssText = 'position:fixed;inset:0;padding:16px;align-items:flex-start;justify-content:center;overflow-y:auto;';
+    modal.onclick = (e) => {
+      if (e.target === modal) modal.classList.add('hidden');
+    };
     modal.innerHTML = `
-      <div id="directorModalCard" class="bg-white w-full max-w-5xl rounded-2xl shadow-2xl border-2 border-amber-400 overflow-hidden my-4">
-        <div class="bg-gradient-to-r from-purple-900 to-purple-800 text-white px-5 py-3.5 flex justify-between items-center">
+      <div id="directorModalCard" class="bg-white w-full max-w-5xl rounded-2xl shadow-2xl border-2 border-amber-400 overflow-hidden" style="max-height:92vh;display:flex;flex-direction:column;margin:auto;">
+        <div class="bg-gradient-to-r from-purple-900 to-purple-800 text-white px-5 py-3.5 flex justify-between items-center" style="flex-shrink:0;">
           <div>
             <h3 id="dirModalTitle" class="font-black text-base text-amber-300">👑 Director A/C — உரிமையாளர் / இயக்குநர் வரவு-பற்று பேரேடு</h3>
             <p id="dirModalSubtitle" class="text-[11px] text-purple-200">கிளை ரொக்க உள்ளீடு/எடுப்பு & நிறுவன வங்கிப் பரிவர்த்தனைகள்</p>
           </div>
-          <button type="button" onclick="document.getElementById('directorLedgerModal').classList.add('hidden')" class="bg-white/20 hover:bg-white/30 text-white px-3 py-1 rounded-lg font-bold cursor-pointer">✕</button>
+          <button type="button" onclick="document.getElementById('directorLedgerModal').classList.add('hidden')" style="background:#dc2626;color:#ffffff;border:none;padding:6px 12px;border-radius:8px;font-weight:900;cursor:pointer;">✕ மூடு</button>
         </div>
 
-        <div class="p-4 space-y-4 max-h-[84vh] overflow-y-auto">
+        <div class="p-4 space-y-4" style="overflow-y:auto;flex:1;min-height:0;">
           <div id="dirKpiSection" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
               <div class="text-[11px] font-bold text-emerald-700">மொத்த உள்ளீடு (Director Credit / IN)</div>

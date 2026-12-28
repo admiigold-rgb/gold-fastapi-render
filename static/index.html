@@ -14694,6 +14694,65 @@
     setTimeout(() => win.print(), 300);
   }
 </script>
+  <script>
+// 🔒 மொபைல் + Desktop Site பாதுகாப்பு: MD / HQ Admin தவிர மற்றவர்களைப் பூட்டுதல்
+(function enforceStrictMobileHrmsLock() {
+  function isRealMobileDevice() {
+    const ua = navigator.userAgent || '';
+    const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+    const hasTouch = (navigator.maxTouchPoints || 0) > 0;
+    const isCoarsePointer = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const minPhysScreen = Math.min(window.screen?.width || 9999, window.screen?.height || 9999);
+    const isSmallViewport = window.innerWidth <= 820;
+
+    // Desktop site ஆன் செய்தாலும் Touch + சிறிய திரை மூலம் மொபைலைத் துல்லியமாகக் கண்டறியும்
+    return isMobileUA || isSmallViewport || (hasTouch && isCoarsePointer && minPhysScreen <= 900);
+  }
+
+  function getActiveUserObj() {
+    try {
+      if (typeof currentUser !== 'undefined' && currentUser && currentUser.id) return currentUser;
+    } catch (e) {}
+    if (window.currentUser && window.currentUser.id) return window.currentUser;
+    return null;
+  }
+
+  function isAdminOrMd(user) {
+    if (!user) return false;
+    const role = String(user.role_key || user.role || '').toUpperCase();
+    const perms = user.permissions || {};
+    return ['MD', 'CEO', 'HQ_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(role) || Boolean(perms.can_manage_users);
+  }
+
+  // 1. ஒவ்வொரு API கோரிக்கையிலும் சாதன & பதவி விவரங்களை main.py சர்வருக்கு அனுப்புதல்
+  const origFetch = window.fetch;
+  window.fetch = function(input, init) {
+    const urlStr = typeof input === 'string' ? input : (input?.url || '');
+    if (urlStr.startsWith('/api/')) {
+      const user = getActiveUserObj();
+      const headers = new Headers((init && init.headers) || {});
+      headers.set('X-Device-Mobile', isRealMobileDevice() ? '1' : '0');
+      if (user) {
+        headers.set('X-Staff-Role', String(user.role_key || user.role || 'STAFF').toUpperCase());
+        headers.set('X-Can-Manage-Users', user.permissions?.can_manage_users ? '1' : '0');
+      }
+      init = Object.assign({}, init, { headers });
+    }
+    return origFetch.call(this, input, init);
+  };
+
+  // 2. மொபைலில் (Desktop site ஆன் செய்திருந்தாலும்) MD / Admin அல்லாதவர்களை உடனே /hrms-க்குத் திருப்புதல்
+  function checkAndRedirect() {
+    if (!isRealMobileDevice()) return;
+    const user = getActiveUserObj();
+    if (user && user.id && !isAdminOrMd(user)) {
+      window.location.replace('/hrms');
+    }
+  }
+
+  setInterval(checkAndRedirect, 800);
+})();
+</script>
 </body>
   <script src="/static/js/hq_extra_modules.js?v=24"></script>
 </html>

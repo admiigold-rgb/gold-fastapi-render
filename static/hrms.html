@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Muthusise Gold — HRMS (வருகை, விடுப்பு & மாதச் சம்பளம்)</title>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Muthusise HRMS" />
+  <meta name="theme-color" content="#723a91" />
   <style>
     :root {
       --brand-purple: #723a91;
@@ -77,7 +81,8 @@
         <button type="button" id="tabBtn_PAYROLL" onclick="switchHrmsTab('PAYROLL')" class="hidden px-3 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">💰 மாதச் சம்பளம்</button>
         <button type="button" id="tabBtn_STAFF" onclick="switchHrmsTab('STAFF')" class="hidden px-3 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">👥 பணியாளர் HR</button>
         <button type="button" id="tabBtn_GPS" onclick="switchHrmsTab('GPS')" class="hidden px-3 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">📍 கிளை GPS</button>
-        <a href="/" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow">⬅ முகப்பு</a>
+        <a href="/" id="btnBackToHome" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow">⬅ முகப்பு</a>
+        <button type="button" onclick="hrmsLogout()" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-900 text-yellow-300 border border-yellow-400 shadow cursor-pointer">🚪 Logout</button>
       </div>
     </div>
   </header>
@@ -1628,6 +1633,22 @@
       alert(res.ok ? out.message : ('❌ ' + (out.detail || 'பிழை')));
     }
 
+    function isMobileHrmsDevice() {
+      const ua = navigator.userAgent || '';
+      const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+      const hasTouch = (navigator.maxTouchPoints || 0) > 0;
+      const isCoarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      const minScreen = Math.min(window.screen?.width || 9999, window.screen?.height || 9999);
+      return isMobileUA || window.innerWidth <= 820 || (hasTouch && isCoarse && minScreen <= 900);
+    }
+
+    function hrmsLogout() {
+      if (!confirm('வெளியேற (Logout) விரும்புகிறீர்களா?')) return;
+      localStorage.removeItem('gold_app_user');
+      sessionStorage.removeItem('gold_app_user');
+      window.location.replace('/?logout=' + Date.now());
+    }
+
     window.onload = async function() {
       currentUser = getLoggedUser();
       if (!currentUser || !currentUser.id) { alert('முதலில் உள்நுழையவும்!'); window.location.href = '/'; return; }
@@ -1638,6 +1659,10 @@
       const isHr = isHrStaff(currentUser);
 
       const badge = document.getElementById('hdrRoleBadge');
+      // 🔒 மொபைலில் MD / Admin தவிர மற்ற பணியாளர்களுக்கு '⬅ முகப்பு' பட்டனை மறைத்தல்
+      if (isMobileHrmsDevice() && !isAdm) {
+        document.getElementById('btnBackToHome')?.remove();
+      }
       if (isAdm) badge.innerText = '👑 Admin (MD)';
       else if (isHr) badge.innerText = '🛡️ HR Staff';
       else badge.innerText = '👤 Staff';

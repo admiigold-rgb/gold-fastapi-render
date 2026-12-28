@@ -120,6 +120,49 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
+# 🔒 மொபைல் சாதனத்தில் MD / Admin தவிர மற்ற பணியாளர்களுக்கு நகைக்கடன் & கணக்கு API-களைப் பூட்டுதல்
+@app.middleware("http")
+async def block_mobile_non_hrms_apis(request: Request, call_next):
+    path = request.url.path or ""
+
+    allowed_prefixes = (
+        "/hrms",
+        "/static",
+        "/api/login",
+        "/api/auth",
+        "/api/otp/login",
+        "/api/hrms",
+        "/api/attendance",
+        "/api/leave",
+        "/api/staff/login",
+    )
+    if not path.startswith("/api/") or path.startswith(allowed_prefixes):
+        return await call_next(request)
+
+    ua = (request.headers.get("user-agent") or "").lower()
+    ch_mobile = (request.headers.get("sec-ch-ua-mobile") or "").strip()
+    x_mobile = (request.headers.get("x-device-mobile") or "").strip()
+
+    is_mobile_ua = any(k in ua for k in ("android", "iphone", "ipad", "ipod", "mobile", "webos", "blackberry"))
+    is_mobile = is_mobile_ua or (ch_mobile == "?1") or (x_mobile == "1")
+
+    staff_role = (request.headers.get("x-staff-role") or "").strip().upper()
+    can_manage = (request.headers.get("x-can-manage-users") or "").strip() == "1"
+    is_admin_or_md = (staff_role in {"MD", "CEO", "HQ_ADMIN", "SUPER_ADMIN", "ADMIN"}) or can_manage
+
+    if is_mobile and not is_admin_or_md:
+        return JSONResponse(
+            status_code=403,
+            content={
+                "detail": "🚫 மொபைலில் HRMS (வருகை/விடுப்பு) மட்டும் அனுமதிக்கப்படும். நகைக்கடன் மற்றும் கணக்குப் பக்கங்கள் கிளைக் கணினியில் மட்டுமே இயங்கும்."
+            },
+        )
+
+    return await call_next(request)
+
 if os.path.exists("static"):
     app.mount("/static", StaticFiles(directory="static"), name="static")
 
@@ -851,6 +894,10 @@ def serve_ui():
                 "Expires": "0",
             },
         )
+
+@app.get("/hrms")
+def serve_mobile_hrms():
+    return FileResponse("static/hrms.html")
 
 @app.get("/rms")
 def serve_rms_page():

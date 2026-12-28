@@ -5242,12 +5242,12 @@
     async function openCheckoutModal(defaultMode = null) {
       if (typeof setCheckoutFinalStepFreeze === 'function') setCheckoutFinalStepFreeze(false);
       if (!activeCustomer || activeCustomer.kyc_status !== 'VERIFIED') {
-     return alert(`⚠️ KYC சரிபார்ப்பு இன்னும் முடியவில்லை (நிலை: ${activeCustomer?.kyc_status || 'PENDING'})!\nதலைமையகம் KYC-க்கு ஒப்புதல் (VERIFIED) அளித்த பிறகு மட்டுமே டினாமினேஷன் & OTP அனுப்ப முடியும்.`);
-   }
+        return alert(`⚠️ KYC சரிபார்ப்பு இன்னும் முடியவில்லை (நிலை: ${activeCustomer?.kyc_status || 'PENDING'})!\nதலைமையகம் KYC-க்கு ஒப்புதல் (VERIFIED) அளித்த பிறகு மட்டுமே டினாமினேஷன் & OTP அனுப்ப முடியும்.`);
+      }
       if (!cartItems || cartItems.length === 0) {
         return alert("⚠️ பரிவர்த்தனை கூடையில் உருப்படிகள் இல்லை!");
       }
-      
+
       const sumSummary = document.getElementById('modalDirectionSummary');
       if (sumSummary) {
         if (Math.round(currentNetAbs || 0) === 0) {
@@ -5256,7 +5256,7 @@
           sumSummary.innerText = `நிகர தொகை: ₹${currentNetAbs.toFixed(2)} (${currentDirection === 'COMPANY_PAYABLE' ? 'நாம் கொடுக்க வேண்டியது' : 'நாம் பெறுவது'})`;
         }
       }
-      
+
       if (typeof updateDenomTitle === 'function') {
         updateDenomTitle();
       }
@@ -5264,7 +5264,11 @@
       const btnOtp = document.getElementById('btn_send_otp');
       const btnExempt = document.getElementById('btnExemptOtpTrigger');
 
-      // 1. முதலில் இயல்பு நிலைக்கு அமைத்தல்
+      // 1. இயல்பு நிலைக்கு அமைத்தல்
+      ['btn_cash', 'btn_bank', 'btn_split'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = false;
+      });
       if (btnExempt) btnExempt.classList.remove('hidden');
       if (btnOtp) {
         btnOtp.innerText = "SMS OTP அனுப்பு 📲";
@@ -5279,13 +5283,17 @@
         if (el) el.value = 0;
       });
 
-      // வங்கி ஒப்புதல் இருந்தால், பட்டன் மாறும் முன்பே நேரடி நிலையைச் சரிபார்த்தல்
-      if (window.currentActiveBankTransferId && window.currentActiveBankStatus !== 'APPROVED') {
+      // வங்கி ஒப்புதல் இருந்தால், நேரடி நிலை மற்றும் அங்கீகரிக்கப்பட்ட வங்கித் தொகையைச் சரிபார்த்தல்
+      if (window.currentActiveBankTransferId) {
         try {
           const btChk = await fetch(`/api/bank/transfer-status/${window.currentActiveBankTransferId}?t=${Date.now()}`);
           if (btChk.ok) {
             const btJson = await btChk.json();
             const btSt = String(btJson.transfer_status || '').toUpperCase();
+            const btAmt = parseFloat(btJson.amount ?? btJson.data?.amount ?? 0) || 0;
+            if (btAmt > 0) {
+              window.currentActiveApprovedBankAmount = btAmt;
+            }
             if (btSt === 'APPROVED') {
               window.currentActiveBankStatus = 'APPROVED';
               if (window.currentActiveExemptionStatus === 'WAITING_BANK_HQ') {
@@ -5294,6 +5302,7 @@
               saveActiveSessionToStorage();
             } else if (btSt === 'REJECTED') {
               window.currentActiveBankStatus = 'REJECTED';
+              window.currentActiveApprovedBankAmount = 0;
               if (window.currentActiveExemptionStatus === 'WAITING_BANK_HQ' || window.currentActiveExemptionStatus === 'BANK_APPROVED') {
                 window.currentActiveExemptionStatus = 'NONE';
               }
@@ -5302,62 +5311,71 @@
           }
         } catch (e) {}
       }
-      
-      const modeToSet = defaultMode || selectedMode || 'FULL_CASH';
+
+      // 🔒 HQ ஒப்புதல் அளித்த வங்கித் தொகை இருந்தால், அதை அப்படியே தக்கவைத்தல்
+      let modeToSet = defaultMode || selectedMode || 'FULL_CASH';
+      if (window.currentActiveBankStatus === 'APPROVED' && (window.currentActiveApprovedBankAmount || 0) > 0) {
+        const lockedBank = Math.min(currentNetAbs, Number(window.currentActiveApprovedBankAmount));
+        const lockedCash = Math.max(0, currentNetAbs - lockedBank);
+        modeToSet = lockedCash > 0.01 ? 'SPLIT' : 'FULL_BANK';
+      }
+
       if (typeof setPaymentMode === 'function') {
         setPaymentMode(modeToSet);
       }
-      
-    // 3. சாளரத்தை (Modal) உடனடியாகத் திறத்தல்
-    const modalEl = document.getElementById('checkoutModal');
-    if (modalEl) {
-      modalEl.classList.remove('hidden');
-      modalEl.style.display = 'flex';
+
+      // 3. சாளரத்தை (Modal) உடனடியாகத் திறத்தல்
+      const modalEl = document.getElementById('checkoutModal');
+      if (modalEl) {
+        modalEl.classList.remove('hidden');
+        modalEl.style.display = 'flex';
+      }
+
+      // 4. இந்த வருகைக்கு உண்மையிலேயே HQ OTP விலக்கு (otp_exempted) கிடைத்துள்ளதா என மட்டும் சரிபார்த்தல்
+      let isAlreadyApproved = false;
+
+      if (activeVisitId) {
+        try {
+          const res = await fetch(`/api/otp/exemption-status?visit_id=${activeVisitId}&t=${Date.now()}`);
+          const data = await res.json();
+          if (data.data?.otp_exempted === true) {
+            isAlreadyApproved = true;
+            window.currentActiveExemptionStatus = 'APPROVED';
+            saveActiveSessionToStorage();
+          } else if (window.currentActiveExemptionStatus === 'APPROVED') {
+            window.currentActiveExemptionStatus = 'NONE';
+            saveActiveSessionToStorage();
+          }
+        } catch(e) {}
+      }
+
+      // 5. உண்மையான OTP விலக்கு இருந்தால் மட்டும் நிறைவு பட்டன்
+      const bValAfter = parseFloat(document.getElementById('pay_bank')?.value) || 0;
+      if (isAlreadyApproved && !(bValAfter > 0 && window.currentActiveBankStatus !== 'APPROVED')) {
+        if (btnExempt) btnExempt.classList.add('hidden');
+        if (btnOtp) {
+          btnOtp.innerText = "✓ ஒப்புதலுடன் நிறைவு செய் (Complete)";
+          btnOtp.style.backgroundColor = "#059669";
+          btnOtp.style.color = "#ffffff";
+          btnOtp.className = "px-5 py-2.5 rounded-xl text-xs font-black shadow-md cursor-pointer";
+          btnOtp.onclick = () => {
+            if (!validatePaymentAndDenomMatch()) return;
+            closeCheckoutModal();
+            confirmSettleWithOtp(true);
+          };
+        }
+      } else if (typeof toggleBankSections === 'function') {
+        toggleBankSections();
+      }
+
+      // 🔒 வங்கி ஒப்புதல் APPROVED ஆன கணக்குகளுக்குத் தொகையைப் பூட்டுதல்
+      if (window.currentActiveBankStatus === 'APPROVED') {
+        if (typeof setCheckoutFinalStepFreeze === 'function') {
+          setCheckoutFinalStepFreeze(true);
+        }
+      }
     }
 
-    // 4. இந்த வருகைக்கு உண்மையிலேயே HQ OTP விலக்கு (otp_exempted) கிடைத்துள்ளதா என மட்டும் சரிபார்த்தல்
-    let isAlreadyApproved = false;
-  
-    if (activeVisitId) {
-      try {
-        const res = await fetch(`/api/otp/exemption-status?visit_id=${activeVisitId}&t=${Date.now()}`);
-        const data = await res.json();
-        if (data.data?.otp_exempted === true) {
-          isAlreadyApproved = true;
-          window.currentActiveExemptionStatus = 'APPROVED';
-          saveActiveSessionToStorage();
-        } else if (window.currentActiveExemptionStatus === 'APPROVED') {
-          window.currentActiveExemptionStatus = 'NONE';
-          saveActiveSessionToStorage();
-        }
-      } catch(e) {}
-    }
-  
-    // 5. உண்மையான OTP விலக்கு இருந்தால் மட்டும் நிறைவு பட்டன்; தள்ளுபடிக்கு வழக்கமான OTP பக்கம் வரும்
-    const bValAfter = parseFloat(document.getElementById('pay_bank')?.value) || 0;
-    if (isAlreadyApproved && !(bValAfter > 0 && window.currentActiveBankStatus !== 'APPROVED')) {
-      if (btnExempt) btnExempt.classList.add('hidden');
-      if (btnOtp) {
-        btnOtp.innerText = "✓ ஒப்புதலுடன் நிறைவு செய் (Complete)";
-        btnOtp.style.backgroundColor = "#059669";
-        btnOtp.style.color = "#ffffff";
-        btnOtp.className = "px-5 py-2.5 rounded-xl text-xs font-black shadow-md cursor-pointer";
-        btnOtp.onclick = () => {
-          if (!validatePaymentAndDenomMatch()) return;
-          closeCheckoutModal();
-          confirmSettleWithOtp(true);
-        };
-      }
-    } else if (typeof toggleBankSections === 'function') {
-      toggleBankSections();
-    }
-    // 🔒 வங்கி ஒப்புதல் உண்மையாகவே APPROVED ஆன கணக்குகளுக்கு மட்டுமே ஃப்ரீஸ் தொடருதல்
-    if (window.currentActiveBankStatus === 'APPROVED') {
-      if (typeof setCheckoutFinalStepFreeze === 'function') {
-        setCheckoutFinalStepFreeze(true);
-      }
-    }
-  }
     function setPaymentMode(mode) {
       selectedMode = mode;
       const bCash = document.getElementById('btn_cash');
@@ -5375,15 +5393,33 @@
       const pCash = document.getElementById('pay_cash');
       const pBank = document.getElementById('pay_bank');
 
-      if (mode === 'FULL_CASH') {
-        pCash.value = currentNetAbs; pBank.value = 0;
-        pCash.readOnly = true; pBank.readOnly = true;
+      // 🔒 HQ ஒப்புதல் அளித்த வங்கித் தொகை இருந்தால் 50/50 ஆக்காமல் அப்படியே பூட்டி வைத்தல்
+      if (window.currentActiveBankStatus === 'APPROVED' && (window.currentActiveApprovedBankAmount || 0) > 0) {
+        const lockedBank = Math.min(currentNetAbs, Number(window.currentActiveApprovedBankAmount));
+        const lockedCash = Math.max(0, currentNetAbs - lockedBank);
+        pBank.value = lockedBank.toFixed(2);
+        pCash.value = lockedCash.toFixed(2);
+        pCash.readOnly = true;
+        pBank.readOnly = true;
+        bCash.disabled = true;
+        bBank.disabled = true;
+        bSplit.disabled = true;
+      } else if (mode === 'FULL_CASH') {
+        pCash.value = currentNetAbs.toFixed(2);
+        pBank.value = '0.00';
+        pCash.readOnly = true;
+        pBank.readOnly = true;
       } else if (mode === 'FULL_BANK') {
-        pCash.value = 0; pBank.value = currentNetAbs;
-        pCash.readOnly = true; pBank.readOnly = true;
+        pCash.value = '0.00';
+        pBank.value = currentNetAbs.toFixed(2);
+        pCash.readOnly = true;
+        pBank.readOnly = true;
       } else {
-        pCash.value = (currentNetAbs / 2).toFixed(2); pBank.value = (currentNetAbs / 2).toFixed(2);
-        pCash.readOnly = false; pBank.readOnly = false;
+        // ✅ பகுதி ரொக்கம் + வங்கி: வங்கி 0, ரொக்கம் முழுத் தொகை (வங்கித் தொகை அடித்தால் ரொக்கம் தானாகக் குறையும்)
+        pBank.value = '0';
+        pCash.value = currentNetAbs.toFixed(2);
+        pCash.readOnly = false;
+        pBank.readOnly = false;
       }
       toggleBankSections();
       calcDenom();
@@ -5391,12 +5427,17 @@
 
     function onAmountChanged(source) {
       if (selectedMode !== 'SPLIT') return;
+      if (window.currentActiveBankStatus === 'APPROVED') return;
       const pCash = document.getElementById('pay_cash');
       const pBank = document.getElementById('pay_bank');
       if (source === 'cash') {
-        pBank.value = Math.max(0, currentNetAbs - (parseFloat(pCash.value) || 0)).toFixed(2);
+        let c = parseFloat(pCash.value) || 0;
+        if (c > currentNetAbs) { c = currentNetAbs; pCash.value = c.toFixed(2); }
+        pBank.value = Math.max(0, currentNetAbs - c).toFixed(2);
       } else {
-        pCash.value = Math.max(0, currentNetAbs - (parseFloat(pBank.value) || 0)).toFixed(2);
+        let b = parseFloat(pBank.value) || 0;
+        if (b > currentNetAbs) { b = currentNetAbs; pBank.value = b.toFixed(2); }
+        pCash.value = Math.max(0, currentNetAbs - b).toFixed(2);
       }
       toggleBankSections();
       calcDenom();
@@ -5419,7 +5460,6 @@
       }
       denomSec.className = cVal > 0 ? "space-y-2 border-t border-purple-100 pt-2 text-xs" : "hidden";
 
-      // 🏦 வங்கித் தொகை > 0 இருந்தால், முதலில் வங்கி ஒப்புதலுக்கு அனுப்பும் பொத்தானைக் காட்டுதல்
       const btnOtp = document.getElementById('btn_send_otp');
       const btnExempt = document.getElementById('btnExemptOtpTrigger');
       if (!btnOtp) return;
@@ -5456,7 +5496,10 @@
       }
       if (!validatePaymentAndDenomMatch()) return;
 
+      const cVal = parseFloat(document.getElementById('pay_cash').value) || 0;
       const bVal = parseFloat(document.getElementById('pay_bank').value) || 0;
+      if (bVal <= 0) return alert("⚠️ சரியான வங்கித் தொகையை உள்ளிடவும்!");
+
       const branchId = parseInt(document.getElementById('active_branch_id')?.value) || 1;
       let payload = {
         customer_id: activeCustomer.id,
@@ -5511,6 +5554,16 @@
         };
       }
 
+      // ✅ தலைமையகத்திற்கு அனுப்பும் முன் தொகை உறுதிப்படுத்தல் பாப்-அப்
+      const confirmMsg =
+        `🔎 வங்கி வரவு/பட்டுவாடா சரிபார்ப்பிற்கு அனுப்பும் முன் உறுதிப்படுத்தவும்:\n\n` +
+        `🏦 வங்கித் தொகை: ₹ ${bVal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}\n` +
+        `💵 ரொக்கத் தொகை: ₹ ${cVal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}\n` +
+        `────────────────────────\n` +
+        `💰 மொத்த நிகரத் தொகை: ₹ ${currentNetAbs.toLocaleString('en-IN', { minimumFractionDigits: 2 })}\n\n` +
+        `இந்தத் தொகை விபரம் சரிதானா? (ஆம் எனில் OK அழுத்தவும்)`;
+      if (!confirm(confirmMsg)) return;
+
       const btn = document.getElementById('btn_send_otp');
       btn.innerText = "தலைமையகத்திற்கு அனுப்பப்படுகிறது...";
       btn.disabled = true;
@@ -5527,6 +5580,7 @@
         if (res.ok && data.data && data.data[0]) {
           window.currentActiveBankTransferId = data.data[0].id;
           window.currentActiveBankStatus = "PENDING";
+          window.currentActiveApprovedBankAmount = bVal;
           alert("✅ " + data.message + "\nதலைமையகம் வங்கிப் பரிவர்த்தனைக்கு ஒப்புதல் அளித்த பின்பே OTP அனுப்ப முடியும். கணக்கு Auto-Hold செய்யப்படுகிறது.");
           closeCheckoutModal();
           await holdCurrentCustomerDraft("WAITING_BANK_HQ");
@@ -5540,7 +5594,6 @@
         toggleBankSections();
       }
     }
-
     function togglePayoutFields() {
       const mode = document.getElementById('payout_mode').value;
       if (mode === 'BANK_TRANSFER') {

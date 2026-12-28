@@ -14812,6 +14812,61 @@
   setInterval(checkAndRedirect, 800);
 })();
 </script>
+
+  <script>
+// 📸 அனைத்து நகைப் படங்கள் & ஆவணப் படங்களைத் தானாகவே அளவு குறைத்து (Auto-Compress) சேமித்தல்
+window.readFileAsBase64 = function(inputOrFile) {
+  return new Promise((resolve) => {
+    const file = (inputOrFile && inputOrFile.files) ? inputOrFile.files[0] : inputOrFile;
+    if (!file) return resolve(null);
+
+    // படம் அல்லாத கோப்பு (எ.கா: PDF) என்றால் அப்படியே படித்தல்
+    if (!String(file.type || '').startsWith('image/')) {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = () => resolve(null);
+      r.readAsDataURL(file);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+      const img = new Image();
+      img.onload = function() {
+        const MAX_DIM = 1024; // தெளிவு குறையாத அதிகபட்ச அளவு
+        let w = img.width;
+        let h = img.height;
+
+        if (w > MAX_DIM || h > MAX_DIM) {
+          if (w > h) {
+            h = Math.round((h * MAX_DIM) / w);
+            w = MAX_DIM;
+          } else {
+            w = Math.round((w * MAX_DIM) / h);
+            h = MAX_DIM;
+          }
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+
+        // 0.72 தரத்தில் JPEG ஆகச் சுருக்குதல் (~80KB - 150KB)
+        const compressedBase64 = canvas.toDataURL('image/jpeg', 0.72);
+        resolve(compressedBase64);
+      };
+      img.onerror = () => resolve(ev.target.result);
+      img.src = ev.target.result;
+    };
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
+  });
+};
+</script>
 </body>
   <script src="/static/js/hq_extra_modules.js?v=24"></script>
 </html>

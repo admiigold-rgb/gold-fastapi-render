@@ -13956,6 +13956,53 @@ def _haversine_meters(lat1, lon1, lat2, lon2):
 def serve_hrms_page():
     return FileResponse("static/hrms.html")
 
+@app.get("/api/hrms/attendance/report")
+def hrms_attendance_report(
+    date: str = "",
+    branch_id: str = "ALL",
+    staff_id: str = "ALL",
+):
+    """நாள், கிளை, பணியாளர் வாரியாக விரிவான வருகை அறிக்கை."""
+    try:
+        q = supabase.table("hr_attendance").select("*")
+        if date:
+            q = q.eq("att_date", date.strip()[:10])
+        rows = q.order("id", desc=True).limit(500).execute().data or []
+
+        staff_rows = supabase.table("mg_staff_users").select("id, full_name, emp_code, branch_id").execute().data or []
+        br_rows = supabase.table("mg_branches").select("id, branch_name").execute().data or []
+
+        s_map = {int(s["id"]): s for s in staff_rows if s.get("id") is not None}
+        b_map = {int(b["id"]): b.get("branch_name") or "-" for b in br_rows if b.get("id") is not None}
+
+        result = []
+        for r in rows:
+            sid = int(r["staff_id"]) if r.get("staff_id") is not None else 0
+            st = s_map.get(sid, {})
+            bid = int(r.get("branch_id") or st.get("branch_id") or 0)
+
+            if branch_id and branch_id != "ALL" and str(bid) != str(branch_id):
+                continue
+            if staff_id and staff_id != "ALL" and str(sid) != str(staff_id):
+                continue
+
+            result.append({
+                "att_date": r.get("att_date"),
+                "branch_name": b_map.get(bid, "-"),
+                "staff_name": st.get("full_name") or f"Staff #{sid}",
+                "check_in_time": r.get("check_in_time"),
+                "check_out_time": r.get("check_out_time"),
+                "is_late": r.get("is_late"),
+                "late_minutes": r.get("late_minutes"),
+                "check_in_distance_m": r.get("check_in_distance_m"),
+                "check_in_photo_url": r.get("check_in_photo_url"),
+                "check_in_inside_fence": r.get("check_in_inside_fence"),
+            })
+
+        return {"status": "success", "data": result}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"வருகை அறிக்கை பிழை: {str(e)}")
+
 @app.get("/api/hrms/init-data")
 def hrms_get_init_data():
     """பணியாளர்கள், கிளைகள் மற்றும் இன்றைய வருகை நிலவரத்தை எடுக்கும்."""

@@ -79,6 +79,7 @@
         <button type="button" id="tabBtn_MYPAY" onclick="switchHrmsTab('MYPAY')" class="px-3 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">🧾 எனது Payslip</button>
         <button type="button" id="tabBtn_HOLIDAY" onclick="switchHrmsTab('HOLIDAY')" class="px-3 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">📅 விடுமுறைகள்</button>
         <button type="button" id="tabBtn_PAYROLL" onclick="switchHrmsTab('PAYROLL')" class="hidden px-3 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">💰 மாதச் சம்பளம்</button>
+        <button type="button" id="tabBtn_ATT_REPORT" onclick="switchHrmsTab('ATT_REPORT')" class="hidden px-3 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">📊 வருகை அறிக்கை</button>
         <button type="button" id="tabBtn_STAFF" onclick="switchHrmsTab('STAFF')" class="hidden px-3 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">👥 பணியாளர் HR</button>
         <button type="button" id="tabBtn_GPS" onclick="switchHrmsTab('GPS')" class="hidden px-3 py-1.5 rounded-xl text-xs cursor-pointer tab-idle">📍 கிளை GPS</button>
         <a href="/" id="btnBackToHome" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow">⬅ முகப்பு</a>
@@ -404,58 +405,68 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 6: பணியாளர் HR & 50+ APP ACCESS (HR & ADMIN) ==================== -->
-    <section id="sec_STAFF" class="hidden space-y-4">
-      <div class="bg-white rounded-3xl p-5 shadow-md border-2 border-purple-200 space-y-3">
-        <!-- 🔍 நாள், கிளை, பணியாளர் வருகை அறிக்கை (HR / Admin) -->
-        <div class="p-4 rounded-2xl bg-purple-50 border-2 border-purple-300 space-y-3">
-          <div class="flex flex-wrap justify-between items-center gap-2">
-            <h3 class="text-sm font-black text-purple-950">📋 நாள் / கிளை / பணியாளர் வாரியாக வருகை நிலவரம்</h3>
-            <button type="button" onclick="exportHrAttendanceCsv()" class="px-3 py-1 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">📥 CSV</button>
+    <!-- ==================== TAB 6: தனி டேப் — நாள் / கிளை / பணியாளர் வருகை அறிக்கை ==================== -->
+    <section id="sec_ATT_REPORT" class="hidden space-y-4 text-xs">
+      <div class="bg-white rounded-3xl p-5 shadow-md border-2 border-purple-300 space-y-4">
+        <div class="flex flex-wrap justify-between items-center gap-2 border-b border-purple-100 pb-3">
+          <div>
+            <h2 class="text-base font-black text-purple-950">📊 நாள் / கிளை / பணியாளர் வாரியாக வருகை நிலவரம்</h2>
+            <p class="text-[11px] text-slate-500">தலைமை நிலைய HR & Admin (MD) விரிவான வருகை, GPS தூரம் & செல்ஃபி அறிக்கை</p>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
-            <div>
-              <label class="font-bold block mb-1">நாள் (Date)</label>
-              <input type="date" id="hr_att_date" class="w-full border p-2 rounded-xl bg-white font-bold" />
-            </div>
-            <div>
-              <label class="font-bold block mb-1">கிளை (Branch)</label>
-              <select id="hr_att_branch" onchange="syncHrAttendanceStaffDropdown()" class="w-full border p-2 rounded-xl bg-white font-bold">
-                <option value="ALL">அனைத்து கிளைகள்</option>
-              </select>
-            </div>
-            <div>
-              <label class="font-bold block mb-1">பணியாளர் (Employee)</label>
-              <select id="hr_att_staff" class="w-full border p-2 rounded-xl bg-white font-bold">
-                <option value="ALL">அனைத்து பணியாளர்கள்</option>
-              </select>
-            </div>
-            <div class="flex items-end">
-              <button type="button" onclick="loadHrAttendanceReport()" class="w-full py-2 rounded-xl gold-btn shadow cursor-pointer">🔎 அறிக்கை காண்க</button>
-            </div>
+          <button type="button" onclick="exportHrAttendanceCsv()" class="px-4 py-1.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">📥 CSV பதிவிறக்கம்</button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-purple-50 p-4 rounded-2xl border border-purple-200">
+          <div>
+            <label class="font-bold block mb-1">நாள் (Date)</label>
+            <input type="date" id="hr_att_date" class="w-full border p-2 rounded-xl bg-white font-bold" />
           </div>
-          <div id="hr_att_summary" class="text-xs font-bold text-purple-950"></div>
-          <div class="overflow-x-auto border border-purple-200 rounded-xl bg-white">
-            <table class="w-full text-xs text-left">
-              <thead class="bg-purple-900 text-yellow-300">
-                <tr>
-                  <th class="p-2">நாள்</th>
-                  <th class="p-2">கிளை</th>
-                  <th class="p-2">பணியாளர்</th>
-                  <th class="p-2">காலை In</th>
-                  <th class="p-2">மாலை Out</th>
-                  <th class="p-2">GPS தூரம்</th>
-                  <th class="p-2">செல்ஃபி</th>
-                  <th class="p-2">நிலை</th>
-                </tr>
-              </thead>
-              <tbody id="hr_att_tbody" class="divide-y divide-purple-100">
-                <tr><td colspan="8" class="p-4 text-center text-slate-400">நாள், கிளை, பணியாளரைத் தேர்ந்தெடுத்து 'அறிக்கை காண்க' அழுத்தவும்.</td></tr>
-              </tbody>
-            </table>
+          <div>
+            <label class="font-bold block mb-1">கிளை (Branch)</label>
+            <select id="hr_att_branch" onchange="syncHrAttendanceStaffDropdown()" class="w-full border p-2 rounded-xl bg-white font-bold">
+              <option value="ALL">அனைத்து கிளைகள்</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-bold block mb-1">பணியாளர் (Employee)</label>
+            <select id="hr_att_staff" class="w-full border p-2 rounded-xl bg-white font-bold">
+              <option value="ALL">அனைத்து பணியாளர்கள்</option>
+            </select>
+          </div>
+          <div class="flex items-end">
+            <button type="button" onclick="loadHrAttendanceReport()" class="w-full py-2.5 rounded-xl gold-btn shadow cursor-pointer">🔎 அறிக்கை காண்க</button>
           </div>
         </div>
 
+        <div id="hr_att_summary" class="text-xs font-bold text-purple-950 bg-amber-50 border border-amber-200 px-4 py-2.5 rounded-xl">
+          மொத்த பதிவுகள்: 0 | Late: 0 | Check-Out விடுபட்டவை: 0
+        </div>
+
+        <div class="overflow-x-auto border border-purple-200 rounded-2xl bg-white">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-purple-900 text-yellow-300">
+              <tr>
+                <th class="p-2.5">நாள்</th>
+                <th class="p-2.5">கிளை</th>
+                <th class="p-2.5">பணியாளர்</th>
+                <th class="p-2.5">காலை In</th>
+                <th class="p-2.5">மாலை Out</th>
+                <th class="p-2.5">GPS தூரம்</th>
+                <th class="p-2.5">செல்ஃபி</th>
+                <th class="p-2.5">நிலை</th>
+              </tr>
+            </thead>
+            <tbody id="hr_att_tbody" class="divide-y divide-purple-100">
+              <tr><td colspan="8" class="p-5 text-center text-slate-400">நாள், கிளை, பணியாளரைத் தேர்ந்தெடுத்து 'அறிக்கை காண்க' அழுத்தவும்.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 7: பணியாளர் HR & 50+ APP ACCESS (HR & ADMIN) ==================== -->
+    <section id="sec_STAFF" class="hidden space-y-4">
+      <div class="bg-white rounded-3xl p-5 shadow-md border-2 border-purple-200 space-y-3">
         <div class="flex flex-wrap justify-between items-center gap-2 border-b border-purple-100 pb-2">
           <div>
             <h2 class="text-base font-black text-purple-900">👥 பணியாளர்கள் HR விபரம், விடுப்பு இருப்பு & 50+ சாப்ட்வேர் அனுமதிகள்</h2>
@@ -486,7 +497,7 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 7: கிளை GPS எல்லை (ADMIN ONLY) ==================== -->
+    <!-- ==================== TAB 8: கிளை GPS எல்லை (ADMIN ONLY) ==================== -->
     <section id="sec_GPS" class="hidden space-y-4">
       <div class="bg-white rounded-3xl p-5 shadow-md border-2 border-yellow-400 space-y-3">
         <div class="border-b border-purple-100 pb-2">
@@ -705,6 +716,8 @@
     let myLat = null, myLng = null;
     let videoStream = null;
 
+    const ALL_TABS = ['ATT', 'LEAVE', 'MYPAY', 'HOLIDAY', 'PAYROLL', 'ATT_REPORT', 'STAFF', 'GPS'];
+
     const PERMISSION_SECTIONS = [
       {
         title: '1️⃣ அடிப்படை & கிளை/HQ முக்கிய அனுமதிகள்',
@@ -816,10 +829,10 @@
     }
 
     function switchHrmsTab(key) {
-      if ((key === 'PAYROLL' || key === 'STAFF') && !isHrStaff(currentUser)) return;
+      if ((key === 'PAYROLL' || key === 'ATT_REPORT' || key === 'STAFF') && !isHrStaff(currentUser)) return;
       if (key === 'GPS' && !isSuperAdmin(currentUser)) return;
 
-      ['ATT', 'LEAVE', 'MYPAY', 'HOLIDAY', 'PAYROLL', 'STAFF', 'GPS'].forEach(k => {
+      ALL_TABS.forEach(k => {
         const sec = document.getElementById('sec_' + k);
         if (sec) sec.classList.toggle('hidden', k !== key);
         const btn = document.getElementById('tabBtn_' + k);
@@ -832,6 +845,10 @@
       if (key === 'MYPAY') loadMyPayslips();
       if (key === 'HOLIDAY') loadHolidaysList();
       if (key === 'PAYROLL') loadPayrollList();
+      if (key === 'ATT_REPORT') {
+        populateHrAttendanceFilters();
+        loadHrAttendanceReport();
+      }
     }
 
     async function startLiveCamera() {
@@ -916,7 +933,6 @@
         renderTodayAllAttendance();
         renderHrStaffTable();
         populateHrAttendanceFilters();
-        await loadHrAttendanceReport();
         const activeOpts = (hrmsData.staff || []).filter(s => s.is_active !== false).map(s => `<option value="${s.id}">${s.full_name} (${s.username})</option>`).join('');
         const advSel = document.getElementById('adv_staff_id'); if (advSel) advSel.innerHTML = activeOpts;
         const calSel = document.getElementById('cal_staff_select');
@@ -1755,22 +1771,8 @@
       stSel.value = list.some(s => String(s.id) === String(cur)) ? cur : 'ALL';
     }
 
-    async function loadHrAttendanceReport() {
+    function renderHrAttendanceRows(rows, dt) {
       const tbody = document.getElementById('hr_att_tbody');
-      if (!tbody) return;
-      const dt = document.getElementById('hr_att_date')?.value || '';
-      const br = document.getElementById('hr_att_branch')?.value || 'ALL';
-      const st = document.getElementById('hr_att_staff')?.value || 'ALL';
-
-      const qs = new URLSearchParams({ date: dt, branch_id: br, staff_id: st, t: Date.now() });
-      const res = await fetch(`/api/hrms/attendance/report?${qs.toString()}`, { credentials: 'same-origin' });
-      const out = await res.json();
-      if (!res.ok) {
-        tbody.innerHTML = `<tr><td colspan="8" class="p-4 text-center text-rose-600 font-bold">${out.detail || 'அறிக்கை பெற முடியவில்லை'}</td></tr>`;
-        return;
-      }
-
-      const rows = out.data || [];
       latestHrAttendanceRows = rows;
       const lateCount = rows.filter(r => r.is_late).length;
       const missingOut = rows.filter(r => r.check_in_time && !r.check_out_time).length;
@@ -1778,24 +1780,76 @@
       if (sumEl) {
         sumEl.innerText = `மொத்த பதிவுகள்: ${rows.length} | Late: ${lateCount} | Check-Out விடுபட்டவை: ${missingOut}`;
       }
-
       if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="8" class="p-4 text-center text-slate-400">தேர்ந்தெடுத்த விவரங்களுக்குப் பதிவுகள் இல்லை.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" class="p-5 text-center text-slate-400">தேர்ந்தெடுத்த விவரங்களுக்குப் பதிவுகள் இல்லை.</td></tr>`;
         return;
       }
-
       tbody.innerHTML = rows.map(r => `
         <tr>
-          <td class="p-2 font-mono">${r.att_date || dt || '-'}</td>
-          <td class="p-2 font-bold">${r.branch_name || '-'}</td>
-          <td class="p-2 font-bold">${r.staff_name || '-'}</td>
-          <td class="p-2 font-mono">${fmtTime(r.check_in_time)} ${r.is_late ? `<span class="text-rose-600">(${r.late_minutes || 0}m)</span>` : ''}</td>
-          <td class="p-2 font-mono">${fmtTime(r.check_out_time)}</td>
-          <td class="p-2 font-mono">${r.check_in_distance_m != null ? r.check_in_distance_m + ' m' : '-'}</td>
-          <td class="p-2">${r.check_in_photo_url ? `<a href="${r.check_in_photo_url}" target="_blank" class="text-purple-800 underline font-bold">காண்க</a>` : '-'}</td>
-          <td class="p-2 font-bold">${r.check_in_inside_fence ? '✅ கிளைக்குள்' : '⚠️ வெளியே'}</td>
+          <td class="p-2.5 font-mono">${r.att_date || dt || '-'}</td>
+          <td class="p-2.5 font-bold">${r.branch_name || '-'}</td>
+          <td class="p-2.5 font-bold">${r.staff_name || '-'}</td>
+          <td class="p-2.5 font-mono">${fmtTime(r.check_in_time)} ${r.is_late ? `<span class="text-rose-600">(${r.late_minutes || 0}m)</span>` : ''}</td>
+          <td class="p-2.5 font-mono">${fmtTime(r.check_out_time)}</td>
+          <td class="p-2.5 font-mono">${r.check_in_distance_m != null ? r.check_in_distance_m + ' m' : '-'}</td>
+          <td class="p-2.5">${r.check_in_photo_url ? `<a href="${r.check_in_photo_url}" target="_blank" class="text-purple-800 underline font-bold">காண்க</a>` : '-'}</td>
+          <td class="p-2.5 font-bold">${r.check_in_inside_fence ? '✅ கிளைக்குள்' : '⚠️ வெளியே'}</td>
         </tr>
       `).join('');
+    }
+
+    async function loadHrAttendanceReport() {
+      const tbody = document.getElementById('hr_att_tbody');
+      if (!tbody) return;
+      const dt = document.getElementById('hr_att_date')?.value || hrmsData.today || '';
+      const br = document.getElementById('hr_att_branch')?.value || 'ALL';
+      const st = document.getElementById('hr_att_staff')?.value || 'ALL';
+
+      tbody.innerHTML = `<tr><td colspan="8" class="p-5 text-center text-slate-500 font-bold">⏳ ஏற்றப்படுகிறது...</td></tr>`;
+      const qs = new URLSearchParams({ date: dt, branch_id: br, staff_id: st, t: Date.now() });
+
+      try {
+        const res = await fetch(`/api/hrms/attendance/report?${qs.toString()}`, { credentials: 'same-origin' });
+        const out = await res.json();
+        if (res.ok) {
+          renderHrAttendanceRows(out.data || [], dt);
+          return;
+        }
+        // Backend route இன்னும் இல்லை என்றால் (404), இன்றைய init-data fallback மூலம் காட்டும்
+        if (res.status === 404 && dt === hrmsData.today) {
+          const bMap = Object.fromEntries((hrmsData.branches || []).map(b => [String(b.id), b.branch_name]));
+          const sMap = Object.fromEntries((hrmsData.staff || []).map(s => [String(s.id), s]));
+          const fallbackRows = (hrmsData.today_attendance || [])
+            .filter(r => {
+              const s = sMap[String(r.staff_id)] || {};
+              if (br !== 'ALL' && String(s.branch_id) !== String(br)) return false;
+              if (st !== 'ALL' && String(r.staff_id) !== String(st)) return false;
+              return true;
+            })
+            .map(r => {
+              const s = sMap[String(r.staff_id)] || {};
+              return {
+                att_date: dt,
+                branch_name: bMap[String(s.branch_id)] || '-',
+                staff_name: s.full_name || ('Staff #' + r.staff_id),
+                check_in_time: r.check_in_time,
+                check_out_time: r.check_out_time,
+                is_late: r.is_late,
+                late_minutes: r.late_minutes,
+                check_in_distance_m: r.check_in_distance_m,
+                check_in_photo_url: r.check_in_photo_url,
+                check_in_inside_fence: r.check_in_inside_fence
+              };
+            });
+          renderHrAttendanceRows(fallbackRows, dt);
+          const sumEl = document.getElementById('hr_att_summary');
+          if (sumEl) sumEl.innerText += '  (⚠️ Backend /api/hrms/attendance/report சேர்க்கப்படவில்லை — இன்றைய Live தரவு மட்டும்)';
+          return;
+        }
+        tbody.innerHTML = `<tr><td colspan="8" class="p-5 text-center text-rose-600 font-bold">${out.detail || 'Not Found (Backend Route சேர்க்கவும்)'}</td></tr>`;
+      } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="8" class="p-5 text-center text-rose-600 font-bold">இணைப்புப் பிழை: ${e.message}</td></tr>`;
+      }
     }
 
     function exportHrAttendanceCsv() {
@@ -1831,7 +1885,6 @@
       const isHr = isHrStaff(currentUser);
 
       const badge = document.getElementById('hdrRoleBadge');
-      // 🔒 மொபைலில் MD / Admin தவிர மற்ற பணியாளர்களுக்கு '⬅ முகப்பு' பட்டனை மறைத்தல்
       if (isMobileHrmsDevice() && !isAdm) {
         document.getElementById('btnBackToHome')?.remove();
       }
@@ -1841,12 +1894,15 @@
 
       if (isHr) {
         document.getElementById('tabBtn_PAYROLL')?.classList.remove('hidden');
+        document.getElementById('tabBtn_ATT_REPORT')?.classList.remove('hidden');
         document.getElementById('tabBtn_STAFF')?.classList.remove('hidden');
         document.getElementById('todayAllAttCard')?.classList.remove('hidden');
       } else {
         document.getElementById('tabBtn_PAYROLL')?.remove();
+        document.getElementById('tabBtn_ATT_REPORT')?.remove();
         document.getElementById('tabBtn_STAFF')?.remove();
         document.getElementById('sec_PAYROLL')?.remove();
+        document.getElementById('sec_ATT_REPORT')?.remove();
         document.getElementById('sec_STAFF')?.remove();
         document.getElementById('todayAllAttCard')?.remove();
       }

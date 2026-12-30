@@ -791,23 +791,38 @@
         p => p.is_auctioned || p.packet_status === 'AUCTION_FOR_SALE' || p.packet_status === 'HANDED_OVER'
       );
 
+      // 1. வழியில் (TRANSIT) உள்ள பாக்கெட்டுகள் மட்டுமே HQ லாக்கரில் சேர்க்க முடியும் (வங்கி லாக்கர் பாக்கெட்டுகளுக்குப் பூட்டு)
       setBtn(
         'btnHqVerifyVault',
         selectedPkts.every(p =>
           !p.is_handed_over &&
+          p.current_location !== 'BANK_LOCKER' &&
+          p.current_location !== 'BANK_AND_HQ' &&
           (p.current_location === 'TRANSIT' ||
-            ['IN_TRANSIT_TO_HQ', 'IN_TRANSIT_TO_BRANCH', 'REQUESTED_BY_BRANCH'].includes(p.packet_status))
-        )
+            ['IN_TRANSIT_TO_HQ', 'IN_TRANSIT_TO_BRANCH'].includes(p.packet_status))
+        ),
+        'வழியில் (TRANSIT) உள்ள பாக்கெட்டுகளை மட்டுமே HQ லாக்கரில் சேர்க்க முடியும்'
       );
+
+      // 2. HQ லாக்கரில் உள்ள பாக்கெட்டுகளை மட்டுமே வங்கி லாக்கரில் வைக்க முடியும்
       setBtn(
         'btnHqBankPledge',
         !hasAuctioned && selectedPkts.every(p => p.current_location === 'HQ_VAULT' && p.packet_status === 'AT_HQ_VAULT'),
         hasAuctioned ? 'ஏலம் விடப்பட்ட பாக்கெட்டை வங்கி லாக்கரில் வைக்க முடியாது' : ''
       );
+
+      // 3. வங்கி லாக்கரில் உள்ள பாக்கெட்டுகளுக்கு (கிளை கோரிக்கை வைத்திருந்தாலும் சரி) Redeem பட்டன் மட்டுமே திறக்கும்
       setBtn(
         'btnHqBankRedeem',
-        selectedPkts.every(p => p.current_location === 'BANK_LOCKER' && p.packet_status === 'PLEDGED_IN_BANK')
+        selectedPkts.every(p =>
+          !p.is_handed_over &&
+          (p.current_location === 'BANK_LOCKER' || p.current_location === 'BANK_AND_HQ') &&
+          ['PLEDGED_IN_BANK', 'REQUESTED_BY_BRANCH', 'PARTIAL_BANK_PLEDGED', 'GP_SOLD_IN_BANK_LOCKER'].includes(p.packet_status)
+        ),
+        'வங்கி லாக்கரில் உள்ள பாக்கெட்டுகளை மட்டுமே மீட்க (Redeem) முடியும்'
       );
+
+      // 4. HQ லாக்கரில் இருந்து கிளை கோரிய பாக்கெட்டுகளை மட்டுமே கிளைக்கு அனுப்ப முடியும்
       setBtn(
         'btnHqSendBranch',
         !hasAuctioned && selectedPkts.every(p => p.packet_status === 'REQUESTED_BY_BRANCH' && p.current_location === 'HQ_VAULT'),

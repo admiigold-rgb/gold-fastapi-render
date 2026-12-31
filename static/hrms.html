@@ -1940,5 +1940,588 @@
       await loadHrmsInitData();
     };
   </script>
+
+  <!-- =========================================================================
+     📁 HRMS கூடுதல் வசதிகள்: ஆவணங்கள் (HQ மட்டும்), பயிற்சி/சந்திப்பு, விருது/உயர்வு
+========================================================================= -->
+<script>
+(function initHrmsExtraLifecycleFeatures() {
+  if (window._hrmsLifecycleInitDone) return;
+  window._hrmsLifecycleInitDone = true;
+
+  let _staffListCache = [];
+
+  function getMe() {
+    try {
+      if (typeof currentUser !== 'undefined' && currentUser && currentUser.id) return currentUser;
+      if (typeof getLoggedUser === 'function') return getLoggedUser();
+      const raw = localStorage.getItem('gold_app_user') || sessionStorage.getItem('gold_app_user');
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+
+  function isHqOrHr(u) {
+    if (!u) return false;
+    try {
+      if (typeof isSuperAdmin === 'function' && isSuperAdmin(u)) return true;
+      if (typeof isHrStaff === 'function' && isHrStaff(u)) return true;
+    } catch (e) {}
+    const r = String(u.role_key || u.role || '').toUpperCase();
+    return ['MD', 'CEO', 'HQ_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(r) ||
+      u.can_access_hrms_admin === true ||
+      u.permissions?.can_access_hrms_admin === true ||
+      u.permissions?.can_manage_users === true;
+  }
+
+  function todayIST() {
+    return new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  }
+
+  async function ensureStaffList() {
+    if (_staffListCache.length) return _staffListCache;
+    try {
+      const res = await fetch('/api/hrms/init-data?t=' + Date.now());
+      const out = await res.json();
+      _staffListCache = out.staff || [];
+    } catch (e) {}
+    return _staffListCache;
+  }
+
+  // 📸 படம் தானாகச் சுருக்கி (Auto-Compress ~120KB) Base64 ஆக்குதல்
+  function compressFileToBase64(file) {
+    return new Promise((resolve) => {
+      if (!file) return resolve(null);
+      if (!String(file.type || '').startsWith('image/')) {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = () => resolve(null);
+        r.readAsDataURL(file);
+        return;
+      }
+      const r = new FileReader();
+      r.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const MAX = 1024;
+          let w = img.width, h = img.height;
+          if (w > MAX || h > MAX) {
+            if (w >= h) { h = Math.round((h * MAX) / w); w = MAX; }
+            else { w = Math.round((w * MAX) / h); h = MAX; }
+          }
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(c.toDataURL('image/jpeg', 0.72));
+        };
+        img.onerror = () => resolve(ev.target.result);
+        img.src = ev.target.result;
+      };
+      r.onerror = () => resolve(null);
+      r.readAsDataURL(file);
+    });
+  }
+
+  // 🖼️ பொதுவான சாரளம் (Reusable Modal)
+  function openExtraModal(titleHtml, bodyHtml) {
+    let ov = document.getElementById('hrmsExtraModalOverlay');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'hrmsExtraModalOverlay';
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(20,5,35,0.78);backdrop-filter:blur(3px);z-index:99999;display:none;align-items:center;justify-content:center;padding:12px;';
+      ov.innerHTML = `
+        <div style="background:#fff;width:100%;max-width:740px;max-height:90vh;border-radius:18px;border:2px solid #d4af37;box-shadow:0 25px 50px rgba(0,0,0,0.5);display:flex;flex-direction:column;overflow:hidden;">
+          <div style="background:linear-gradient(135deg,#3b0764 0%,#723a91 100%);color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;flex-shrink:0;border-bottom:2px solid #d4af37;">
+            <div id="hrmsExtraModalTitle" style="font-size:15px;font-weight:900;color:#fde047;"></div>
+            <button type="button" onclick="document.getElementById('hrmsExtraModalOverlay').style.display='none'" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:4px 10px;font-weight:900;cursor:pointer;">✕</button>
+          </div>
+          <div id="hrmsExtraModalBody" style="padding:16px;overflow-y:auto;flex:1;font-size:13px;color:#1e293b;"></div>
+        </div>
+      `;
+      document.body.appendChild(ov);
+    }
+    document.getElementById('hrmsExtraModalTitle').innerHTML = titleHtml;
+    document.getElementById('hrmsExtraModalBody').innerHTML = bodyHtml;
+    ov.style.display = 'flex';
+  }
+
+  window.previewHrmsExtraImage = function(src, title) {
+    if (!src) return;
+    let pv = document.getElementById('hrmsExtraImgPreview');
+    if (!pv) {
+      pv = document.createElement('div');
+      pv.id = 'hrmsExtraImgPreview';
+      pv.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:none;align-items:center;justify-content:center;padding:16px;';
+      pv.onclick = () => { pv.style.display = 'none'; };
+      pv.innerHTML = `
+        <div style="background:#fff;padding:10px;border-radius:14px;max-width:92vw;max-height:90vh;overflow:auto;text-align:center;" onclick="event.stopPropagation()">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <b id="hrmsExtraImgTitle" style="font-size:13px;color:#581c87;"></b>
+            <button type="button" onclick="document.getElementById('hrmsExtraImgPreview').style.display='none'" style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:3px 9px;font-weight:900;cursor:pointer;">✕ மூடு</button>
+          </div>
+          <div id="hrmsExtraImgContent"></div>
+        </div>
+      `;
+      document.body.appendChild(pv);
+    }
+    document.getElementById('hrmsExtraImgTitle').innerText = title || 'ஆவணம் / படம்';
+    const box = document.getElementById('hrmsExtraImgContent');
+    if (String(src).startsWith('data:application/pdf')) {
+      box.innerHTML = `<iframe src="${src}" style="width:75vw;height:75vh;border:none;border-radius:8px;"></iframe>`;
+    } else {
+      box.innerHTML = `<img src="${src}" style="max-width:85vw;max-height:78vh;border-radius:10px;border:1px solid #cbd5e1;" />`;
+    }
+    pv.style.display = 'flex';
+  };
+
+  // =========================================================================
+  // 1. 📁 பணியாளர் சேர்க்கை ஆவணங்கள் (HQ / HR மட்டும்)
+  // =========================================================================
+  window.openStaffDocsModal = async function(staffId, staffName) {
+    const me = getMe();
+    if (!isHqOrHr(me)) return alert('⛔ பணியாளர் ஆவணங்களைத் தலைமையகம் (HQ / HR) மட்டுமே பார்க்க முடியும்.');
+
+    openExtraModal(`📁 சேர்க்கை ஆவணங்கள் (HQ மட்டும்) — ${staffName}`, `<div style="text-align:center;padding:20px;font-weight:700;color:#6b21a8;">⏳ ஆவணங்கள் ஏற்றப்படுகின்றன...</div>`);
+
+    async function renderDocs() {
+      const res = await fetch(`/api/hrms/documents/${staffId}?is_hq=1&t=${Date.now()}`);
+      const out = await res.json();
+      const docs = out.data || [];
+
+      const listHtml = docs.length ? docs.map(d => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;background:#faf5ff;border:1px solid #e9d5ff;border-radius:10px;margin-bottom:8px;">
+          <div>
+            <div style="font-weight:900;color:#581c87;">📄 ${d.doc_type} ${d.doc_title && d.doc_title !== d.doc_type ? `— ${d.doc_title}` : ''}</div>
+            ${d.notes ? `<div style="font-size:11.5px;color:#475569;margin-top:2px;">${d.notes}</div>` : ''}
+            <div style="font-size:10.5px;color:#94a3b8;margin-top:2px;">பதிவேற்றம்: ${String(d.created_at || '').slice(0, 10)}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;">
+            <button type="button" onclick="window._viewDocItem(${d.id})" style="background:#723a91;color:#fde047;border:none;border-radius:8px;padding:5px 10px;font-size:11px;font-weight:900;cursor:pointer;">👁️ பார்</button>
+            <button type="button" onclick="window._delDocItem(${d.id})" style="background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;border-radius:8px;padding:5px 8px;font-size:11px;font-weight:800;cursor:pointer;">🗑️</button>
+          </div>
+        </div>
+      `).join('') : `<div style="padding:16px;text-align:center;color:#64748b;background:#f8fafc;border-radius:10px;">இதுவரை ஆவணங்கள் எதுவும் பதிவேற்றப்படவில்லை.</div>`;
+
+      window._lastLoadedDocs = docs;
+      window._viewDocItem = (id) => {
+        const found = (window._lastLoadedDocs || []).find(x => x.id === id);
+        if (found) window.previewHrmsExtraImage(found.file_data, `${staffName} — ${found.doc_type}`);
+      };
+      window._delDocItem = async (id) => {
+        if (!confirm('இந்த ஆவணத்தை நீக்க விரும்புகிறீர்களா?')) return;
+        await fetch(`/api/hrms/documents/${id}?is_hq=1`, { method: 'DELETE' });
+        await renderDocs();
+      };
+
+      const html = `
+        <div style="background:#fefce8;border:1.5px solid #facc15;border-radius:12px;padding:12px;margin-bottom:14px;">
+          <div style="font-weight:900;color:#854d0e;margin-bottom:8px;">➕ புதிய ஆவணம் பதிவேற்று (பணியாளருக்குத் தெரியாது)</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+            <div>
+              <label style="font-size:11px;font-weight:800;display:block;margin-bottom:3px;">ஆவண வகை *</label>
+              <select id="hd_type" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;font-weight:700;background:#fff;">
+                <option value="Aadhaar Card">ஆதார் அட்டை (Aadhaar)</option>
+                <option value="PAN Card">பான் கார்டு (PAN)</option>
+                <option value="Education Certificate">கல்விச் சான்றிதழ்</option>
+                <option value="Experience Certificate">முந்தைய அனுபவச் சான்றிதழ்</option>
+                <option value="Bank Passbook">வங்கி பாஸ்புக்</option>
+                <option value="Appointment / Agreement">நியமன / ஒப்பந்தப் பத்திரம்</option>
+                <option value="Passport Photo">பாஸ்போர்ட் அளவு புகைப்படம்</option>
+                <option value="Other Document">இதர ஆவணம்</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11px;font-weight:800;display:block;margin-bottom:3px;">ஆவணத் தலைப்பு / குறிப்பு</label>
+              <input id="hd_notes" type="text" placeholder="எ.கா: அசல் சரிபார்க்கப்பட்டது" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;">
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <input id="hd_file" type="file" accept="image/*,.pdf" style="flex:1;font-size:12px;background:#fff;padding:5px;border:1px solid #cbd5e1;border-radius:8px;">
+            <button type="button" id="hd_save_btn" style="background:#059669;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:900;cursor:pointer;">💾 பதிவேற்று</button>
+          </div>
+        </div>
+        <div style="font-weight:900;color:#334155;margin-bottom:6px;">📂 சேமிக்கப்பட்ட ஆவணங்கள் (${docs.length}):</div>
+        ${listHtml}
+      `;
+      document.getElementById('hrmsExtraModalBody').innerHTML = html;
+
+      document.getElementById('hd_save_btn').onclick = async () => {
+        const f = document.getElementById('hd_file')?.files?.[0];
+        if (!f) return alert('தயவுசெய்து ஆவணப் படம் அல்லது PDF கோப்பைத் தேர்வு செய்யவும்.');
+        const btn = document.getElementById('hd_save_btn');
+        btn.disabled = true; btn.innerText = 'சேமிக்கப்படுகிறது...';
+        try {
+          const b64 = await compressFileToBase64(f);
+          const r = await fetch('/api/hrms/documents/add', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              staff_id: Number(staffId),
+              doc_type: document.getElementById('hd_type').value,
+              doc_title: document.getElementById('hd_type').value,
+              notes: document.getElementById('hd_notes').value.trim(),
+              file_data: b64,
+              uploaded_by: me?.id || 1,
+              is_hq_user: true
+            })
+          });
+          const o = await r.json();
+          if (!r.ok) return alert('❌ ' + (o.detail || 'பிழை'));
+          await renderDocs();
+        } finally {
+          btn.disabled = false; btn.innerText = '💾 பதிவேற்று';
+        }
+      };
+    }
+    await renderDocs();
+  };
+
+  // =========================================================================
+  // 2. 🎓 நிறுவன சந்திப்பு & பயிற்சிப் பதிவுகள் (HQ / HR)
+  // =========================================================================
+  window.openMeetingsManagerModal = async function() {
+    const me = getMe();
+    if (!isHqOrHr(me)) return alert('⛔ தலைமையகம் (HQ / HR) மட்டுமே பயிற்சி/சந்திப்புப் பதிவுகளை நிர்வகிக்க முடியும்.');
+
+    openExtraModal(`🎓 நிறுவன சந்திப்பு & பயிற்சிப் பதிவுகள் (Meetings & Trainings)`, `<div style="text-align:center;padding:20px;font-weight:700;color:#6b21a8;">⏳ தரவுகள் ஏற்றப்படுகின்றன...</div>`);
+    const staffList = await ensureStaffList();
+
+    async function renderMeetings() {
+      const res = await fetch('/api/hrms/meetings?t=' + Date.now());
+      const out = await res.json();
+      const rows = out.data || [];
+
+      const staffNameMap = {};
+      staffList.forEach(s => { staffNameMap[Number(s.id)] = s.full_name || s.username; });
+
+      const listHtml = rows.length ? rows.map(m => {
+        const names = (m.attendee_staff_ids || []).map(id => staffNameMap[Number(id)] || `#${id}`);
+        const badge = m.event_type === 'MEETING' ? '🤝 சந்திப்பு (Meeting)' : '🎓 பயிற்சி (Training)';
+        return `
+          <div style="padding:10px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;margin-bottom:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:start;gap:8px;">
+              <div>
+                <span style="font-size:10.5px;font-weight:900;background:#ede9fe;color:#5b21b6;padding:2px 7px;border-radius:6px;">${badge}</span>
+                <span style="font-size:11px;font-weight:800;color:#475569;margin-left:6px;">📅 ${m.event_date}</span>
+                <div style="font-weight:900;color:#0f172a;font-size:13.5px;margin-top:4px;">${m.title}</div>
+                ${m.conducted_by ? `<div style="font-size:11.5px;color:#334155;">நடத்தியவர்: <b>${m.conducted_by}</b></div>` : ''}
+                ${m.notes ? `<div style="font-size:11.5px;color:#475569;margin-top:2px;">${m.notes}</div>` : ''}
+                <div style="font-size:11px;color:#047857;margin-top:4px;font-weight:700;">👥 கலந்துகொண்டவர்கள் (${names.length}): ${names.join(', ') || '-'}</div>
+              </div>
+              <button type="button" onclick="window._delMeeting(${m.id})" style="background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;border-radius:8px;padding:4px 8px;font-size:11px;font-weight:800;cursor:pointer;">🗑️</button>
+            </div>
+          </div>
+        `;
+      }).join('') : `<div style="padding:16px;text-align:center;color:#64748b;background:#f8fafc;border-radius:10px;">இன்னும் பயிற்சி / சந்திப்புப் பதிவுகள் இல்லை.</div>`;
+
+      window._delMeeting = async (id) => {
+        if (!confirm('இந்தப் பதிவை நீக்கவா?')) return;
+        await fetch(`/api/hrms/meetings/${id}`, { method: 'DELETE' });
+        await renderMeetings();
+      };
+
+      const staffCheckboxes = staffList.map(s => `
+        <label style="display:flex;align-items:center;gap:5px;font-size:11.5px;background:#fff;padding:4px 7px;border:1px solid #e2e8f0;border-radius:6px;cursor:pointer;">
+          <input type="checkbox" class="hm-staff-chk" value="${s.id}"> <span>${s.full_name || s.username}</span>
+        </label>
+      `).join('');
+
+      document.getElementById('hrmsExtraModalBody').innerHTML = `
+        <div style="background:#f5f3ff;border:1.5px solid #c4b5fd;border-radius:12px;padding:12px;margin-bottom:14px;">
+          <div style="font-weight:900;color:#4c1d95;margin-bottom:8px;">➕ புதிய பயிற்சி / நிறுவன சந்திப்புப் பதிவு</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+            <div>
+              <label style="font-size:11px;font-weight:800;display:block;margin-bottom:2px;">வகை *</label>
+              <select id="hm_type" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;font-weight:700;background:#fff;">
+                <option value="TRAINING">🎓 பயிற்சி (Training)</option>
+                <option value="MEETING">🤝 நிறுவன சந்திப்பு (Meeting)</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11px;font-weight:800;display:block;margin-bottom:2px;">தேதி *</label>
+              <input id="hm_date" type="date" value="${todayIST()}" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;">
+            </div>
+            <div>
+              <label style="font-size:11px;font-weight:800;display:block;margin-bottom:2px;">தலைப்பு *</label>
+              <input id="hm_title" type="text" placeholder="எ.கா: தங்கத் தரம் பரிசோதனைப் பயிற்சி" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;">
+            </div>
+            <div>
+              <label style="font-size:11px;font-weight:800;display:block;margin-bottom:2px;">நடத்தியவர் பெயர்</label>
+              <input id="hm_by" type="text" placeholder="எ.கா: MD / Training Manager" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;">
+            </div>
+          </div>
+          <div style="margin-bottom:8px;">
+            <label style="font-size:11px;font-weight:800;display:block;margin-bottom:2px;">குறிப்புகள்</label>
+            <input id="hm_notes" type="text" placeholder="முக்கிய விவரங்கள்..." style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;">
+          </div>
+          <div style="margin-bottom:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <span style="font-size:11px;font-weight:800;">கலந்துகொண்ட பணியாளர்கள் தேர்வு செய்க:</span>
+              <button type="button" onclick="document.querySelectorAll('.hm-staff-chk').forEach(c=>c.checked=true)" style="font-size:10.5px;background:#ede9fe;color:#5b21b6;border:none;border-radius:6px;padding:2px 8px;font-weight:800;cursor:pointer;">✓ அனைவரையும் தேர்வு செய்</button>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:5px;max-height:120px;overflow-y:auto;padding:4px;background:#faf5ff;border:1px solid #ddd6fe;border-radius:8px;">
+              ${staffCheckboxes}
+            </div>
+          </div>
+          <div style="text-align:right;">
+            <button type="button" id="hm_save_btn" style="background:#723a91;color:#fde047;border:none;border-radius:8px;padding:8px 16px;font-weight:900;cursor:pointer;">💾 பதிவு செய்</button>
+          </div>
+        </div>
+        <div style="font-weight:900;color:#334155;margin-bottom:6px;">📜 முந்தைய பயிற்சிகள் & சந்திப்புகள் (${rows.length}):</div>
+        ${listHtml}
+      `;
+
+      document.getElementById('hm_save_btn').onclick = async () => {
+        const title = document.getElementById('hm_title').value.trim();
+        const dt = document.getElementById('hm_date').value;
+        const ids = Array.from(document.querySelectorAll('.hm-staff-chk:checked')).map(c => Number(c.value));
+        if (!title || !dt) return alert('தலைப்பு மற்றும் தேதியை உள்ளிடவும்.');
+        if (!ids.length) return alert('குறைந்தது ஒரு பணியாளரையாவது தேர்வு செய்யவும்.');
+
+        const btn = document.getElementById('hm_save_btn');
+        btn.disabled = true; btn.innerText = 'சேமிக்கப்படுகிறது...';
+        try {
+          const r = await fetch('/api/hrms/meetings/add', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title, event_type: document.getElementById('hm_type').value, event_date: dt,
+              conducted_by: document.getElementById('hm_by').value.trim(),
+              notes: document.getElementById('hm_notes').value.trim(),
+              attendee_staff_ids: ids, created_by: me?.id || 1
+            })
+          });
+          if (!r.ok) return alert('❌ சேமிக்க முடியவில்லை');
+          await renderMeetings();
+        } finally {
+          btn.disabled = false; btn.innerText = '💾 பதிவு செய்';
+        }
+      };
+    }
+    await renderMeetings();
+  };
+
+  // =========================================================================
+  // 3. 🏆 சம்பள உயர்வு, பதவி உயர்வு & பிசினஸ் விருதுகள் (HQ + பணியாளர்)
+  // =========================================================================
+  window.openStaffMilestonesModal = async function(staffId, staffName, readOnlyMode = false) {
+    const me = getMe();
+    const canEdit = !readOnlyMode && isHqOrHr(me);
+
+    openExtraModal(`🏆 வளர்ச்சி, உயர்வு & விருதுகள் — ${staffName}`, `<div style="text-align:center;padding:20px;font-weight:700;color:#6b21a8;">⏳ விவரங்கள் ஏற்றப்படுகின்றன...</div>`);
+
+    async function renderMilestones() {
+      const [mRes, mtRes] = await Promise.all([
+        fetch(`/api/hrms/milestones/${staffId}?t=${Date.now()}`),
+        fetch(`/api/hrms/meetings?staff_id=${staffId}&t=${Date.now()}`)
+      ]);
+      const mOut = await mRes.json();
+      const mtOut = await mtRes.json();
+      const rows = mOut.data || [];
+      const myMeetings = mtOut.data || [];
+
+      const typeBadge = (t) => {
+        if (t === 'INCREMENT') return `<span style="background:#d1fae5;color:#065f46;padding:2px 7px;border-radius:6px;font-weight:900;font-size:10.5px;">💰 சம்பள உயர்வு</span>`;
+        if (t === 'PROMOTION') return `<span style="background:#dbeafe;color:#1e40af;padding:2px 7px;border-radius:6px;font-weight:900;font-size:10.5px;">🎖️ பதவி உயர்வு</span>`;
+        return `<span style="background:#fef3c7;color:#92400e;padding:2px 7px;border-radius:6px;font-weight:900;font-size:10.5px;">🏆 பிசினஸ் விருது</span>`;
+      };
+
+      window._lastLoadedMilestones = rows;
+      window._viewMilestonePhoto = (id) => {
+        const f = (window._lastLoadedMilestones || []).find(x => x.id === id);
+        if (f && f.photo_data) window.previewHrmsExtraImage(f.photo_data, `${staffName} — ${f.title}`);
+      };
+      window._delMilestone = async (id) => {
+        if (!confirm('இந்தப் பதிவை நீக்கவா?')) return;
+        await fetch(`/api/hrms/milestones/${id}`, { method: 'DELETE' });
+        await renderMilestones();
+      };
+
+      const listHtml = rows.length ? rows.map(r => `
+        <div style="display:flex;justify-content:space-between;align-items:start;gap:10px;padding:10px;background:#fff;border:1.5px solid #e9d5ff;border-radius:12px;margin-bottom:8px;">
+          <div style="flex:1;">
+            <div>${typeBadge(r.milestone_type)} <span style="font-size:11px;font-weight:800;color:#64748b;margin-left:6px;">📅 ${r.effective_date}</span></div>
+            <div style="font-weight:900;color:#1e1b4b;font-size:13.5px;margin-top:4px;">${r.title}</div>
+            ${(r.old_value || r.new_value) ? `<div style="font-size:12px;font-weight:800;color:#059669;margin-top:2px;">${r.old_value || '-'} ➔ ${r.new_value || '-'}</div>` : ''}
+            ${r.notes ? `<div style="font-size:11.5px;color:#475569;margin-top:2px;">${r.notes}</div>` : ''}
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:end;gap:6px;">
+            ${r.photo_data ? `<img src="${r.photo_data}" onclick="window._viewMilestonePhoto(${r.id})" style="width:68px;height:68px;object-fit:cover;border-radius:10px;border:2px solid #d4af37;cursor:zoom-in;" title="பெரிதாக்க கிளிக் செய்க">` : ''}
+            ${canEdit ? `<button type="button" onclick="window._delMilestone(${r.id})" style="background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;border-radius:6px;padding:3px 7px;font-size:10.5px;font-weight:800;cursor:pointer;">🗑️ நீக்கு</button>` : ''}
+          </div>
+        </div>
+      `).join('') : `<div style="padding:14px;text-align:center;color:#64748b;background:#f8fafc;border-radius:10px;">இதுவரை உயர்வு / விருதுப் பதிவுகள் இல்லை.</div>`;
+
+      const meetHtml = myMeetings.length ? `
+        <div style="margin-top:14px;padding-top:10px;border-top:1.5px dashed #cbd5e1;">
+          <div style="font-weight:900;color:#4c1d95;margin-bottom:6px;">🎓 கலந்துகொண்ட பயிற்சிகள் & சந்திப்புகள் (${myMeetings.length}):</div>
+          ${myMeetings.map(m => `
+            <div style="padding:7px 10px;background:#faf5ff;border:1px solid #e9d5ff;border-radius:8px;margin-bottom:5px;font-size:12px;">
+              <b>${m.event_date}</b> — <b>${m.title}</b> ${m.conducted_by ? `<span style="color:#64748b;">(${m.conducted_by})</span>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      ` : '';
+
+      const formHtml = canEdit ? `
+        <div style="background:#fffbeb;border:1.5px solid #f59e0b;border-radius:12px;padding:12px;margin-bottom:14px;">
+          <div style="font-weight:900;color:#92400e;margin-bottom:8px;">➕ புதிய சம்பள உயர்வு / பதவி உயர்வு / விருது பதிவு</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+            <div>
+              <label style="font-size:11px;font-weight:800;display:block;margin-bottom:2px;">வகை *</label>
+              <select id="ms_type" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;font-weight:700;background:#fff;">
+                <option value="AWARD">🏆 பிசினஸ் விருது (Award)</option>
+                <option value="INCREMENT">💰 சம்பள உயர்வு (Increment)</option>
+                <option value="PROMOTION">🎖️ பதவி உயர்வு (Promotion)</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11px;font-weight:800;display:block;margin-bottom:2px;">தேதி *</label>
+              <input id="ms_date" type="date" value="${todayIST()}" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;">
+            </div>
+            <div style="grid-column:span 2;">
+              <label style="font-size:11px;font-weight:800;display:block;margin-bottom:2px;">தலைப்பு / விருதின் பெயர் *</label>
+              <input id="ms_title" type="text" placeholder="எ.கா: Best Business Performer / ஆண்டுச் சம்பள உயர்வு" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;">
+            </div>
+            <div>
+              <label style="font-size:11px;font-weight:800;display:block;margin-bottom:2px;">பழைய நிலை (விருப்பம்)</label>
+              <input id="ms_old" type="text" placeholder="எ.கா: ₹13,000 அல்லது Staff" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;">
+            </div>
+            <div>
+              <label style="font-size:11px;font-weight:800;display:block;margin-bottom:2px;">புதிய நிலை (விருப்பம்)</label>
+              <input id="ms_new" type="text" placeholder="எ.கா: ₹15,000 அல்லது Branch Head" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;">
+            </div>
+          </div>
+          <div style="margin-bottom:8px;">
+            <label style="font-size:11px;font-weight:800;display:block;margin-bottom:2px;">குறிப்புகள்</label>
+            <input id="ms_notes" type="text" placeholder="சிறப்புக் குறிப்பு..." style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;">
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <div style="flex:1;">
+              <label style="font-size:11px;font-weight:800;display:block;margin-bottom:2px;">📸 விருது / சான்றிதழ் புகைப்படம் (விருப்பம்):</label>
+              <input id="ms_photo" type="file" accept="image/*" style="width:100%;font-size:12px;background:#fff;padding:4px;border:1px solid #cbd5e1;border-radius:8px;">
+            </div>
+            <button type="button" id="ms_save_btn" style="background:#059669;color:#fff;border:none;border-radius:8px;padding:9px 16px;font-weight:900;cursor:pointer;margin-top:14px;">💾 சேமி</button>
+          </div>
+        </div>
+      ` : '';
+
+      document.getElementById('hrmsExtraModalBody').innerHTML = formHtml + `
+        <div style="font-weight:900;color:#334155;margin-bottom:6px;">🏅 சாதனைகள், உயர்வுகள் & விருதுகள் (${rows.length}):</div>
+        ${listHtml}
+        ${meetHtml}
+      `;
+
+      if (canEdit) {
+        document.getElementById('ms_save_btn').onclick = async () => {
+          const title = document.getElementById('ms_title').value.trim();
+          const dt = document.getElementById('ms_date').value;
+          if (!title || !dt) return alert('தலைப்பு மற்றும் தேதியை உள்ளிடவும்.');
+          const btn = document.getElementById('ms_save_btn');
+          btn.disabled = true; btn.innerText = 'சேமிக்கப்படுகிறது...';
+          try {
+            const f = document.getElementById('ms_photo')?.files?.[0];
+            const photoB64 = f ? await compressFileToBase64(f) : null;
+            const r = await fetch('/api/hrms/milestones/add', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                staff_id: Number(staffId),
+                milestone_type: document.getElementById('ms_type').value,
+                effective_date: dt,
+                title,
+                old_value: document.getElementById('ms_old').value.trim(),
+                new_value: document.getElementById('ms_new').value.trim(),
+                notes: document.getElementById('ms_notes').value.trim(),
+                photo_data: photoB64,
+                created_by: me?.id || 1
+              })
+            });
+            if (!r.ok) return alert('❌ சேமிக்க முடியவில்லை');
+            await renderMilestones();
+          } finally {
+            btn.disabled = false; btn.innerText = '💾 சேமி';
+          }
+        };
+      }
+    }
+    await renderMilestones();
+  };
+
+  // =========================================================================
+  // 4. பட்டன்களைத் தானாக HRMS திரையில் இணைத்தல்
+  // =========================================================================
+  function injectButtons() {
+    const me = getMe();
+    if (!me || !me.id) return;
+    const hq = isHqOrHr(me);
+
+    // A. மேல் பட்டையில் ஒவ்வொரு பணியாளருக்கும் '🏆 எனது சாதனைகள்' பட்டன்
+    const header = document.querySelector('header');
+    if (header && !document.getElementById('btnMyMilestonesHeader')) {
+      const refBtn = Array.from(header.querySelectorAll('button')).find(b => (b.innerText || '').includes('Payslip'));
+      if (refBtn && refBtn.parentElement) {
+        const b = document.createElement('button');
+        b.id = 'btnMyMilestonesHeader';
+        b.type = 'button';
+        b.className = refBtn.className;
+        b.innerText = '🏆 எனது சாதனைகள்';
+        b.onclick = () => window.openStaffMilestonesModal(me.id, me.full_name || me.username, true);
+        refBtn.parentElement.insertBefore(b, refBtn.nextSibling);
+      }
+    }
+
+    if (!hq) return;
+
+    // B. '👥 பணியாளர் HR' பிரிவில் '🎓 பயிற்சி & சந்திப்பு' பட்டன்
+    if (!document.getElementById('btnOpenMeetingsMgr')) {
+      const addStaffBtn = Array.from(document.querySelectorAll('button')).find(b => (b.innerText || '').includes('புதிய பணியாளர் சேர்'));
+      if (addStaffBtn && addStaffBtn.parentElement) {
+        const mb = document.createElement('button');
+        mb.id = 'btnOpenMeetingsMgr';
+        mb.type = 'button';
+        mb.innerText = '🎓 பயிற்சி & சந்திப்பு';
+        mb.style.cssText = 'background:#723a91;color:#fde047;border:1.5px solid #d4af37;border-radius:10px;padding:7px 12px;font-size:12px;font-weight:900;cursor:pointer;margin-left:6px;';
+        mb.onclick = () => window.openMeetingsManagerModal();
+        addStaffBtn.parentElement.appendChild(mb);
+      }
+    }
+
+    // C. பணியாளர் HR அட்டவணையில் ஒவ்வொரு வரிசையிலும் '📁 ஆவணங்கள்' & '🏆 விருது' பட்டன்கள்
+    document.querySelectorAll('tr').forEach(tr => {
+      if (tr.dataset.hrmsExtraBtnsDone) return;
+      const hrBtn = Array.from(tr.querySelectorAll('button')).find(b => (b.innerText || '').trim().includes('HR') && (b.getAttribute('onclick') || '').includes('('));
+      if (!hrBtn) return;
+
+      const m = (hrBtn.getAttribute('onclick') || '').match(/\((\d+)/);
+      if (!m) return;
+      const sid = Number(m[1]);
+      const firstCell = tr.querySelector('td');
+      const sName = (firstCell ? firstCell.innerText.split('\n')[0] : `Staff #${sid}`).trim();
+
+      tr.dataset.hrmsExtraBtnsDone = '1';
+      const cell = hrBtn.parentElement;
+
+      const docBtn = document.createElement('button');
+      docBtn.type = 'button';
+      docBtn.innerText = '📁 ஆவணங்கள்';
+      docBtn.style.cssText = 'background:#fef3c7;color:#78350f;border:1px solid #f59e0b;border-radius:7px;padding:3px 7px;font-size:11px;font-weight:800;cursor:pointer;margin-left:4px;';
+      docBtn.onclick = () => window.openStaffDocsModal(sid, sName);
+
+      const msBtn = document.createElement('button');
+      msBtn.type = 'button';
+      msBtn.innerText = '🏆 விருது';
+      msBtn.style.cssText = 'background:#d1fae5;color:#065f46;border:1px solid #10b981;border-radius:7px;padding:3px 7px;font-size:11px;font-weight:800;cursor:pointer;margin-left:4px;';
+      msBtn.onclick = () => window.openStaffMilestonesModal(sid, sName, false);
+
+      cell.appendChild(docBtn);
+      cell.appendChild(msBtn);
+    });
+  }
+
+  const obs = new MutationObserver(() => injectButtons());
+  obs.observe(document.body, { childList: true, subtree: true });
+  setTimeout(injectButtons, 800);
+})();
+</script>
 </body>
 </html>

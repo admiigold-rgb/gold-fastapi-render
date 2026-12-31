@@ -2358,6 +2358,7 @@
           ${myMeetings.map(m => `
             <div style="padding:7px 10px;background:#faf5ff;border:1px solid #e9d5ff;border-radius:8px;margin-bottom:5px;font-size:12px;">
               <b>${m.event_date}</b> — <b>${m.title}</b> ${m.conducted_by ? `<span style="color:#64748b;">(${m.conducted_by})</span>` : ''}
+              ${m.notes ? `<div style="font-size:11px;color:#475569;margin-top:2px;">📝 குறிப்பு: ${m.notes}</div>` : ''}
             </div>
           `).join('')}
         </div>

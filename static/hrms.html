@@ -1881,31 +1881,48 @@
       document.getElementById('hdrStaffName').innerText = currentUser.full_name || currentUser.username;
       document.getElementById('hdrBranchName').innerText = currentUser.branch_name || '-';
 
+      // ✅ டேட்டாபேஸிலிருந்து நேரடியாக HR Staff அனுமதியைச் சரிபார்த்துப் புதுப்பித்தல்
+      try {
+        const initRes = await fetch('/api/hrms/init-data?t=' + Date.now());
+        if (initRes.ok) {
+          const initOut = await initRes.json();
+          const liveMe = (initOut.staff || []).find(s => Number(s.id) === Number(currentUser.id));
+          if (liveMe) {
+            currentUser.can_access_hrms_admin = liveMe.can_access_hrms_admin === true;
+            currentUser.permissions = Object.assign({}, currentUser.permissions || {}, {
+              can_access_hrms_admin: liveMe.can_access_hrms_admin === true,
+              can_manage_users: liveMe.can_manage_users === true
+            });
+            try { localStorage.setItem('gold_app_user', JSON.stringify(currentUser)); } catch (e) {}
+          }
+        }
+      } catch (e) {}
+
       const isAdm = isSuperAdmin(currentUser);
       const isHr = isHrStaff(currentUser);
 
       const badge = document.getElementById('hdrRoleBadge');
-      if (isMobileHrmsDevice() && !isAdm) {
-        document.getElementById('btnBackToHome')?.remove();
-      }
       if (isAdm) badge.innerText = '👑 Admin (MD)';
       else if (isHr) badge.innerText = '🛡️ HR Staff';
       else badge.innerText = '👤 Staff';
 
       if (isHr) {
         document.getElementById('tabBtn_PAYROLL')?.classList.remove('hidden');
-        document.getElementById('tabBtn_ATT_REPORT')?.classList.remove('hidden');
         document.getElementById('tabBtn_STAFF')?.classList.remove('hidden');
         document.getElementById('todayAllAttCard')?.classList.remove('hidden');
       } else {
         document.getElementById('tabBtn_PAYROLL')?.remove();
-        document.getElementById('tabBtn_ATT_REPORT')?.remove();
         document.getElementById('tabBtn_STAFF')?.remove();
         document.getElementById('sec_PAYROLL')?.remove();
-        document.getElementById('sec_ATT_REPORT')?.remove();
         document.getElementById('sec_STAFF')?.remove();
         document.getElementById('todayAllAttCard')?.remove();
       }
+
+      // 🔒 மொபைலில் MD / Admin தவிர மற்ற பணியாளர்களுக்கு '⬅ முகப்பு' பட்டனை மறைத்தல்
+      if (isMobileHrmsDevice() && !isAdm) {
+        document.getElementById('btnBackToHome')?.remove();
+      }
+
       if (isAdm) {
         document.getElementById('tabBtn_GPS')?.classList.remove('hidden');
         document.getElementById('btnLockPayroll')?.classList.remove('hidden');

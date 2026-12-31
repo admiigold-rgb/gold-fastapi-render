@@ -2723,7 +2723,7 @@ def redeem_packets_from_bank(data: dict):
             if not pkt_res.data:
                 continue
             pkt = pkt_res.data[0]
-            if pkt.get("current_location") not in ("BANK_LOCKER", "BANK_AND_HQ") or pkt.get("packet_status") not in ("PLEDGED_IN_BANK", "PARTIAL_BANK_PLEDGED"):
+            if pkt.get("current_location") not in ("BANK_LOCKER", "BANK_AND_HQ") or pkt.get("packet_status") not in ("PLEDGED_IN_BANK", "REQUESTED_BY_BRANCH", "PARTIAL_BANK_PLEDGED", "GP_SOLD_IN_BANK_LOCKER"):
                 raise HTTPException(
                     status_code=400,
                     detail=f"❌ பாக்கெட் ({lno}) வங்கி லாக்கரில் இல்லை! வங்கி லாக்கரில் உள்ள பாக்கெட்டுகளை மட்டுமே மீட்க முடியும்."

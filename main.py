@@ -15488,3 +15488,123 @@ def hrms_update_staff_telegram_settings(staff_id: int, data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Telegram அமைப்புப் பிழை: {str(e)}")
+
+# ==============================================================================
+# 📁 HRMS: பணியாளர் ஆவணங்கள் (HQ மட்டும்), பயிற்சி/சந்திப்பு & வளர்ச்சி/விருதுகள்
+# ==============================================================================
+from typing import List as _List, Optional as _Optional
+from pydantic import BaseModel as _BaseModel
+
+class _HrmsDocCreate(_BaseModel):
+    staff_id: int
+    doc_type: str
+    doc_title: _Optional[str] = ""
+    notes: _Optional[str] = ""
+    file_data: str
+    uploaded_by: _Optional[int] = 1
+    is_hq_user: bool = False
+
+class _HrmsMeetingCreate(_BaseModel):
+    title: str
+    event_type: str = "TRAINING"  # TRAINING / MEETING
+    event_date: str
+    conducted_by: _Optional[str] = ""
+    notes: _Optional[str] = ""
+    attendee_staff_ids: _List[int] = []
+    created_by: _Optional[int] = 1
+
+class _HrmsMilestoneCreate(_BaseModel):
+    staff_id: int
+    milestone_type: str  # INCREMENT / PROMOTION / AWARD
+    effective_date: str
+    title: str
+    old_value: _Optional[str] = ""
+    new_value: _Optional[str] = ""
+    notes: _Optional[str] = ""
+    photo_data: _Optional[str] = None
+    created_by: _Optional[int] = 1
+
+# 1. ஆவணங்கள் (தலைமையகம் / HR Staff மட்டும்)
+@app.get("/api/hrms/documents/{staff_id}")
+def get_hrms_employee_documents(staff_id: int, is_hq: int = 0):
+    if is_hq != 1:
+        raise HTTPException(status_code=403, detail="⛔ பணியாளர் ஆவணங்களைத் தலைமையகம் (HQ / HR) மட்டுமே பார்க்க முடியும்.")
+    res = supabase.table("hrms_employee_documents").select("*").eq("staff_id", staff_id).order("created_at", desc=True).execute()
+    return {"data": res.data or []}
+
+@app.post("/api/hrms/documents/add")
+def add_hrms_employee_document(payload: _HrmsDocCreate):
+    if not payload.is_hq_user:
+        raise HTTPException(status_code=403, detail="⛔ தலைமையகம் (HQ / HR) மட்டுமே ஆவணங்களைப் பதிவேற்ற முடியும்.")
+    row = {
+        "staff_id": payload.staff_id,
+        "doc_type": payload.doc_type,
+        "doc_title": payload.doc_title or payload.doc_type,
+        "notes": payload.notes or "",
+        "file_data": payload.file_data,
+        "uploaded_by": payload.uploaded_by
+    }
+    res = supabase.table("hrms_employee_documents").insert(row).execute()
+    return {"message": "✅ ஆவணம் பாதுகாப்பாகச் சேமிக்கப்பட்டது!", "data": res.data}
+
+@app.delete("/api/hrms/documents/{doc_id}")
+def delete_hrms_employee_document(doc_id: int, is_hq: int = 0):
+    if is_hq != 1:
+        raise HTTPException(status_code=403, detail="⛔ அனுமதி இல்லை.")
+    supabase.table("hrms_employee_documents").delete().eq("id", doc_id).execute()
+    return {"message": "✅ ஆவணம் நீக்கப்பட்டது!"}
+
+# 2. நிறுவன சந்திப்பு & பயிற்சிப் பதிவுகள்
+@app.get("/api/hrms/meetings")
+def get_hrms_meetings(staff_id: _Optional[int] = None):
+    res = supabase.table("hrms_meetings_trainings").select("*").order("event_date", desc=True).execute()
+    rows = res.data or []
+    if staff_id is not None:
+        rows = [r for r in rows if staff_id in (r.get("attendee_staff_ids") or [])]
+    return {"data": rows}
+
+@app.post("/api/hrms/meetings/add")
+def add_hrms_meeting(payload: _HrmsMeetingCreate):
+    row = {
+        "title": payload.title,
+        "event_type": payload.event_type,
+        "event_date": payload.event_date,
+        "conducted_by": payload.conducted_by or "",
+        "notes": payload.notes or "",
+        "attendee_staff_ids": payload.attendee_staff_ids,
+        "created_by": payload.created_by
+    }
+    res = supabase.table("hrms_meetings_trainings").insert(row).execute()
+    return {"message": "✅ பயிற்சி / சந்திப்பு விபரம் பதிவு செய்யப்பட்டது!", "data": res.data}
+
+@app.delete("/api/hrms/meetings/{meeting_id}")
+def delete_hrms_meeting(meeting_id: int):
+    supabase.table("hrms_meetings_trainings").delete().eq("id", meeting_id).execute()
+    return {"message": "✅ பதிவு நீக்கப்பட்டது!"}
+
+# 3. சம்பள உயர்வு, பதவி உயர்வு & பிசினஸ் விருதுகள் (தலைமையகம் & குறிப்பிட்ட பணியாளர்)
+@app.get("/api/hrms/milestones/{staff_id}")
+def get_hrms_milestones(staff_id: int):
+    res = supabase.table("hrms_employee_milestones").select("*").eq("staff_id", staff_id).order("effective_date", desc=True).execute()
+    return {"data": res.data or []}
+
+@app.post("/api/hrms/milestones/add")
+def add_hrms_milestone(payload: _HrmsMilestoneCreate):
+    row = {
+        "staff_id": payload.staff_id,
+        "milestone_type": payload.milestone_type,
+        "effective_date": payload.effective_date,
+        "title": payload.title,
+        "old_value": payload.old_value or "",
+        "new_value": payload.new_value or "",
+        "notes": payload.notes or "",
+        "photo_data": payload.photo_data,
+        "created_by": payload.created_by
+    }
+    res = supabase.table("hrms_employee_milestones").insert(row).execute()
+    return {"message": "✅ வளர்ச்சி / விருது விபரம் பதிவு செய்யப்பட்டது!", "data": res.data}
+
+@app.delete("/api/hrms/milestones/{milestone_id}")
+def delete_hrms_milestone(milestone_id: int):
+    supabase.table("hrms_employee_milestones").delete().eq("id", milestone_id).execute()
+    return {"message": "✅ பதிவு நீக்கப்பட்டது!"}

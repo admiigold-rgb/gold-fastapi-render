@@ -14691,9 +14691,9 @@ def hrms_list_payroll(pay_month: str):
 
 @app.post("/api/hrms/payroll/generate")
 def hrms_generate_monthly_payroll(data: dict):
-    """ஒரே கிளிக்கில் மாதச் சம்பளம் (3 பெர்மிசன் LOP விதி + இன்சென்டிவ் + முன்பணம்) உருவாக்கம்."""
+    """ஒவ்வொரு பணியாளருக்கும் தனிப்பட்ட வேலைநாள் (Week-Off + Full/Shared Holiday நீங்கலாக) அடிப்படையில் மாதச் சம்பளக் கணக்கீடு."""
     try:
-        pay_month = str(data.get("pay_month") or "").strip()[:7]  # எ.கா: '2026-12'
+        pay_month = str(data.get("pay_month") or "").strip()[:7]  # எ.கா: '2027-01'
         admin_id = int(data.get("admin_id") or 1)
         if len(pay_month) != 7 or "-" not in pay_month:
             raise HTTPException(status_code=400, detail="சரியான மாதத்தைத் (YYYY-MM) தேர்வு செய்யவும்.")
@@ -14733,24 +14733,21 @@ def hrms_generate_monthly_payroll(data: dict):
             s_att = {a["att_date"]: a for a in att_rows if int(a["staff_id"]) == sid}
             s_reqs = [r for r in req_rows if int(r["staff_id"]) == sid]
 
-            # அங்கீகரிக்கப்பட்ட விடுப்பு நாட்கள் & பெர்மிசன் யூனிட்கள்
-            paid_leave_dates = set()
-            lop_leave_days = 0.0
+            # அங்கீகரிக்கப்பட்ட சம்பள விடுப்பு (PL / COMP_OFF) & பெர்மிசன் யூனிட்கள்
+            paid_leave_dates = {}
             approved_perm_units = 0
             approved_late_dates = set()
             approved_early_dates = set()
 
             for r in s_reqs:
                 rcat = r.get("request_category")
-                if rcat == "LEAVE":
+                if rcat == "LEAVE" and r.get("leave_type_code") in ("PL", "COMP_OFF"):
                     d_cur = datetime.strptime(r["from_date"][:10], "%Y-%m-%d")
                     d_end = datetime.strptime(r["to_date"][:10], "%Y-%m-%d")
-                    if r.get("leave_type_code") in ("PL", "COMP_OFF"):
-                        while d_cur <= d_end:
-                            paid_leave_dates.add(d_cur.strftime("%Y-%m-%d"))
-                            d_cur = d_cur + timedelta(days=1)
-                    else:
-                        lop_leave_days += float(r.get("total_days") or 1.0)
+                    day_wt = 0.5 if r.get("is_half_day") else 1.0
+                    while d_cur <= d_end:
+                        paid_leave_dates[d_cur.strftime("%Y-%m-%d")] = day_wt
+                        d_cur = d_cur + timedelta(days=1)
                 elif rcat == "PERMISSION":
                     approved_perm_units += int(r.get("permission_units") or 1)
                 elif rcat == "LATE_EXCUSE":
@@ -14760,36 +14757,41 @@ def hrms_generate_monthly_payroll(data: dict):
                     approved_perm_units += 1
                     approved_early_dates.add(r["from_date"][:10])
 
+            working_days = 0.0
             present_days = 0.0
             week_off_days = 0.0
             holiday_days = 0.0
             paid_leave_cnt = 0.0
-            absent_days = 0.0
             unapproved_violations = 0
 
             for day_i in range(1, days_in_month + 1):
                 dt_obj = datetime(yr, mo, day_i)
                 d_str = dt_obj.strftime("%Y-%m-%d")
                 att = s_att.get(d_str)
+                is_hol = d_str in hol_map  # FULL_HOLIDAY & SHARED_HOLIDAY இரண்டும் கழியும்
+                is_wo = _is_week_off_date(dt_obj, st.get("week_off_type"), st.get("alt_week_off_day"))
+
+                if is_hol:
+                    holiday_days += 1.0
+                    continue
+                if is_wo:
+                    week_off_days += 1.0
+                    continue
+
+                # இது அந்தப் பணியாளரின் தனிப்பட்ட வேலைநாள்
+                working_days += 1.0
 
                 if att and att.get("check_in_time"):
                     present_days += 1.0
-                    # அனுமதி பெறாத Late / Early Exit -> நேரடி LOP கணக்கில் சேரும்
-                    if att.get("is_late") and d_str not in approved_late_dates:
+                    # அனுமதி பெறாத & Admin விலக்கு அளிக்காத Late / Early Exit -> LOP கணக்கில் சேரும்
+                    if att.get("is_late") and not att.get("late_exempted") and d_str not in approved_late_dates:
                         unapproved_violations += 1
-                    if att.get("is_early_exit") and d_str not in approved_early_dates:
+                    if att.get("is_early_exit") and not att.get("early_exempted") and d_str not in approved_early_dates:
                         unapproved_violations += 1
-                elif d_str in hol_map:
-                    holiday_days += 1.0
-                elif _is_week_off_date(dt_obj, st.get("week_off_type"), st.get("alt_week_off_day")):
-                    week_off_days += 1.0
                 elif d_str in paid_leave_dates:
-                    paid_leave_cnt += 1.0
-                else:
-                    absent_days += 1.0
+                    paid_leave_cnt += paid_leave_dates[d_str]
 
-            # உங்கள் 3 பெர்மிசன் விதி:
-            # 3 வரை இலவசம் | 4-வது = 1 முழு நாள் LOP | 5-வது முதல் ஒவ்வொன்றிற்கும் 0.25 (1/4) நாள் LOP
+            # 3 பெர்மிசன் விதி: 3 வரை இலவசம் | 4-வது = 1 முழு நாள் LOP | 5-வது முதல் ஒவ்வொன்றிற்கும் 0.25 நாள் LOP
             perm_lop_days = 0.0
             if approved_perm_units >= 4:
                 perm_lop_days = 1.0 + ((approved_perm_units - 4) * 0.25)
@@ -14797,13 +14799,19 @@ def hrms_generate_monthly_payroll(data: dict):
             # அனுமதி பெறாத Late / Early Exit ஒவ்வொன்றிற்கும் 0.25 நாள் LOP
             unapproved_lop_days = unapproved_violations * 0.25
 
-            total_lop = round(absent_days + lop_leave_days + perm_lop_days + unapproved_lop_days, 2)
-            per_day_sal = (gross / days_in_month) if days_in_month > 0 else 0.0
-            lop_deduction = round(min(gross, total_lop * per_day_sal), 2)
+            # ஒரு நாள் சம்பளம் = மொத்த சம்பளம் / தனிப்பட்ட மொத்த வேலைநாள்
+            per_day_sal = (gross / working_days) if working_days > 0 else 0.0
+
+            # சம்பள நாட்கள் = (வந்த நாட்கள் + சம்பள விடுமுறை) - பெர்மிசன்/லேட் LOP
+            payable_days = max(0.0, min(working_days, (present_days + paid_leave_cnt) - perm_lop_days - unapproved_lop_days))
+            earned_salary = round(payable_days * per_day_sal, 2)
+
+            total_lop = round(max(0.0, working_days - payable_days), 2)
+            lop_deduction = round(max(0.0, gross - earned_salary), 2)
 
             incentive_amt = round(max(0.0, inc_map.get(sid, 0.0)), 2)
             adv_ded = round(sum(float(a.get("amount") or 0) for a in adv_rows if int(a["staff_id"]) == sid), 2)
-            net_sal = round(max(0.0, gross - lop_deduction + incentive_amt - adv_ded), 2)
+            net_sal = round(max(0.0, earned_salary + incentive_amt - adv_ded), 2)
 
             rec = {
                 "pay_month": pay_month,
@@ -14833,7 +14841,7 @@ def hrms_generate_monthly_payroll(data: dict):
                 supabase.table("hr_payroll_runs").insert(rec).execute()
             generated_count += 1
 
-        return {"status": "success", "message": f"✅ {pay_month} மாதச் சம்பளப் பட்டியல் ({generated_count} பணியாளர்கள்) வெற்றிகரமாகத் தயாரானது!"}
+        return {"status": "success", "message": f"✅ {pay_month} மாதச் சம்பளப் பட்டியல் ({generated_count} பணியாளர்கள் — தனிப்பட்ட வேலைநாள் முறை) வெற்றிகரமாகத் தயாரானது!"}
     except HTTPException:
         raise
     except Exception as e:

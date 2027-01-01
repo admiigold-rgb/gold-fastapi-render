@@ -1107,14 +1107,27 @@
           html += `<div class="min-h-[82px] rounded-xl bg-slate-50/50 border border-dashed border-slate-200"></div>`;
         }
 
+        const isAdm = isSuperAdmin(currentUser);
+        const ymPrefix = ymEl.value; // YYYY-MM
+
         (out.days || []).forEach(d => {
           const bg = cellBgMap[d.day_type] || 'bg-white border-slate-200';
+          const dateStr = d.date || `${ymPrefix}-${String(d.day).padStart(2, '0')}`;
           const timeHtml = d.check_in_time
             ? `<div class="text-[10px] font-mono font-bold text-emerald-900 mt-0.5">${fmtTime(d.check_in_time)} - ${fmtTime(d.check_out_time)}</div>`
             : '';
           const badgesHtml = (d.badges || []).map(b =>
             `<div class="text-[9.5px] leading-tight px-1.5 py-0.5 rounded font-bold mt-1 ${toneCss[b.tone] || 'bg-slate-100 text-slate-800'}">${b.text}</div>`
           ).join('');
+
+          const hasUnapproved = (d.badges || []).some(b =>
+            String(b.text || '').includes('அனுமதி இல்லை') &&
+            (String(b.text || '').includes('Late') || String(b.text || '').includes('Early'))
+          );
+
+          const exemptBtnHtml = (isAdm && hasUnapproved)
+            ? `<button type="button" onclick="openAdminExemptModal(${targetSid}, '${dateStr}')" class="mt-1.5 w-full py-0.5 px-1.5 rounded bg-purple-800 hover:bg-purple-900 text-yellow-300 text-[9.5px] font-black cursor-pointer shadow">🛡️ விலக்கு</button>`
+            : '';
 
           html += `
             <div class="min-h-[84px] p-1.5 rounded-xl border ${bg} flex flex-col justify-start">
@@ -1124,6 +1137,7 @@
               </div>
               ${timeHtml}
               ${badgesHtml}
+              ${exemptBtnHtml}
             </div>
           `;
         });
@@ -2523,6 +2537,87 @@
   obs.observe(document.body, { childList: true, subtree: true });
   setTimeout(injectButtons, 800);
 })();
+</script>
+
+  <!-- 🛡️ Admin-Only Late / Early விலக்கு (Exemption) Modal -->
+<script>
+window.openAdminExemptModal = function(staffId, dateStr) {
+  if (!isSuperAdmin(currentUser)) return alert('⛔ Admin (MD) மட்டுமே விலக்கு அளிக்க முடியும்!');
+  let ov = document.getElementById('adminExemptModalOverlay');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.id = 'adminExemptModalOverlay';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(20,5,35,0.78);backdrop-filter:blur(3px);z-index:99999;display:none;align-items:center;justify-content:center;padding:12px;';
+    ov.innerHTML = `
+      <div style="background:#fff;width:100%;max-width:420px;border-radius:18px;border:2px solid #d4af37;box-shadow:0 20px 45px rgba(0,0,0,0.45);overflow:hidden;">
+        <div style="background:linear-gradient(135deg,#3b0764,#723a91);color:#fde047;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-weight:900;font-size:14px;">
+          <span>🛡️ Late / Early விலக்கு (Admin Only)</span>
+          <button type="button" onclick="document.getElementById('adminExemptModalOverlay').style.display='none'" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:3px 9px;font-weight:900;cursor:pointer;">✕</button>
+        </div>
+        <div style="padding:16px;font-size:12.5px;space-y:10px;">
+          <input type="hidden" id="ex_staff_id" />
+          <input type="hidden" id="ex_att_date" />
+          <div style="background:#faf5ff;border:1px solid #e9d5ff;padding:8px 10px;border-radius:10px;margin-bottom:10px;font-weight:800;color:#4c1d95;">
+            📅 தேதி: <span id="ex_date_lbl"></span>
+          </div>
+          <div style="margin-bottom:10px;">
+            <label style="display:block;font-weight:800;margin-bottom:4px;">எதற்கு விலக்கு அளிக்க வேண்டும்? *</label>
+            <select id="ex_type" style="width:100%;border:1.5px solid #c4b5fd;border-radius:10px;padding:7px;font-weight:800;background:#fff;">
+              <option value="BOTH">✅ Late & Early இரண்டிற்கும் விலக்கு</option>
+              <option value="LATE">⏰ Late வருகைக்கு மட்டும் விலக்கு</option>
+              <option value="EARLY">🏃 Early Exit-க்கு மட்டும் விலக்கு</option>
+            </select>
+          </div>
+          <div style="margin-bottom:12px;">
+            <label style="display:block;font-weight:800;margin-bottom:4px;">காரணம் (Reason) *</label>
+            <input type="text" id="ex_reason" placeholder="எ.கா: பிசினஸ் மீட்டிங் / வியாபார சந்திப்பு" style="width:100%;border:1.5px solid #c4b5fd;border-radius:10px;padding:7px;font-weight:700;" />
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button type="button" onclick="document.getElementById('adminExemptModalOverlay').style.display='none'" style="background:#e2e8f0;color:#1e293b;border:none;border-radius:10px;padding:8px 14px;font-weight:800;cursor:pointer;">ரத்து</button>
+            <button type="button" id="ex_submit_btn" onclick="submitAdminExempt()" style="background:#059669;color:#fff;border:none;border-radius:10px;padding:8px 16px;font-weight:900;cursor:pointer;">✅ விலக்கு அளி</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(ov);
+  }
+  document.getElementById('ex_staff_id').value = staffId;
+  document.getElementById('ex_att_date').value = dateStr;
+  document.getElementById('ex_date_lbl').innerText = dateStr;
+  document.getElementById('ex_type').value = 'BOTH';
+  document.getElementById('ex_reason').value = '';
+  ov.style.display = 'flex';
+};
+
+window.submitAdminExempt = async function() {
+  const staff_id = parseInt(document.getElementById('ex_staff_id').value);
+  const att_date = document.getElementById('ex_att_date').value;
+  const exempt_type = document.getElementById('ex_type').value;
+  const reason = document.getElementById('ex_reason').value.trim();
+  if (!reason) return alert('விலக்கு அளிப்பதற்கான காரணத்தை உள்ளிடவும்!');
+
+  const btn = document.getElementById('ex_submit_btn');
+  btn.disabled = true; btn.innerText = 'சேமிக்கப்படுகிறது...';
+  try {
+    const res = await fetch('/api/hrms/attendance/exempt-late-early', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        staff_id, att_date, exempt_type, reason, admin_id: currentUser.id
+      })
+    });
+    const out = await res.json();
+    alert(res.ok ? out.message : ('❌ ' + (out.detail || 'பிழை')));
+    if (res.ok) {
+      document.getElementById('adminExemptModalOverlay').style.display = 'none';
+      await loadMonthlyCalendar();
+    }
+  } catch (e) {
+    alert('❌ இணைப்புப் பிழை: ' + e.message);
+  } finally {
+    btn.disabled = false; btn.innerText = '✅ விலக்கு அளி';
+  }
+};
 </script>
 </body>
 </html>

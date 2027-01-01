@@ -2620,17 +2620,69 @@ window.submitAdminExempt = async function() {
 };
 </script>
 
-  <!-- 🖨️ பணியாளர் பணி பொறுப்பு உறுதிமொழிப் பத்திரம் (A4 Print) -->
+  <!-- 🖨️ பணியாளர் பணி பொறுப்பு உறுதிமொழிப் பத்திரம் (A4 + ₹100 முத்திரைத் தாள் Print) -->
 <script>
 (function initStaffUndertakingPrint() {
   if (window._hrmsUndertakingInit) return;
   window._hrmsUndertakingInit = true;
 
-  window.printStaffUndertaking = function(staffId) {
+  window.openUndertakingPrintChoice = function(staffId) {
     const s = (typeof hrmsData !== 'undefined' && hrmsData.staff)
       ? hrmsData.staff.find(x => Number(x.id) === Number(staffId))
       : null;
     if (!s) return alert('பணியாளர் விபரம் கிடைக்கவில்லை!');
+
+    let ov = document.getElementById('undertakingChoiceOverlay');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'undertakingChoiceOverlay';
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(20,5,35,0.78);backdrop-filter:blur(3px);z-index:99999;display:none;align-items:center;justify-content:center;padding:12px;';
+      ov.innerHTML = `
+        <div style="background:#fff;width:100%;max-width:410px;border-radius:18px;border:2px solid #d4af37;box-shadow:0 20px 45px rgba(0,0,0,0.45);overflow:hidden;">
+          <div style="background:linear-gradient(135deg,#3b0764,#723a91);color:#fde047;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-weight:900;font-size:14px;">
+            <span>🖨️ உறுதிமொழிப் பத்திரம் பிரிண்ட்</span>
+            <button type="button" onclick="document.getElementById('undertakingChoiceOverlay').style.display='none'" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:3px 9px;font-weight:900;cursor:pointer;">✕</button>
+          </div>
+          <div style="padding:16px;font-size:12.5px;">
+            <input type="hidden" id="ut_staff_id" />
+            <div style="font-weight:900;color:#4c1d95;margin-bottom:12px;" id="ut_staff_lbl"></div>
+
+            <button type="button" onclick="window.printStaffUndertaking(Number(document.getElementById('ut_staff_id').value), false)" style="width:100%;background:#723a91;color:#fde047;border:none;border-radius:10px;padding:10px 14px;font-weight:900;font-size:13px;cursor:pointer;margin-bottom:12px;">
+              📄 சாதாரண A4 பிரிண்ட் (நிறுவனத் தலைப்புடன்)
+            </button>
+
+            <div style="background:#fffbeb;border:1.5px solid #f59e0b;border-radius:12px;padding:12px;">
+              <div style="font-weight:900;color:#92400e;margin-bottom:6px;">📜 முத்திரைத் தாள் பிரிண்ட் (₹20 / ₹100 Stamp Paper)</div>
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+                <label style="font-size:11.5px;font-weight:800;color:#78350f;">மேல் இடைவெளி (Top Margin mm):</label>
+                <input type="number" id="ut_stamp_margin" value="105" min="40" max="160" style="width:72px;border:1.5px solid #d97706;border-radius:8px;padding:4px 6px;font-weight:900;text-align:center;" />
+              </div>
+              <button type="button" onclick="window.printStaffUndertaking(Number(document.getElementById('ut_staff_id').value), true)" style="width:100%;background:#059669;color:#fff;border:none;border-radius:10px;padding:9px 14px;font-weight:900;font-size:12.5px;cursor:pointer;">
+                📜 முத்திரைத் தாளில் பிரிண்ட் எடு
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(ov);
+    }
+    document.getElementById('ut_staff_id').value = staffId;
+    document.getElementById('ut_staff_lbl').innerText = `பணியாளர்: ${s.full_name} (${s.emp_code || s.username})`;
+    ov.style.display = 'flex';
+  };
+
+  window.printStaffUndertaking = function(staffId, isStampPaper = false) {
+    const ov = document.getElementById('undertakingChoiceOverlay');
+    if (ov) ov.style.display = 'none';
+
+    const s = (typeof hrmsData !== 'undefined' && hrmsData.staff)
+      ? hrmsData.staff.find(x => Number(x.id) === Number(staffId))
+      : null;
+    if (!s) return alert('பணியாளர் விபரம் கிடைக்கவில்லை!');
+
+    const stampMarginMm = isStampPaper
+      ? (parseInt(document.getElementById('ut_stamp_margin')?.value) || 105)
+      : 0;
 
     const logoUrl = `${window.location.origin}/static/logo.png`;
     const todayStr = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10).split('-').reverse().join('-');
@@ -2639,6 +2691,19 @@ window.submitAdminExempt = async function() {
     const mob = s.mobile || '__________________';
     const pan = s.pan_no || '__________________';
     const addr = s.address || '____________________________________________________________';
+
+    const headerHtml = isStampPaper
+      ? `<div style="height:${stampMarginMm}mm;"></div>`
+      : `
+        <div class="hdr">
+          <img src="${logoUrl}" alt="Logo" />
+          <div>
+            <div class="comp-name">முத்துசைஸ் கோல்டு புராடக்ட் பிரைவேட் லிமிடெட்</div>
+            <div class="comp-sub">(இந்தியன் கோல்டு பைனான்ஸ்)</div>
+            <div class="comp-addr">தலைமையகம்: 435, 2-வது தளம், கே.பி. ரோடு (KP Road), செட்டிகுளம் சந்திப்பு, நாகர்கோவில் – 629002.</div>
+          </div>
+        </div>
+      `;
 
     const win = window.open('', '_blank', 'width=850,height=1000');
     win.document.write(`
@@ -2658,18 +2723,11 @@ window.submitAdminExempt = async function() {
         .box b.hd { color: #581c87; display: block; margin-bottom: 3px; border-bottom: 1px dashed #d8b4fe; padding-bottom: 2px; }
         ol { margin: 6px 0 10px 18px; padding: 0; }
         ol li { margin-bottom: 4.5px; text-align: justify; }
-        table.sig { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 11px; }
+        table.sig { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 11px; page-break-inside: avoid; }
         table.sig td { width: 50%; border: 1px solid #94a3b8; padding: 8px 10px; vertical-align: top; }
-        .office-box { margin-top: 10px; border: 1.5px dashed #723a91; border-radius: 8px; padding: 8px 10px; background: #fffbeb; font-size: 10.5px; }
+        .office-box { margin-top: 10px; border: 1.5px dashed #723a91; border-radius: 8px; padding: 8px 10px; background: #fffbeb; font-size: 10.5px; page-break-inside: avoid; }
       </style></head><body>
-        <div class="hdr">
-          <img src="${logoUrl}" alt="Logo" />
-          <div>
-            <div class="comp-name">முத்துசைஸ் கோல்டு புராடக்ட் பிரைவேட் லிமிடெட்</div>
-            <div class="comp-sub">(இந்தியன் கோல்டு பைனான்ஸ்)</div>
-            <div class="comp-addr">தலைமையகம்: 435, 2-வது தளம், கே.பி. ரோடு (KP Road), செட்டிகுளம் சந்திப்பு, நாகர்கோவில் – 629002.</div>
-          </div>
-        </div>
+        ${headerHtml}
 
         <div class="title-bar">பணி பொறுப்பு உறுதிமொழிப் பத்திரம் (EMPLOYEE UNDERTAKING)</div>
 
@@ -2753,7 +2811,7 @@ window.submitAdminExempt = async function() {
       btn.type = 'button';
       btn.innerText = '🖨️ உறுதிமொழி';
       btn.style.cssText = 'background:#f3e8ff;color:#581c87;border:1px solid #a855f7;border-radius:7px;padding:3px 7px;font-size:11px;font-weight:800;cursor:pointer;margin-left:4px;';
-      btn.onclick = () => window.printStaffUndertaking(Number(m[1]));
+      btn.onclick = () => window.openUndertakingPrintChoice(Number(m[1]));
       hrBtn.parentElement.appendChild(btn);
     });
   }

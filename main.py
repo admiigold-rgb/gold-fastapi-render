@@ -15130,7 +15130,11 @@ def hrms_get_monthly_calendar(staff_id: int, month: str):
 
                 if att.get("is_late"):
                     lm = int(att.get("late_minutes") or 0)
-                    if late_req and late_req.get("status") == "APPROVED":
+                    if att.get("late_exempted") is True:
+                        ex_rsn = str(att.get("exemption_reason") or "").strip()
+                        lbl = f"✅ Late {lm}m (Admin விலக்கு{': ' + ex_rsn if ex_rsn else ''})"
+                        badges.append({"text": lbl, "tone": "emerald"})
+                    elif late_req and late_req.get("status") == "APPROVED":
                         badges.append({"text": f"✅ Late {lm}m (HQ Approved)", "tone": "teal"})
                     elif late_req and late_req.get("status") == "PENDING":
                         badges.append({"text": f"⏳ Late {lm}m (Pending)", "tone": "amber"})
@@ -15140,7 +15144,11 @@ def hrms_get_monthly_calendar(staff_id: int, month: str):
 
                 if att.get("is_early_exit"):
                     em = int(att.get("early_exit_minutes") or 0)
-                    if early_req and early_req.get("status") == "APPROVED":
+                    if att.get("early_exempted") is True:
+                        ex_rsn = str(att.get("exemption_reason") or "").strip()
+                        lbl = f"✅ Early {em}m (Admin விலக்கு{': ' + ex_rsn if ex_rsn else ''})"
+                        badges.append({"text": lbl, "tone": "emerald"})
+                    elif early_req and early_req.get("status") == "APPROVED":
                         badges.append({"text": f"✅ Early {em}m (HQ Approved)", "tone": "teal"})
                     elif early_req and early_req.get("status") == "PENDING":
                         badges.append({"text": f"⏳ Early {em}m (Pending)", "tone": "amber"})
@@ -15608,3 +15616,47 @@ def add_hrms_milestone(payload: _HrmsMilestoneCreate):
 def delete_hrms_milestone(milestone_id: int):
     supabase.table("hrms_employee_milestones").delete().eq("id", milestone_id).execute()
     return {"message": "✅ பதிவு நீக்கப்பட்டது!"}
+
+@app.post("/api/hrms/attendance/exempt-late-early")
+def hrms_admin_exempt_late_early(data: dict):
+    """பிசினஸ் மீட்டிங் / சந்திப்புக்காக Late அல்லது Early Exit-க்கு Admin (MD) மட்டும் விலக்கு அளிக்கும் API."""
+    try:
+        admin_id = int(data.get("admin_id") or 0)
+        if not _is_super_admin_staff(admin_id):
+            raise HTTPException(status_code=403, detail="⛔ அட்மின் (Admin / MD) மட்டுமே Late / Early விலக்கு அளிக்க முடியும்!")
+
+        staff_id = int(data.get("staff_id") or 0)
+        att_date = str(data.get("att_date") or "").strip()[:10]
+        exempt_type = str(data.get("exempt_type") or "BOTH").upper()
+        reason = str(data.get("reason") or "").strip()
+
+        if not staff_id or not att_date or not reason:
+            raise HTTPException(status_code=400, detail="பணியாளர், தேதி மற்றும் காரணத்தை உள்ளிடவும்!")
+
+        rec = (
+            supabase.table("hr_attendance")
+            .select("id")
+            .eq("staff_id", staff_id)
+            .eq("att_date", att_date)
+            .limit(1)
+            .execute()
+            .data or []
+        )
+        if not rec:
+            raise HTTPException(status_code=404, detail="இந்தத் தேதிக்கான வருகைப் பதிவு கிடைக்கவில்லை.")
+
+        upd = {
+            "exemption_reason": reason,
+            "exempted_by": admin_id
+        }
+        if exempt_type in ("LATE", "BOTH"):
+            upd["late_exempted"] = True
+        if exempt_type in ("EARLY", "BOTH"):
+            upd["early_exempted"] = True
+
+        supabase.table("hr_attendance").update(upd).eq("id", rec[0]["id"]).execute()
+        return {"status": "success", "message": f"✅ {att_date} தேதிக்கான விலக்கு (Admin Exemption) வெற்றிகரமாகப் பதிவானது!"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"விலக்கு சேமிப்புப் பிழை: {str(e)}")

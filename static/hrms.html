@@ -3315,5 +3315,217 @@ window.submitAdminExempt = async function() {
   setTimeout(injectKycBtns, 1000);
 })();
 </script>
+
+  <!-- 🚪 பணியாளர் பணி விடுவிப்பு உடன்படிக்கை (Relieving Agreement — A4 + முத்திரைத் தாள் Print) -->
+<script>
+(function initStaffRelievingPrint() {
+  if (window._hrmsRelievingInit) return;
+  window._hrmsRelievingInit = true;
+
+  window.openRelievingPrintChoice = function(staffId) {
+    const s = (typeof hrmsData !== 'undefined' && hrmsData.staff)
+      ? hrmsData.staff.find(x => Number(x.id) === Number(staffId))
+      : null;
+    if (!s) return alert('பணியாளர் விபரம் கிடைக்கவில்லை!');
+
+    let ov = document.getElementById('relievingChoiceOverlay');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'relievingChoiceOverlay';
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(20,5,35,0.78);backdrop-filter:blur(3px);z-index:99999;display:none;align-items:center;justify-content:center;padding:12px;';
+      ov.innerHTML = `
+        <div style="background:#fff;width:100%;max-width:440px;border-radius:18px;border:2px solid #d4af37;box-shadow:0 20px 45px rgba(0,0,0,0.45);overflow:hidden;">
+          <div style="background:linear-gradient(135deg,#7f1d1d,#991b1b);color:#fde047;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-weight:900;font-size:14px;">
+            <span>🚪 பணி விடுவிப்பு உடன்படிக்கை (Relieving)</span>
+            <button type="button" onclick="document.getElementById('relievingChoiceOverlay').style.display='none'" style="background:#1e293b;color:#fff;border:none;border-radius:8px;padding:3px 9px;font-weight:900;cursor:pointer;">✕</button>
+          </div>
+          <div style="padding:16px;font-size:12px;">
+            <input type="hidden" id="rl_staff_id" />
+            <div style="font-weight:900;color:#7f1d1d;margin-bottom:10px;" id="rl_staff_lbl"></div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+              <div>
+                <label style="font-weight:800;display:block;margin-bottom:3px;">பணி விடுவிப்புத் தேதி</label>
+                <input type="date" id="rl_date" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;font-weight:700;" />
+              </div>
+              <div>
+                <label style="font-weight:800;display:block;margin-bottom:3px;">இறுதிக் கணக்குத் தொகை (₹)</label>
+                <input type="text" id="rl_amount" placeholder="எ.கா: 15,000 (விருப்பம்)" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;font-weight:700;" />
+              </div>
+              <div style="grid-column:span 2;">
+                <label style="font-weight:800;display:block;margin-bottom:3px;">வழங்கிய முறை (Payment Mode)</label>
+                <select id="rl_mode" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;font-weight:700;background:#fff;">
+                  <option value="வங்கிப் பரிமாற்றம் (Bank Transfer)">வங்கிப் பரிமாற்றம் (Bank Transfer)</option>
+                  <option value="ரொக்கம் (Cash)">ரொக்கம் (Cash)</option>
+                  <option value="காசோலை (Cheque)">காசோலை (Cheque)</option>
+                  <option value="">காலியாக விடவும் (கையால் எழுத)</option>
+                </select>
+              </div>
+            </div>
+
+            <button type="button" onclick="window.printStaffRelieving(Number(document.getElementById('rl_staff_id').value), false)" style="width:100%;background:#723a91;color:#fde047;border:none;border-radius:10px;padding:10px 14px;font-weight:900;font-size:12.5px;cursor:pointer;margin-bottom:10px;">
+              📄 சாதாரண A4 பிரிண்ட் (நிறுவனத் தலைப்புடன்)
+            </button>
+
+            <div style="background:#fffbeb;border:1.5px solid #f59e0b;border-radius:12px;padding:11px;">
+              <div style="font-weight:900;color:#92400e;margin-bottom:6px;">📜 முத்திரைத் தாள் பிரிண்ட் (₹20 / ₹100 Stamp Paper)</div>
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+                <label style="font-size:11.5px;font-weight:800;color:#78350f;">மேல் இடைவெளி (Top Margin mm):</label>
+                <input type="number" id="rl_stamp_margin" value="105" min="40" max="160" style="width:70px;border:1.5px solid #d97706;border-radius:8px;padding:4px 6px;font-weight:900;text-align:center;" />
+              </div>
+              <button type="button" onclick="window.printStaffRelieving(Number(document.getElementById('rl_staff_id').value), true)" style="width:100%;background:#059669;color:#fff;border:none;border-radius:10px;padding:9px 14px;font-weight:900;font-size:12.5px;cursor:pointer;">
+                📜 முத்திரைத் தாளில் பிரிண்ட் எடு
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(ov);
+    }
+
+    const todayIso = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+    document.getElementById('rl_staff_id').value = staffId;
+    document.getElementById('rl_staff_lbl').innerText = `பணியாளர்: ${s.full_name} (${s.emp_code || s.username})`;
+    document.getElementById('rl_date').value = todayIso;
+    document.getElementById('rl_amount').value = '';
+    ov.style.display = 'flex';
+  };
+
+  window.printStaffRelieving = function(staffId, isStampPaper = false) {
+    const ov = document.getElementById('relievingChoiceOverlay');
+    if (ov) ov.style.display = 'none';
+
+    const s = (typeof hrmsData !== 'undefined' && hrmsData.staff)
+      ? hrmsData.staff.find(x => Number(x.id) === Number(staffId))
+      : null;
+    if (!s) return alert('பணியாளர் விபரம் கிடைக்கவில்லை!');
+
+    const stampMarginMm = isStampPaper
+      ? (parseInt(document.getElementById('rl_stamp_margin')?.value) || 105)
+      : 0;
+
+    const rawDt = document.getElementById('rl_date')?.value || new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+    const fmtDt = rawDt.split('-').reverse().join('-');
+    const settleAmt = (document.getElementById('rl_amount')?.value || '').trim();
+    const settleMode = (document.getElementById('rl_mode')?.value || '').trim();
+
+    const logoUrl = `${window.location.origin}/static/logo.png`;
+    const empCode = s.emp_code || s.username || '-';
+    const desig = s.designation || s.role_key || 'Staff';
+    const mob = s.mobile || '__________________';
+    const aadhaar = s.aadhaar_no || '__________________';
+    const amtTxt = settleAmt ? `₹ ${settleAmt}` : '₹ ________________';
+    const modeTxt = settleMode || '________________________';
+
+    const headerHtml = isStampPaper
+      ? `<div style="height:${stampMarginMm}mm;"></div>`
+      : `
+        <div class="hdr">
+          <img src="${logoUrl}" alt="Logo" />
+          <div>
+            <div class="comp-name">Muthusise Gold Product Private Limited</div>
+            <div class="comp-sub">(Indian Gold Finance) | CIN: U47912TN2024PTC171143</div>
+            <div class="comp-addr">435, K P Road, Nagercoil – 629001 | Email: admin@muthusisegold.com | Ph: +91 7810004040</div>
+          </div>
+        </div>
+      `;
+
+    const win = window.open('', '_blank', 'width=850,height=1000');
+    win.document.write(`
+      <!DOCTYPE html><html lang="ta"><head><meta charset="UTF-8">
+      <title>பணி விடுவிப்பு உடன்படிக்கை — ${s.full_name}</title>
+      <style>
+        @page { size: A4; margin: 12mm 14mm; }
+        body { font-family: 'Noto Sans Tamil', 'Segoe UI', Arial, sans-serif; color: #111827; font-size: 11.5px; line-height: 1.48; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .hdr { display: flex; align-items: center; gap: 12px; border-bottom: 2.5px solid #723a91; padding-bottom: 8px; margin-bottom: 10px; }
+        .hdr img { width: 52px; height: 52px; object-fit: contain; }
+        .comp-name { font-size: 16px; font-weight: 900; color: #723a91; }
+        .comp-sub { font-size: 11px; font-weight: 800; color: #92400e; }
+        .comp-addr { font-size: 10.5px; color: #334155; font-weight: 600; }
+        .title-bar { text-align: center; background: #723a91; color: #fde047; font-weight: 900; font-size: 13px; padding: 5px; border-radius: 6px; margin: 8px 0 10px; }
+        .meta { display: flex; justify-content: space-between; font-weight: 800; margin-bottom: 8px; font-size: 11px; }
+        .intro { background: #faf5ff; border: 1px solid #d8b4fe; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; text-align: justify; }
+        ol { margin: 6px 0 10px 18px; padding: 0; }
+        ol li { margin-bottom: 5px; text-align: justify; }
+        table.sig { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 11px; page-break-inside: avoid; }
+        table.sig td { width: 50%; border: 1px solid #94a3b8; padding: 8px 10px; vertical-align: top; }
+        .wit-box { margin-top: 10px; border: 1px dashed #64748b; border-radius: 8px; padding: 8px 10px; font-size: 11px; page-break-inside: avoid; }
+      </style></head><body>
+        ${headerHtml}
+
+        <div class="title-bar">பணி விடுவிப்பு உடன்படிக்கை (RELIEVING AGREEMENT)</div>
+
+        <div class="meta">
+          <span>இடம்: நாகர்கோவில்</span>
+          <span>நாள்: ${fmtDt}</span>
+        </div>
+
+        <div class="intro">
+          இந்த உடன்படிக்கையானது <b>Muthusise Gold Product Private Limited (Indian Gold Finance)</b>, 435, K P Road, Nagercoil – 629001 (இனி <b>'நிறுவனம்'</b> என அழைக்கப்படும்) மற்றும் <b>${s.full_name || '________________'}</b>, பதவி: <b>${desig}</b>, பணியாளர் எண்: <b>${empCode}</b>, மொபைல்: <b>${mob}</b>, ஆதார் எண்: <b>${aadhaar}</b> (இனி <b>'பணியாளர்'</b> என அழைக்கப்படும்) ஆகிய இரு தரப்பினருக்கும் இடையே <b>${fmtDt}</b> அன்று மேற்கொள்ளப்படுகிறது.
+        </div>
+
+        <div><b>பணியாளர் பின்வரும் நிபந்தனைகளுக்கு முழு மனதுடன் ஒப்புக்கொள்கிறார்:</b></div>
+
+        <ol>
+          <li><b>வாடிக்கையாளர் தரவு பாதுகாப்பு (Data Protection):</b> நிறுவனத்தின் கடன் வாங்குபவர்கள் (Borrowers), முதலீட்டாளர்கள் மற்றும் வாடிக்கையாளர்களின் பெயர், முகவரி, தொலைபேசி எண் மற்றும் வங்கிக் கணக்கு விவரங்களை எக்காரணம் கொண்டும் கசியவிடக்கூடாது. இந்தத் தரவுகளைத் தனது சொந்தப் பயன்பாட்டிற்கோ அல்லது வேறு நிதி நிறுவனங்களுக்கோ கொண்டு செல்லக்கூடாது.</li>
+          <li><b>ரகசியக் காப்பு (Confidentiality):</b> பணியாளர் தனது பணிக்காலத்தில் அறிந்த நிறுவனத்தின் தொழில் ரகசியங்கள், வாடிக்கையாளர் விவரங்கள், மென்பொருள் குறியீடுகள் (Codes), வட்டி விகிதக் கொள்கைகள், கடன் வழங்கும் நடைமுறைகள் (Underwriting Policies) மற்றும் நிதி நிலை குறித்த உள்விவரங்களை எக்காரணம் கொண்டும் மூன்றாம் நபரிடமோ அல்லது போட்டி நிறுவனங்களிடமோ பகிரக்கூடாது.</li>
+          <li><b>நிலுவைத் தொகை மற்றும் வசூல் (Collections & Dues):</b> பணியாளர் தனது பொறுப்பில் இருந்த அனைத்து வசூல் தொகைகளையும் (Collections), காசோலைகளையும் (Cheques), நகைப் பாக்கெட்டுகளையும் மற்றும் நிதி ஆவணங்களையும் நிறுவனத்திடம் முறையாக ஒப்படைத்துவிட்டார்.</li>
+          <li><b>நிறுவனச் சொத்துக்கள் ஒப்படைப்பு:</b> பணியாளரிடம் இருந்த நிறுவனத்தின் அடையாள அட்டை, கிளை/லாக்கர் சாவிகள், சிம் கார்டு, மடிக்கணினி மற்றும் இதர ஆவணங்கள் அனைத்தும் சரியான நிலையில் நிறுவனத்திடம் ஒப்படைக்கப்பட்டுவிட்டன.</li>
+          <li><b>டிஜிட்டல் அணுகல் நீக்கம்:</b> நிறுவனத்தின் மென்பொருள் (Software), மொபைல் செயலிகள் மற்றும் மின்னஞ்சல் கணக்குகளுக்கான கடவுச்சொற்கள் (Passwords) அனைத்தையும் ஒப்படைத்துவிட்டார். இனி அந்தத் தரவுகளை அணுக முயற்சி செய்யக்கூடாது.</li>
+          <li><b>வாடிக்கையாளர் & பணியாளர் ஈர்ப்புத் தடை (Non-Solicitation — 1 வருடம்):</b> பணியாளர் விலகிச் சென்ற <b>1 வருட காலத்திற்கு</b>, நிறுவனத்தின் தற்போதைய வாடிக்கையாளர்களைத் தொடர்பு கொண்டு அவர்களை வேறு நிதி நிறுவனங்களுக்கு மாற்ற முயற்சி செய்வதோ, அல்லது நிறுவனத்தின் தற்போதைய பணியாளர்களைப் பணியிலிருந்து விலகத் தூண்டுவதோ கூடாது.</li>
+          <li><b>நற்பெயர் பாதுகாப்பு (Non-Disparagement):</b> பணியாளர் சமூக வலைதளங்களிலோ அல்லது பொது இடங்களிலோ நிறுவனத்தின் பெயருக்குக் களங்கம் விளைவிக்கும் வகையில் செயல்படவோ, பேசவோ கூடாது.</li>
+          <li><b>சட்ட & காவல்நிலைய ஒத்துழைப்பு:</b> பணியாளர் பணியாற்றிய காலத்தில் வழங்கப்பட்ட கடன்கள் அல்லது பரிவர்த்தனைகளில் ஏதேனும் திருட்டு நகை வழக்கு, காவல்நிலைய விசாரணை அல்லது நீதிமன்ற வழக்கு பிற்காலத்தில் எழுந்தால், நிறுவனத்தின் அழைப்பின் பேரில் ஆஜராகித் தேவையான உண்மை விவரங்களை அளித்து முழு ஒத்துழைப்பு வழங்குவார்.</li>
+          <li><b>முழுத்தீர்வு & பிற்காலத் தணிக்கைப் பொறுப்பு (Full & Final Settlement with Post-Audit Liability):</b> இந்த ஒப்பந்தத்தின் கீழ் இறுதிக் கணக்குத் தொகையாக <b>${amtTxt}</b> (வழங்கிய முறை: <b>${modeTxt}</b>) பெற்றுக்கொண்டதன் மூலம், பணியாளருக்கு நிறுவனத்திடமிருந்து வரவேண்டிய சம்பள நிலுவை அல்லது இதர சலுகைகள் ஏதுமில்லை என உறுதியளிக்கப்படுகிறது. <b>இருப்பினும், பணியாளரின் பணிக்காலத்தில் அவர் மதிப்பீடு செய்த நகைகளின் தரம் (Purity), எடை, பாக்கெட் பாதுகாப்பு அல்லது கணக்குகளில் ஏதேனும் மோசடி அல்லது கவனக்குறைவு பிற்காலத் தணிக்கையில் (Post-Relieving Audit) கண்டறியப்பட்டால், அதனால் ஏற்படும் நிதி இழப்பிற்குப் பணியாளரே முழுப் பொறுப்பேற்க வேண்டும்.</b></li>
+        </ol>
+
+        <div style="font-weight:800;margin-top:6px;">மேற்கண்ட நிபந்தனைகளை மீறும் பட்சத்தில், நிறுவனம் பணியாளர் மீது சட்டப்பூர்வமான நடவடிக்கை எடுக்க முழு உரிமை உண்டு.</div>
+
+        <table class="sig">
+          <tr>
+            <td>
+              <b>பணியாளர் கையொப்பம் (Employee Signature)</b><br/><br/><br/>
+              பெயர்: <b>${s.full_name || ''}</b> (${empCode})<br/>
+              மொபைல்: ${mob}
+            </td>
+            <td>
+              <b>மேலாளர் / இயக்குநர் கையொப்பம் (நிறுவன முத்திரையுடன்)</b><br/><br/><br/>
+              Muthusise Gold Product Private Limited<br/>
+              தேதி: ${fmtDt}
+            </td>
+          </tr>
+        </table>
+
+        <div class="wit-box">
+          <b>சாட்சி கையொப்பம் (Witness):</b> பெயர்: ___________________________ | மொபைல்: ___________________ | கையொப்பம்: ___________________
+        </div>
+        <script>window.onload=function(){window.print();};<\/script>
+      </body></html>
+    `);
+    win.document.close();
+  };
+
+  function injectRelievingBtns() {
+    document.querySelectorAll('#hrStaffTbody tr').forEach(tr => {
+      if (tr.dataset.relievingBtnDone) return;
+      const hrBtn = Array.from(tr.querySelectorAll('button')).find(b => (b.getAttribute('onclick') || '').includes('openHrStaffEdit('));
+      if (!hrBtn) return;
+      const m = (hrBtn.getAttribute('onclick') || '').match(/openHrStaffEdit\((\d+)\)/);
+      if (!m) return;
+      tr.dataset.relievingBtnDone = '1';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.innerText = '🚪 விடுவிப்பு';
+      btn.style.cssText = 'background:#fee2e2;color:#991b1b;border:1px solid #f87171;border-radius:7px;padding:3px 7px;font-size:11px;font-weight:800;cursor:pointer;margin-left:4px;';
+      btn.onclick = () => window.openRelievingPrintChoice(Number(m[1]));
+      hrBtn.parentElement.appendChild(btn);
+    });
+  }
+
+  const obs = new MutationObserver(() => injectRelievingBtns());
+  obs.observe(document.body, { childList: true, subtree: true });
+  setTimeout(injectRelievingBtns, 1100);
+})();
+</script>
 </body>
 </html>

@@ -2764,8 +2764,8 @@ window.submitAdminExempt = async function() {
 })();
 </script>
 
-  <!-- =========================================================================
-     🪪 HRMS: முழு KYC / Bio-Data, தானியங்கி SG Emp Code & ஒப்பந்தத்தில் ஆதார்/படம்
+ <!-- =========================================================================
+     🪪 HRMS: முழு HR + KYC / Bio-Data (பல குடும்பம், பல அனுபவம், விரிவான கல்வி & முகவரி)
 ========================================================================= -->
 <script>
 (function initFullStaffKycAndBio() {
@@ -2773,6 +2773,7 @@ window.submitAdminExempt = async function() {
   window._hrmsFullKycInit = true;
 
   let _kycPhotoB64 = null;
+  let _curMode = 'CREATE';
 
   function compressStaffPhoto(file) {
     return new Promise((resolve) => {
@@ -2810,12 +2811,12 @@ window.submitAdminExempt = async function() {
     ov.id = 'fullKycModalOverlay';
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(20,5,35,0.82);backdrop-filter:blur(3px);z-index:99998;display:none;align-items:center;justify-content:center;padding:10px;';
     ov.innerHTML = `
-      <div style="background:#fff;width:100%;max-width:860px;max-height:93vh;border-radius:20px;border:2.5px solid #d4af37;box-shadow:0 25px 55px rgba(0,0,0,0.55);display:flex;flex-direction:column;overflow:hidden;">
+      <div style="background:#fff;width:100%;max-width:920px;max-height:94vh;border-radius:20px;border:2.5px solid #d4af37;box-shadow:0 25px 55px rgba(0,0,0,0.55);display:flex;flex-direction:column;overflow:hidden;">
         <div style="background:linear-gradient(135deg,#3b0764,#723a91);color:#fde047;padding:12px 18px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #d4af37;">
           <div id="fullKycModalTitle" style="font-size:15px;font-weight:900;"></div>
           <button type="button" onclick="document.getElementById('fullKycModalOverlay').style.display='none'" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:4px 11px;font-weight:900;cursor:pointer;">✕</button>
         </div>
-        <div id="fullKycModalBody" style="padding:16px;overflow-y:auto;flex:1;font-size:12.5px;color:#1e293b;"></div>
+        <div id="fullKycModalBody" style="padding:16px;overflow-y:auto;flex:1;font-size:12px;color:#1e293b;"></div>
         <div id="fullKycModalFooter" style="padding:12px 18px;background:#f8fafc;border-top:1.5px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"></div>
       </div>
     `;
@@ -2823,20 +2824,56 @@ window.submitAdminExempt = async function() {
     return ov;
   }
 
+  function famRowHtml(f = {}, removable = true) {
+    return `
+      <div class="fk-fam-row" style="display:grid;grid-template-columns:1.2fr 1fr 1.1fr 1fr auto;gap:6px;align-items:end;margin-bottom:6px;background:#fff;padding:7px;border-radius:9px;border:1px solid #fde68a;">
+        <div><label class="font-bold block text-[10.5px]">பெயர் *</label><input class="fk-fam-name" value="${f.name || ''}" placeholder="உறுப்பினர் பெயர்" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:5px;"></div>
+        <div><label class="font-bold block text-[10.5px]">உறவு *</label><input class="fk-fam-rel" value="${f.relation || ''}" placeholder="தந்தை/தாய்/கணவர்/மனைவி" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:5px;"></div>
+        <div><label class="font-bold block text-[10.5px]">வேலை (Occupation) *</label><input class="fk-fam-job" value="${f.occupation || ''}" placeholder="விவசாயம்/வியாபாரம்" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:5px;"></div>
+        <div><label class="font-bold block text-[10.5px]">தொலைபேசி எண் *</label><input class="fk-fam-phone" maxlength="10" value="${f.phone || ''}" placeholder="10 இலக்கம்" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:5px;font-family:monospace;"></div>
+        <div>${removable ? `<button type="button" onclick="this.closest('.fk-fam-row').remove();window._revalFullKyc();" style="background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;border-radius:6px;padding:5px 8px;font-weight:900;cursor:pointer;">✕</button>` : ''}</div>
+      </div>
+    `;
+  }
+
+  function expRowHtml(e = {}, removable = true) {
+    return `
+      <div class="fk-exp-row" style="display:grid;grid-template-columns:1.3fr 1fr 0.9fr 1.2fr auto;gap:6px;align-items:end;margin-bottom:6px;background:#fff;padding:7px;border-radius:9px;border:1px solid #bbf7d0;">
+        <div><label class="font-bold block text-[10.5px]">நிறுவனப் பெயர் *</label><input class="fk-exp-comp" value="${e.company || ''}" placeholder="முந்தைய நிறுவனம்" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:5px;"></div>
+        <div><label class="font-bold block text-[10.5px]">பதவி (Role) *</label><input class="fk-exp-role" value="${e.role || ''}" placeholder="பதவி / பணி" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:5px;"></div>
+        <div><label class="font-bold block text-[10.5px]">பணியாற்றிய காலம் *</label><input class="fk-exp-dur" value="${e.duration || ''}" placeholder="எ.கா: 2 வருடம்" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:5px;"></div>
+        <div><label class="font-bold block text-[10.5px]">கடைசி சம்பளம் / விலகிய காரணம்</label><input class="fk-exp-note" value="${e.reason || ''}" placeholder="₹12,000 / காரணம்" style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:5px;"></div>
+        <div>${removable ? `<button type="button" onclick="this.closest('.fk-exp-row').remove();window._revalFullKyc();" style="background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;border-radius:6px;padding:5px 8px;font-weight:900;cursor:pointer;">✕</button>` : ''}</div>
+      </div>
+    `;
+  }
+
+  window._addFkFamRow = function() {
+    document.getElementById('fk_fam_container').insertAdjacentHTML('beforeend', famRowHtml({}, true));
+    bindDynamicInputs();
+  };
+
+  window._addFkExpRow = function() {
+    document.getElementById('fk_exp_container').insertAdjacentHTML('beforeend', expRowHtml({}, true));
+    bindDynamicInputs();
+  };
+
   function buildKycFormHtml(mode, data) {
     const isNew = mode === 'CREATE';
     const d = data || {};
     const edu = d.education_details || {};
-    const exp = d.experience_details || {};
-    const fam = (Array.isArray(d.family_details) && d.family_details.length) ? d.family_details[0] : {};
+    const rawExp = d.experience_details;
+    const isFresher = Array.isArray(rawExp) ? (rawExp.length === 0 && !isNew) : (rawExp && rawExp.is_fresher === true);
+    const expList = Array.isArray(rawExp) ? rawExp : (rawExp && Array.isArray(rawExp.list) ? rawExp.list : []);
+    const famList = (Array.isArray(d.family_details) && d.family_details.length) ? d.family_details : [{}];
     const ref1 = (Array.isArray(d.references_details) && d.references_details[0]) ? d.references_details[0] : {};
     const ref2 = (Array.isArray(d.references_details) && d.references_details[1]) ? d.references_details[1] : {};
     const brOpts = (hrmsData.branches || []).map(b => `<option value="${b.id}" ${Number(d.branch_id) === Number(b.id) ? 'selected' : ''}>${b.branch_name} (${b.branch_code})</option>`).join('');
 
     const jobBlock = isNew ? `
       <div style="background:#f5f3ff;border:1.5px solid #c4b5fd;border-radius:14px;padding:12px;margin-bottom:12px;">
-        <div style="font-weight:900;color:#4c1d95;margin-bottom:8px;">4️⃣ பணி & லாகின் விவரங்கள் (தானியங்கி Emp Code)</div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;">
+        <div style="font-weight:900;color:#4c1d95;margin-bottom:8px;">5️⃣ பணி, Shift, சம்பளம் & வங்கி விவரங்கள் (தானியங்கி Emp Code)</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:8px;">
           <div><label class="font-bold block mb-1">பணியாளர் எண் (Auto)</label><input id="fk_emp_code" value="${d.emp_code || 'SG...'}" readonly style="width:100%;border:1.5px solid #a855f7;border-radius:8px;padding:6px;font-weight:900;background:#ede9fe;color:#581c87;font-family:monospace;"></div>
           <div><label class="font-bold block mb-1">Username *</label><input id="fk_username" placeholder="எ.கா: staff_ngl" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;font-weight:700;"></div>
           <div><label class="font-bold block mb-1">Password *</label><input id="fk_password" type="password" value="gold123" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
@@ -2850,10 +2887,33 @@ window.submitAdminExempt = async function() {
             </select>
           </div>
           <div><label class="font-bold block mb-1">பதவி (Designation) *</label><input id="fk_designation" placeholder="Staff / Branch Head" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
-          <div><label class="font-bold block mb-1">சேர்ந்த தேதி *</label><input id="fk_joining_date" type="date" value="${hrmsData.today || ''}" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
+          <div><label class="font-bold block mb-1">பணியில் சேர்ந்த தேதி *</label><input id="fk_joining_date" type="date" value="${hrmsData.today || ''}" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
           <div><label class="font-bold block mb-1">Shift In</label><input id="fk_shift_in" type="time" value="09:30" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
           <div><label class="font-bold block mb-1">Shift Out</label><input id="fk_shift_out" type="time" value="18:30" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
-          <div><label class="font-bold block mb-1">அடிப்படைச் சம்பளம் (₹) *</label><input id="fk_basic" type="number" value="0" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;font-weight:700;"></div>
+          <div><label class="font-bold block mb-1">கிரேஸ் டைம் (நிமிடங்கள்)</label><input id="fk_grace" type="number" value="5" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;font-weight:700;"></div>
+          <div style="grid-column:span 2;">
+            <label class="font-bold block mb-1">வார விடுமுறை முறை (Week-Off)</label>
+            <select id="fk_wo_type" style="width:100%;border:1.5px solid #f59e0b;border-radius:8px;padding:6px;font-weight:700;background:#fffbeb;">
+              <option value="EVERY_SUNDAY">எல்லா ஞாயிறும் விடுமுறை (Every Sunday Off)</option>
+              <option value="ALT_SUNDAY_ODD">சுழற்சி A: 1, 3, 5-வது ஞாயிறு வேலை</option>
+              <option value="ALT_SUNDAY_EVEN">சுழற்சி B: 2, 4-வது ஞாயிறு வேலை</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-bold block mb-1">மாற்று விடுமுறை நாள்</label>
+            <select id="fk_alt_day" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;background:#fff;">
+              <option value="MONDAY">திங்கள்</option><option value="TUESDAY" selected>செவ்வாய்</option>
+              <option value="WEDNESDAY">புதன்</option><option value="THURSDAY">வியாழன்</option>
+              <option value="FRIDAY">வெள்ளி</option><option value="SATURDAY">சனி</option>
+            </select>
+          </div>
+          <div><label class="font-bold block mb-1 text-emerald-900">அடிப்படைச் சம்பளம் (Basic ₹) *</label><input id="fk_basic" type="number" value="0" style="width:100%;border:1.5px solid #10b981;border-radius:8px;padding:6px;font-weight:800;"></div>
+          <div><label class="font-bold block mb-1 text-emerald-900">HRA படி (₹)</label><input id="fk_hra" type="number" value="0" style="width:100%;border:1.5px solid #10b981;border-radius:8px;padding:6px;font-weight:700;"></div>
+          <div><label class="font-bold block mb-1 text-emerald-900">இதர படிகள் (Other ₹)</label><input id="fk_other" type="number" value="0" style="width:100%;border:1.5px solid #10b981;border-radius:8px;padding:6px;font-weight:700;"></div>
+          <div><label class="font-bold block mb-1">Probation காலம் (மாதங்கள்)</label><input id="fk_probation" type="number" value="3" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
+          <div><label class="font-bold block mb-1">வங்கி பெயர் (Bank Name)</label><input id="fk_bank_name" placeholder="SBI / Indian Bank" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
+          <div><label class="font-bold block mb-1">வங்கிக் கணக்கு எண்</label><input id="fk_bank_acc" placeholder="Account Number" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;font-family:monospace;"></div>
+          <div><label class="font-bold block mb-1">IFSC குறியீடு</label><input id="fk_bank_ifsc" placeholder="SBIN0001234" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;font-family:monospace;text-transform:uppercase;"></div>
         </div>
       </div>
     ` : '';
@@ -2880,41 +2940,68 @@ window.submitAdminExempt = async function() {
         </div>
       </div>
 
-      <!-- 2. கல்வி & முன் அனுபவம் -->
+      <!-- 2. விரிவான கல்வி விவரம் -->
+      <div style="background:#f0f9ff;border:1.5px solid #7dd3fc;border-radius:14px;padding:12px;margin-bottom:12px;">
+        <div style="font-weight:900;color:#075985;margin-bottom:8px;">2️⃣ விரிவான கல்வி விவரங்கள் (School & College)</div>
+        <div style="font-weight:800;color:#0369a1;margin-bottom:4px;">🏫 பள்ளி விவரம் (School):</div>
+        <div style="display:grid;grid-template-columns:2fr 1fr 0.8fr 0.8fr;gap:6px;margin-bottom:8px;">
+          <div><label class="font-bold block text-[10.5px]">பள்ளிப் பெயர் & ஊர் *</label><input id="fk_sch_name" value="${edu.school_name || edu.school || ''}" placeholder="பள்ளிப் பெயர்" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px;"></div>
+          <div><label class="font-bold block text-[10.5px]">வகுப்பு (10th / 12th) *</label><input id="fk_sch_std" value="${edu.school_std || ''}" placeholder="12th / State Board" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px;"></div>
+          <div><label class="font-bold block text-[10.5px]">தேர்ச்சி வருடம் *</label><input id="fk_sch_yr" value="${edu.school_year || ''}" placeholder="2018" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px;"></div>
+          <div><label class="font-bold block text-[10.5px]">மதிப்பெண் %</label><input id="fk_sch_pct" value="${edu.school_pct || ''}" placeholder="85%" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px;"></div>
+        </div>
+        <div style="font-weight:800;color:#0369a1;margin-bottom:4px;">🎓 கல்லூரி விவரம் (College — இல்லையெனில் 'இல்லை' என இடவும்):</div>
+        <div style="display:grid;grid-template-columns:2fr 1fr 0.8fr 0.8fr;gap:6px;">
+          <div><label class="font-bold block text-[10.5px]">கல்லூரிப் பெயர் & ஊர் *</label><input id="fk_col_name" value="${edu.college_name || edu.college || ''}" placeholder="கல்லூரிப் பெயர் / இல்லை" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px;"></div>
+          <div><label class="font-bold block text-[10.5px]">பட்டம் / துறை *</label><input id="fk_col_deg" value="${edu.college_degree || ''}" placeholder="B.Com / இல்லை" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px;"></div>
+          <div><label class="font-bold block text-[10.5px]">தேர்ச்சி வருடம்</label><input id="fk_col_yr" value="${edu.college_year || ''}" placeholder="2021" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px;"></div>
+          <div><label class="font-bold block text-[10.5px]">மதிப்பெண் %</label><input id="fk_col_pct" value="${edu.college_pct || ''}" placeholder="78%" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px;"></div>
+        </div>
+      </div>
+
+      <!-- 3. விரிவான முன் அனுபவம் (பல பதிவுகள்) -->
       <div style="background:#f0fdf4;border:1.5px solid #86efac;border-radius:14px;padding:12px;margin-bottom:12px;">
-        <div style="font-weight:900;color:#166534;margin-bottom:8px;">2️⃣ கல்வி (School / College) & முன் அனுபவம்</div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;">
-          <div><label class="font-bold block mb-1">பள்ளி விபரம் (School) *</label><input id="fk_school" value="${edu.school || ''}" placeholder="பள்ளி பெயர் & வகுப்பு" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
-          <div><label class="font-bold block mb-1">கல்லூரி & பட்டம் (College / Degree) *</label><input id="fk_college" value="${edu.college || ''}" placeholder="கல்லூரி பெயர் & பட்டம் (இல்லையெனில் 'இல்லை')" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
-          <div>
-            <label class="font-bold block mb-1">முன் அனுபவம் (Experience) *</label>
-            <input id="fk_exp" value="${exp.summary || ''}" placeholder="எ.கா: Fresher அல்லது 2 வருடம் நகைக்கடை" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+          <div style="font-weight:900;color:#166534;">3️⃣ விரிவான முன் அனுபவம் (Previous Experience)</div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <label style="font-weight:800;color:#15803d;cursor:pointer;display:flex;align-items:center;gap:4px;">
+              <input type="checkbox" id="fk_is_fresher" ${isFresher ? 'checked' : ''} onchange="document.getElementById('fk_exp_wrap').style.display=this.checked?'none':'block';window._revalFullKyc();" />
+              புதியவர் (Fresher — முன் அனுபவம் இல்லை)
+            </label>
+            <button type="button" onclick="window._addFkExpRow()" style="background:#059669;color:#fff;border:none;border-radius:7px;padding:4px 10px;font-size:11px;font-weight:800;cursor:pointer;">➕ அனுபவம் சேர்</button>
+          </div>
+        </div>
+        <div id="fk_exp_wrap" style="display:${isFresher ? 'none' : 'block'};">
+          <div id="fk_exp_container">
+            ${(expList.length ? expList : [{}]).map((e, i) => expRowHtml(e, i > 0)).join('')}
           </div>
         </div>
       </div>
 
-      <!-- 3. குடும்பம் & 2 பரிந்துரையாளர்கள் -->
+      <!-- 4. பல குடும்ப உறுப்பினர்கள் & 2 பரிந்துரையாளர்கள் (முகவரியுடன்) -->
       <div style="background:#fffbeb;border:1.5px solid #fcd34d;border-radius:14px;padding:12px;margin-bottom:12px;">
-        <div style="font-weight:900;color:#92400e;margin-bottom:8px;">3️⃣ குடும்ப உறுப்பினர் & ரெபர் செய்த 2 நபர்கள் விபரம்</div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px dashed #f59e0b;">
-          <div><label class="font-bold block mb-1">குடும்ப உறுப்பினர் பெயர் (தந்தை/துணைவர்) *</label><input id="fk_fam_name" value="${fam.name || ''}" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
-          <div><label class="font-bold block mb-1">உறவு (Relation) *</label><input id="fk_fam_rel" value="${fam.relation || ''}" placeholder="தந்தை / தாய் / கணவர்" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
-          <div><label class="font-bold block mb-1">அவரது வேலை (Occupation) *</label><input id="fk_fam_job" value="${fam.occupation || ''}" placeholder="விவசாயம் / வியாபாரம் / வேலை" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
-          <div><label class="font-bold block mb-1">தொடர்பு எண் *</label><input id="fk_fam_phone" maxlength="10" value="${fam.phone || ''}" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;font-family:monospace;"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <div style="font-weight:900;color:#92400e;">4️⃣ குடும்ப உறுப்பினர்கள் (Family Members — ஒன்றுக்கு மேற்பட்டவர் சேர்க்கலாம்)</div>
+          <button type="button" onclick="window._addFkFamRow()" style="background:#d97706;color:#fff;border:none;border-radius:7px;padding:4px 10px;font-size:11px;font-weight:800;cursor:pointer;">➕ உறுப்பினர் சேர்</button>
+        </div>
+        <div id="fk_fam_container" style="margin-bottom:10px;padding-bottom:8px;border-bottom:1.5px dashed #f59e0b;">
+          ${famList.map((f, i) => famRowHtml(f, i > 0)).join('')}
         </div>
 
-        <div style="font-weight:800;color:#78350f;margin-bottom:6px;">🤝 ரெபர் செய்த நபர் 1 (Reference 1):</div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:10px;">
-          <div><label class="font-bold block mb-1">பெயர் *</label><input id="fk_ref1_name" value="${ref1.name || ''}" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
-          <div><label class="font-bold block mb-1">உறவு / தொழில் *</label><input id="fk_ref1_rel" value="${ref1.relation || ''}" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
-          <div><label class="font-bold block mb-1">தொலைபேசி எண் *</label><input id="fk_ref1_phone" maxlength="10" value="${ref1.phone || ''}" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;font-family:monospace;"></div>
+        <div style="font-weight:900;color:#78350f;margin-bottom:5px;">🤝 ரெபர் செய்த நபர் 1 (Reference 1 — முகவரி கட்டாயம்):</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 0.9fr 1.6fr;gap:6px;margin-bottom:8px;">
+          <div><label class="font-bold block text-[10.5px]">பெயர் *</label><input id="fk_ref1_name" value="${ref1.name || ''}" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px;"></div>
+          <div><label class="font-bold block text-[10.5px]">உறவு / தொழில் *</label><input id="fk_ref1_rel" value="${ref1.relation || ''}" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px;"></div>
+          <div><label class="font-bold block text-[10.5px]">தொலைபேசி எண் *</label><input id="fk_ref1_phone" maxlength="10" value="${ref1.phone || ''}" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px;font-family:monospace;"></div>
+          <div><label class="font-bold block text-[10.5px]">முழு முகவரி *</label><input id="fk_ref1_addr" value="${ref1.address || ''}" placeholder="கதவு எண், தெரு, ஊர்" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px;"></div>
         </div>
 
-        <div style="font-weight:800;color:#78350f;margin-bottom:6px;">🤝 ரெபர் செய்த நபர் 2 (Reference 2):</div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;">
-          <div><label class="font-bold block mb-1">பெயர் *</label><input id="fk_ref2_name" value="${ref2.name || ''}" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
-          <div><label class="font-bold block mb-1">உறவு / தொழில் *</label><input id="fk_ref2_rel" value="${ref2.relation || ''}" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;"></div>
-          <div><label class="font-bold block mb-1">தொலைபேசி எண் *</label><input id="fk_ref2_phone" maxlength="10" value="${ref2.phone || ''}" style="width:100%;border:1.5px solid #cbd5e1;border-radius:8px;padding:6px;font-family:monospace;"></div>
+        <div style="font-weight:900;color:#78350f;margin-bottom:5px;">🤝 ரெபர் செய்த நபர் 2 (Reference 2 — முகவரி கட்டாயம்):</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 0.9fr 1.6fr;gap:6px;">
+          <div><label class="font-bold block text-[10.5px]">பெயர் *</label><input id="fk_ref2_name" value="${ref2.name || ''}" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px;"></div>
+          <div><label class="font-bold block text-[10.5px]">உறவு / தொழில் *</label><input id="fk_ref2_rel" value="${ref2.relation || ''}" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px;"></div>
+          <div><label class="font-bold block text-[10.5px]">தொலைபேசி எண் *</label><input id="fk_ref2_phone" maxlength="10" value="${ref2.phone || ''}" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px;font-family:monospace;"></div>
+          <div><label class="font-bold block text-[10.5px]">முழு முகவரி *</label><input id="fk_ref2_addr" value="${ref2.address || ''}" placeholder="கதவு எண், தெரு, ஊர்" style="width:100%;border:1px solid #cbd5e1;border-radius:7px;padding:5px;"></div>
         </div>
       </div>
 
@@ -2934,13 +3021,32 @@ window.submitAdminExempt = async function() {
     if (v('fk_aadhaar').length !== 12) missing.push('ஆதார் எண் (12 இலக்கம்)');
     if (v('fk_emerg').length < 10) missing.push('அவசரத் தொடர்பு எண்');
     if (!v('fk_address')) missing.push('முழு முகவரி');
-    if (!v('fk_school')) missing.push('பள்ளி விபரம்');
-    if (!v('fk_college')) missing.push('கல்லூரி விபரம்');
-    if (!v('fk_exp')) missing.push('முன் அனுபவம்');
-    if (!v('fk_fam_name') || !v('fk_fam_rel') || !v('fk_fam_job') || v('fk_fam_phone').length < 10) missing.push('குடும்ப உறுப்பினர் விபரம்');
-    if (!v('fk_ref1_name') || !v('fk_ref1_rel') || v('fk_ref1_phone').length < 10) missing.push('ரெஃபரன்ஸ்-1 விபரம்');
-    if (!v('fk_ref2_name') || !v('fk_ref2_rel') || v('fk_ref2_phone').length < 10) missing.push('ரெஃபரன்ஸ்-2 விபரம்');
-    if (isNew && (!v('fk_username') || !v('fk_password') || !v('fk_designation') || !v('fk_joining_date'))) missing.push('லாகின் / பதவி விபரம்');
+    if (!v('fk_sch_name') || !v('fk_sch_std') || !v('fk_sch_yr')) missing.push('பள்ளி விவரம்');
+    if (!v('fk_col_name') || !v('fk_col_deg')) missing.push('கல்லூரி விவரம்');
+
+    const isFresher = document.getElementById('fk_is_fresher')?.checked;
+    if (!isFresher) {
+      const expRows = Array.from(document.querySelectorAll('.fk-exp-row'));
+      const validExp = expRows.some(r =>
+        r.querySelector('.fk-exp-comp').value.trim() &&
+        r.querySelector('.fk-exp-role').value.trim() &&
+        r.querySelector('.fk-exp-dur').value.trim()
+      );
+      if (!validExp) missing.push('முன் அனுபவம் (அல்லது Fresher டிக்)');
+    }
+
+    const famRows = Array.from(document.querySelectorAll('.fk-fam-row'));
+    const validFam = famRows.some(r =>
+      r.querySelector('.fk-fam-name').value.trim() &&
+      r.querySelector('.fk-fam-rel').value.trim() &&
+      r.querySelector('.fk-fam-job').value.trim() &&
+      r.querySelector('.fk-fam-phone').value.trim().length >= 10
+    );
+    if (!validFam) missing.push('குடும்ப உறுப்பினர் விவரம்');
+
+    if (!v('fk_ref1_name') || !v('fk_ref1_rel') || v('fk_ref1_phone').length < 10 || !v('fk_ref1_addr')) missing.push('ரெஃபரன்ஸ்-1 (முகவரியுடன்)');
+    if (!v('fk_ref2_name') || !v('fk_ref2_rel') || v('fk_ref2_phone').length < 10 || !v('fk_ref2_addr')) missing.push('ரெஃபரன்ஸ்-2 (முகவரியுடன்)');
+    if (isNew && (!v('fk_username') || !v('fk_password') || !v('fk_designation') || !v('fk_joining_date'))) missing.push('பணி / லாகின் விவரம்');
 
     const statusBox = document.getElementById('fk_val_status');
     const saveBtn = document.getElementById('fk_save_btn');
@@ -2955,8 +3061,22 @@ window.submitAdminExempt = async function() {
     }
   }
 
-  function wireKycFormListeners(mode, staffId) {
+  window._revalFullKyc = () => validateFullKycForm(_curMode);
+
+  function bindDynamicInputs() {
     const body = document.getElementById('fullKycModalBody');
+    if (!body) return;
+    body.querySelectorAll('input, select').forEach(el => {
+      if (el.dataset.fkBound) return;
+      el.dataset.fkBound = '1';
+      el.addEventListener('input', () => validateFullKycForm(_curMode));
+      el.addEventListener('change', () => validateFullKycForm(_curMode));
+    });
+    validateFullKycForm(_curMode);
+  }
+
+  function wireKycFormListeners(mode, staffId) {
+    _curMode = mode;
     const photoIn = document.getElementById('fk_photo_input');
     if (photoIn) {
       photoIn.onchange = async () => {
@@ -2968,10 +3088,6 @@ window.submitAdminExempt = async function() {
         validateFullKycForm(mode);
       };
     }
-    body.querySelectorAll('input, select').forEach(el => {
-      el.addEventListener('input', () => validateFullKycForm(mode));
-      el.addEventListener('change', () => validateFullKycForm(mode));
-    });
 
     const footer = document.getElementById('fullKycModalFooter');
     footer.innerHTML = `
@@ -2987,6 +3103,21 @@ window.submitAdminExempt = async function() {
       const btn = document.getElementById('fk_save_btn');
       btn.disabled = true; btn.innerText = 'சேமிக்கப்படுகிறது...';
       try {
+        const famArr = Array.from(document.querySelectorAll('.fk-fam-row')).map(r => ({
+          name: r.querySelector('.fk-fam-name').value.trim(),
+          relation: r.querySelector('.fk-fam-rel').value.trim(),
+          occupation: r.querySelector('.fk-fam-job').value.trim(),
+          phone: r.querySelector('.fk-fam-phone').value.trim()
+        })).filter(x => x.name);
+
+        const isFresher = document.getElementById('fk_is_fresher')?.checked;
+        const expArr = isFresher ? [] : Array.from(document.querySelectorAll('.fk-exp-row')).map(r => ({
+          company: r.querySelector('.fk-exp-comp').value.trim(),
+          role: r.querySelector('.fk-exp-role').value.trim(),
+          duration: r.querySelector('.fk-exp-dur').value.trim(),
+          reason: r.querySelector('.fk-exp-note').value.trim()
+        })).filter(x => x.company);
+
         const commonPayload = {
           aadhaar_no: v('fk_aadhaar'),
           pan_no: v('fk_pan').toUpperCase(),
@@ -2994,12 +3125,15 @@ window.submitAdminExempt = async function() {
           emergency_contact: v('fk_emerg'),
           address: v('fk_address'),
           photo_data: _kycPhotoB64,
-          education_details: { school: v('fk_school'), college: v('fk_college') },
-          experience_details: { summary: v('fk_exp') },
-          family_details: [{ name: v('fk_fam_name'), relation: v('fk_fam_rel'), occupation: v('fk_fam_job'), phone: v('fk_fam_phone') }],
+          education_details: {
+            school_name: v('fk_sch_name'), school_std: v('fk_sch_std'), school_year: v('fk_sch_yr'), school_pct: v('fk_sch_pct'),
+            college_name: v('fk_col_name'), college_degree: v('fk_col_deg'), college_year: v('fk_col_yr'), college_pct: v('fk_col_pct')
+          },
+          experience_details: { is_fresher: !!isFresher, list: expArr },
+          family_details: famArr,
           references_details: [
-            { name: v('fk_ref1_name'), relation: v('fk_ref1_rel'), phone: v('fk_ref1_phone') },
-            { name: v('fk_ref2_name'), relation: v('fk_ref2_rel'), phone: v('fk_ref2_phone') }
+            { name: v('fk_ref1_name'), relation: v('fk_ref1_rel'), phone: v('fk_ref1_phone'), address: v('fk_ref1_addr') },
+            { name: v('fk_ref2_name'), relation: v('fk_ref2_rel'), phone: v('fk_ref2_phone'), address: v('fk_ref2_addr') }
           ]
         };
 
@@ -3012,7 +3146,11 @@ window.submitAdminExempt = async function() {
               mobile: v('fk_mobile'), branch_id: parseInt(v('fk_branch_id')) || 1,
               role_key: v('fk_role_key'), designation: v('fk_designation'),
               joining_date: v('fk_joining_date'), shift_start_time: v('fk_shift_in'),
-              shift_end_time: v('fk_shift_out'), basic_salary: parseFloat(v('fk_basic')) || 0
+              shift_end_time: v('fk_shift_out'), grace_minutes: parseInt(v('fk_grace')) || 5,
+              week_off_type: v('fk_wo_type'), alt_week_off_day: v('fk_alt_day'),
+              basic_salary: parseFloat(v('fk_basic')) || 0, hra_allowance: parseFloat(v('fk_hra')) || 0,
+              other_allowance: parseFloat(v('fk_other')) || 0, probation_months: parseInt(v('fk_probation')) || 3,
+              bank_name: v('fk_bank_name'), bank_account_no: v('fk_bank_acc'), bank_ifsc: v('fk_bank_ifsc').toUpperCase()
             }))
           });
         } else {
@@ -3032,14 +3170,13 @@ window.submitAdminExempt = async function() {
       }
     };
 
-    validateFullKycForm(mode);
+    bindDynamicInputs();
   }
 
-  // 1. '➕ புதிய பணியாளர் சேர்' பட்டனை முழு KYC படிவத்திற்கு மாற்றுதல்
   window.openNewStaffModal = async function() {
     const ov = ensureKycModalShell();
     _kycPhotoB64 = null;
-    document.getElementById('fullKycModalTitle').innerText = '➕ புதிய பணியாளர் சேர்க்கை — முழு KYC & Bio-Data';
+    document.getElementById('fullKycModalTitle').innerText = '➕ புதிய பணியாளர் சேர்க்கை — முழு HR & KYC விவரம்';
     document.getElementById('fullKycModalBody').innerHTML = `<div style="text-align:center;padding:24px;font-weight:800;color:#6b21a8;">⏳ அடுத்த பணியாளர் எண் (SG...) உருவாக்கப்படுகிறது...</div>`;
     ov.style.display = 'flex';
 
@@ -3054,7 +3191,6 @@ window.submitAdminExempt = async function() {
     wireKycFormListeners('CREATE', null);
   };
 
-  // 2. பழைய பணியாளர்களுக்கு KYC / Bio-Data புதுப்பிப்பு சாரளம்
   window.openStaffKycBioModal = function(staffId) {
     const s = (hrmsData.staff || []).find(x => Number(x.id) === Number(staffId));
     if (!s) return alert('பணியாளர் விபரம் கிடைக்கவில்லை!');
@@ -3066,7 +3202,6 @@ window.submitAdminExempt = async function() {
     ov.style.display = 'flex';
   };
 
-  // 3. உறுதிமொழிப் பத்திரத்தில் ஆதார் எண் & பணியாளர் படம் தானாகப் பிரிண்ட் ஆகுமாறு மேம்படுத்துதல்
   const _origPrint = window.printStaffUndertaking;
   if (typeof _origPrint === 'function') {
     window.printStaffUndertaking = function(staffId, isStampPaper = false) {
@@ -3099,7 +3234,6 @@ window.submitAdminExempt = async function() {
     };
   }
 
-  // 4. HR பட்டியலில் ஒவ்வொரு வரிசையிலும் '🪪 KYC' பட்டன் சேர்த்தல்
   function injectKycBtns() {
     document.querySelectorAll('#hrStaffTbody tr').forEach(tr => {
       if (tr.dataset.kycBioBtnDone) return;

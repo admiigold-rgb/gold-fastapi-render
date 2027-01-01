@@ -3527,5 +3527,229 @@ window.submitAdminExempt = async function() {
   setTimeout(injectRelievingBtns, 1100);
 })();
 </script>
+  <!-- 🪪 பணியாளர் ID Card பிரிண்ட் (Standard CR80 Size: 54mm x 85.6mm — Front & Back) -->
+<script>
+(function initStaffIdCardPrint() {
+  if (window._hrmsIdCardInit) return;
+  window._hrmsIdCardInit = true;
+
+  window.printStaffIdCard = function(staffId) {
+    const s = (typeof hrmsData !== 'undefined' && hrmsData.staff)
+      ? hrmsData.staff.find(x => Number(x.id) === Number(staffId))
+      : null;
+    if (!s) return alert('பணியாளர் விபரம் கிடைக்கவில்லை!');
+
+    const brObj = (hrmsData.branches || []).find(b => Number(b.id) === Number(s.branch_id));
+    const branchName = brObj ? brObj.branch_name : (s.branch_name || 'Head Office');
+    const logoUrl = `${window.location.origin}/static/logo.png`;
+    const empCode = s.emp_code || s.username || '-';
+    const desig = s.designation || s.role_key || 'Staff';
+    const mob = s.mobile || '-';
+    const emerg = s.emergency_contact || '-';
+    const dob = s.dob ? String(s.dob).slice(0, 10).split('-').reverse().join('-') : '-';
+    const doj = s.joining_date ? String(s.joining_date).slice(0, 10).split('-').reverse().join('-') : '-';
+    const addr = s.address || '-';
+    const photoHtml = s.photo_data
+      ? `<img src="${s.photo_data}" class="photo" alt="Photo" />`
+      : `<div class="photo-empty">PHOTO</div>`;
+
+    const win = window.open('', '_blank', 'width=820,height=650');
+    win.document.write(`
+      <!DOCTYPE html><html lang="ta"><head><meta charset="UTF-8">
+      <title>ID Card — ${s.full_name} (${empCode})</title>
+      <style>
+        @page { size: A4; margin: 15mm; }
+        * { box-sizing: border-box; }
+        body {
+          font-family: 'Segoe UI', 'Noto Sans Tamil', Arial, sans-serif;
+          margin: 0; padding: 14px; background: #f8fafc;
+          -webkit-print-color-adjust: exact; print-color-adjust: exact;
+        }
+        .tip { text-align: center; font-size: 12px; color: #475569; margin-bottom: 14px; font-weight: 700; }
+        .sheet { display: flex; justify-content: center; gap: 14mm; flex-wrap: wrap; }
+        .card-wrap { display: flex; flex-direction: column; align-items: center; }
+        .side-lbl { font-size: 10px; font-weight: 800; color: #64748b; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
+
+        /* Standard CR80 Vertical ID Card: 54mm x 85.6mm */
+        .id-card {
+          width: 54mm;
+          height: 85.6mm;
+          background: #ffffff;
+          border: 0.35mm dashed #94a3b8;
+          border-radius: 3mm;
+          overflow: hidden;
+          position: relative;
+          display: flex;
+          flex-direction: column;
+          box-shadow: 0 4px 14px rgba(0,0,0,0.12);
+        }
+
+        /* FRONT DESIGN */
+        .f-top {
+          background: linear-gradient(135deg, #3b0764 0%, #723a91 100%);
+          color: #fde047;
+          padding: 3.2mm 2.5mm 4.5mm;
+          text-align: center;
+          border-bottom: 1mm solid #d4af37;
+          position: relative;
+        }
+        .f-logo { width: 9.5mm; height: 9.5mm; object-fit: contain; background: #fff; border-radius: 50%; padding: 0.8mm; border: 0.5mm solid #d4af37; margin-bottom: 1mm; }
+        .f-comp { font-size: 7.4px; font-weight: 900; letter-spacing: 0.3px; line-height: 1.2; color: #ffffff; }
+        .f-sub { font-size: 6.5px; font-weight: 800; color: #fde047; margin-top: 0.5mm; }
+
+        .f-photo-box { display: flex; justify-content: center; margin-top: -2.8mm; z-index: 2; }
+        .photo, .photo-empty {
+          width: 22mm; height: 26mm;
+          border-radius: 2mm;
+          border: 0.8mm solid #d4af37;
+          object-fit: cover;
+          background: #f1f5f9;
+          box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+        }
+        .photo-empty { display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 800; color: #94a3b8; }
+
+        .f-info { text-align: center; padding: 2.2mm 2.5mm 1mm; flex: 1; display: flex; flex-direction: column; align-items: center; }
+        .f-name { font-size: 10.5px; font-weight: 900; color: #3b0764; text-transform: uppercase; line-height: 1.2; margin-bottom: 0.8mm; }
+        .f-desig { font-size: 7.8px; font-weight: 800; color: #92400e; background: #fef3c7; border: 0.3mm solid #f59e0b; padding: 0.6mm 2.5mm; border-radius: 3mm; margin-bottom: 1.8mm; }
+        .f-code { font-size: 8.5px; font-weight: 900; color: #ffffff; background: #723a91; padding: 0.7mm 3.5mm; border-radius: 1.5mm; letter-spacing: 0.5px; margin-bottom: 1.5mm; }
+        .f-branch { font-size: 7.5px; font-weight: 700; color: #334155; }
+
+        .f-foot {
+          background: #faf5ff;
+          border-top: 0.4mm solid #d8b4fe;
+          padding: 1.5mm 3mm;
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-end;
+          font-size: 6.2px;
+          font-weight: 800;
+          color: #581c87;
+        }
+        .sig-line { border-top: 0.3mm solid #581c87; padding-top: 0.5mm; width: 20mm; text-align: center; }
+
+        /* BACK DESIGN */
+        .b-top {
+          background: #723a91;
+          color: #fde047;
+          text-align: center;
+          padding: 2.2mm;
+          font-size: 7.5px;
+          font-weight: 900;
+          letter-spacing: 0.4px;
+          border-bottom: 0.8mm solid #d4af37;
+        }
+        .b-body { padding: 3mm 3.2mm; flex: 1; font-size: 7.3px; color: #1e293b; line-height: 1.45; }
+        .b-row { display: flex; margin-bottom: 1.4mm; border-bottom: 0.2mm dashed #e2e8f0; padding-bottom: 0.8mm; }
+        .b-lbl { width: 17mm; font-weight: 800; color: #581c87; flex-shrink: 0; }
+        .b-val { font-weight: 700; color: #0f172a; word-break: break-word; }
+
+        .b-note {
+          background: #fffbeb;
+          border: 0.3mm solid #fcd34d;
+          border-radius: 1.5mm;
+          padding: 1.8mm;
+          font-size: 6.4px;
+          color: #78350f;
+          text-align: center;
+          line-height: 1.35;
+          margin-top: 2mm;
+        }
+        .b-foot {
+          background: #3b0764;
+          color: #ffffff;
+          text-align: center;
+          padding: 2.2mm 2mm;
+          font-size: 6.5px;
+          line-height: 1.35;
+          border-top: 0.7mm solid #d4af37;
+        }
+        .b-foot b { color: #fde047; }
+
+        @media print {
+          body { background: #fff; padding: 0; }
+          .tip, .side-lbl { display: none; }
+          .id-card { box-shadow: none; }
+        }
+      </style></head><body>
+        <div class="tip">📏 Standard CR80 ID Card (54 mm × 85.6 mm) — பிரிண்ட் செய்யும்போது Scale: 100% (Default) வைக்கவும்.</div>
+
+        <div class="sheet">
+          <!-- FRONT SIDE -->
+          <div class="card-wrap">
+            <div class="side-lbl">Front Side (முன்பக்கம்)</div>
+            <div class="id-card">
+              <div class="f-top">
+                <img src="${logoUrl}" class="f-logo" alt="Logo" />
+                <div class="f-comp">MUTHUSISE GOLD PRODUCT PVT. LTD.</div>
+                <div class="f-sub">(Indian Gold Finance)</div>
+              </div>
+              <div class="f-photo-box">${photoHtml}</div>
+              <div class="f-info">
+                <div class="f-name">${s.full_name || '-'}</div>
+                <div class="f-desig">${desig}</div>
+                <div class="f-code">ID: ${empCode}</div>
+                <div class="f-branch">Branch: ${branchName}</div>
+              </div>
+              <div class="f-foot">
+                <span>CIN: U47912TN2024PTC171143</span>
+                <span class="sig-line">Authorized Signatory</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- BACK SIDE -->
+          <div class="card-wrap">
+            <div class="side-lbl">Back Side (பின்பக்கம்)</div>
+            <div class="id-card">
+              <div class="b-top">EMPLOYEE IDENTITY CARD</div>
+              <div class="b-body">
+                <div class="b-row"><div class="b-lbl">Emp Code:</div><div class="b-val">${empCode}</div></div>
+                <div class="b-row"><div class="b-lbl">DOB:</div><div class="b-val">${dob}</div></div>
+                <div class="b-row"><div class="b-lbl">Joined:</div><div class="b-val">${doj}</div></div>
+                <div class="b-row"><div class="b-lbl">Mobile:</div><div class="b-val">${mob}</div></div>
+                <div class="b-row"><div class="b-lbl">Emergency:</div><div class="b-val">${emerg}</div></div>
+                <div class="b-row" style="border-bottom:none;"><div class="b-lbl">Address:</div><div class="b-val">${addr}</div></div>
+                <div class="b-note">
+                  இந்த அடையாள அட்டை நிறுவனத்தின் சொத்தாகும். கண்டெடுப்பவர்கள் கீழ்க்கண்ட தலைமையக முகவரியில் ஒப்படைக்கவும்.<br/>
+                  <b>If found, please return to the Head Office.</b>
+                </div>
+              </div>
+              <div class="b-foot">
+                <b>HEAD OFFICE</b><br/>
+                435, K P Road, Nagercoil – 629001<br/>
+                Ph: +91 7810004040 | admin@muthusisegold.com
+              </div>
+            </div>
+          </div>
+        </div>
+        <script>window.onload=function(){window.print();};<\/script>
+      </body></html>
+    `);
+    win.document.close();
+  };
+
+  function injectIdCardBtns() {
+    document.querySelectorAll('#hrStaffTbody tr').forEach(tr => {
+      if (tr.dataset.idCardBtnDone) return;
+      const hrBtn = Array.from(tr.querySelectorAll('button')).find(b => (b.getAttribute('onclick') || '').includes('openHrStaffEdit('));
+      if (!hrBtn) return;
+      const m = (hrBtn.getAttribute('onclick') || '').match(/openHrStaffEdit\((\d+)\)/);
+      if (!m) return;
+      tr.dataset.idCardBtnDone = '1';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.innerText = '🪪 ID Card';
+      btn.style.cssText = 'background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:7px;padding:3px 7px;font-size:11px;font-weight:800;cursor:pointer;margin-left:4px;';
+      btn.onclick = () => window.printStaffIdCard(Number(m[1]));
+      hrBtn.parentElement.appendChild(btn);
+    });
+  }
+
+  const obs = new MutationObserver(() => injectIdCardBtns());
+  obs.observe(document.body, { childList: true, subtree: true });
+  setTimeout(injectIdCardBtns, 1200);
+})();
+</script>
 </body>
 </html>

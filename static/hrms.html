@@ -3527,7 +3527,7 @@ window.submitAdminExempt = async function() {
   setTimeout(injectRelievingBtns, 1100);
 })();
 </script>
-  <!-- 🪪 பணியாளர் ID Card பிரிண்ட் (Standard CR80 Size: 54mm x 85.6mm — Front & Back) -->
+<!-- 🪪 பணியாளர் ID Card (CR80: 54mm x 85.6mm — Front & Back PNG Download + Print) -->
 <script>
 (function initStaffIdCardPrint() {
   if (window._hrmsIdCardInit) return;
@@ -3542,7 +3542,7 @@ window.submitAdminExempt = async function() {
     const brObj = (hrmsData.branches || []).find(b => Number(b.id) === Number(s.branch_id));
     const branchName = brObj ? brObj.branch_name : (s.branch_name || 'Head Office');
     const logoUrl = `${window.location.origin}/static/logo.png`;
-    const empCode = s.emp_code || s.username || '-';
+    const empCode = s.emp_code || s.username || 'STAFF';
     const desig = s.designation || s.role_key || 'Staff';
     const mob = s.mobile || '-';
     const emerg = s.emergency_contact || '-';
@@ -3553,19 +3553,32 @@ window.submitAdminExempt = async function() {
       ? `<img src="${s.photo_data}" class="photo" alt="Photo" />`
       : `<div class="photo-empty">PHOTO</div>`;
 
-    const win = window.open('', '_blank', 'width=820,height=650');
+    const win = window.open('', '_blank', 'width=860,height=700');
     win.document.write(`
       <!DOCTYPE html><html lang="ta"><head><meta charset="UTF-8">
       <title>ID Card — ${s.full_name} (${empCode})</title>
+      <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"><\/script>
       <style>
         @page { size: A4; margin: 15mm; }
         * { box-sizing: border-box; }
         body {
           font-family: 'Segoe UI', 'Noto Sans Tamil', Arial, sans-serif;
-          margin: 0; padding: 14px; background: #f8fafc;
+          margin: 0; padding: 16px; background: #f1f5f9;
           -webkit-print-color-adjust: exact; print-color-adjust: exact;
         }
-        .tip { text-align: center; font-size: 12px; color: #475569; margin-bottom: 14px; font-weight: 700; }
+        .toolbar {
+          display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;
+          margin-bottom: 14px; background: #fff; padding: 10px 14px;
+          border-radius: 12px; border: 1.5px solid #cbd5e1; box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+        }
+        .tb-btn {
+          border: none; border-radius: 8px; padding: 8px 14px;
+          font-size: 12.5px; font-weight: 800; cursor: pointer;
+        }
+        .btn-front { background: #723a91; color: #fde047; }
+        .btn-back { background: #059669; color: #ffffff; }
+        .btn-print { background: #1e293b; color: #ffffff; }
+        .tip { text-align: center; font-size: 11.5px; color: #475569; margin-bottom: 14px; font-weight: 700; }
         .sheet { display: flex; justify-content: center; gap: 14mm; flex-wrap: wrap; }
         .card-wrap { display: flex; flex-direction: column; align-items: center; }
         .side-lbl { font-size: 10px; font-weight: 800; color: #64748b; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
@@ -3667,19 +3680,24 @@ window.submitAdminExempt = async function() {
 
         @media print {
           body { background: #fff; padding: 0; }
-          .tip, .side-lbl { display: none; }
+          .toolbar, .tip, .side-lbl { display: none !important; }
           .id-card { box-shadow: none; }
         }
       </style></head><body>
-        <div class="tip">📏 Standard CR80 ID Card (54 mm × 85.6 mm) — பிரிண்ட் செய்யும்போது Scale: 100% (Default) வைக்கவும்.</div>
+        <div class="toolbar">
+          <button class="tb-btn btn-front" onclick="downloadCardPng('cardFront', '${empCode}_Front.png')">⬇️ முன்பக்கம் (Front PNG)</button>
+          <button class="tb-btn btn-back" onclick="downloadCardPng('cardBack', '${empCode}_Back.png')">⬇️ பின்பக்கம் (Back PNG)</button>
+          <button class="tb-btn btn-print" onclick="window.print()">🖨️ பிரிண்ட் எடு (Print)</button>
+        </div>
+        <div class="tip">📏 Standard CR80 ID Card (54 mm × 85.6 mm) — உயர் தர PNG டவுன்லோடு அல்லது நேரடி பிரிண்ட்.</div>
 
         <div class="sheet">
           <!-- FRONT SIDE -->
           <div class="card-wrap">
             <div class="side-lbl">Front Side (முன்பக்கம்)</div>
-            <div class="id-card">
+            <div id="cardFront" class="id-card">
               <div class="f-top">
-                <img src="${logoUrl}" class="f-logo" alt="Logo" />
+                <img src="${logoUrl}" class="f-logo" alt="Logo" crossorigin="anonymous" />
                 <div class="f-comp">MUTHUSISE GOLD PRODUCT PVT. LTD.</div>
                 <div class="f-sub">(Indian Gold Finance)</div>
               </div>
@@ -3700,7 +3718,7 @@ window.submitAdminExempt = async function() {
           <!-- BACK SIDE -->
           <div class="card-wrap">
             <div class="side-lbl">Back Side (பின்பக்கம்)</div>
-            <div class="id-card">
+            <div id="cardBack" class="id-card">
               <div class="b-top">EMPLOYEE IDENTITY CARD</div>
               <div class="b-body">
                 <div class="b-row"><div class="b-lbl">Emp Code:</div><div class="b-val">${empCode}</div></div>
@@ -3722,7 +3740,28 @@ window.submitAdminExempt = async function() {
             </div>
           </div>
         </div>
-        <script>window.onload=function(){window.print();};<\/script>
+
+        <script>
+          async function downloadCardPng(elId, fileName) {
+            if (typeof html2canvas === 'undefined') {
+              return alert('⏳ PNG கருவி ஏற்றப்படுகிறது, 2 வினாடி கழித்து மீண்டும் கிளிக் செய்யவும்.');
+            }
+            const el = document.getElementById(elId);
+            const origBorder = el.style.border;
+            el.style.border = 'none';
+            try {
+              const canvas = await html2canvas(el, { scale: 4, useCORS: true, backgroundColor: '#ffffff' });
+              const link = document.createElement('a');
+              link.download = fileName;
+              link.href = canvas.toDataURL('image/png');
+              link.click();
+            } catch (e) {
+              alert('PNG டவுன்லோடு பிழை: ' + e.message);
+            } finally {
+              el.style.border = origBorder;
+            }
+          }
+        <\/script>
       </body></html>
     `);
     win.document.close();

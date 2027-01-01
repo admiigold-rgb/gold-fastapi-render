@@ -15668,3 +15668,111 @@ def hrms_admin_exempt_late_early(data: dict):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"விலக்கு சேமிப்புப் பிழை: {str(e)}")
+
+# ==============================================================================
+# 👤 HRMS: தானியங்கி Emp Code (SG1129+) & முழு பணியாளர் KYC / Bio-Data API
+# ==============================================================================
+import re as _re
+
+def _generate_next_sg_emp_code() -> str:
+    """டேட்டாபேஸில் உள்ள கடைசி SG எண்ணைக் கண்டறிந்து அடுத்த எண்ணை (எ.கா: SG1129) உருவாக்கும்."""
+    rows = supabase.table("mg_staff_users").select("emp_code").execute().data or []
+    max_num = 1128  # குறைந்தபட்சம் SG1129-லிருந்து தொடங்கும்
+    for r in rows:
+        code = str(r.get("emp_code") or "").strip().upper()
+        m = _re.match(r"^SG(\d+)$", code)
+        if m:
+            num = int(m.group(1))
+            if num > max_num:
+                max_num = num
+    return f"SG{max_num + 1}"
+
+@app.get("/api/hrms/staff/next-emp-code")
+def hrms_get_next_emp_code():
+    try:
+        return {"status": "success", "next_emp_code": _generate_next_sg_emp_code()}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/hrms/staff/create-full")
+def hrms_create_staff_full_kyc(data: dict):
+    """முழு KYC, குடும்பம், கல்வி, அனுபவம், 2 ரெஃபரன்ஸ் & தானியங்கி SG Emp Code உடன் புதிய பணியாளர் உருவாக்கம்."""
+    try:
+        username = str(data.get("username") or "").strip()
+        password = str(data.get("password") or "gold123").strip()
+        full_name = str(data.get("full_name") or "").strip()
+        mobile = str(data.get("mobile") or "").strip()
+
+        if not username or not full_name or not mobile:
+            raise HTTPException(status_code=400, detail="Username, முழு பெயர் மற்றும் மொபைல் எண் கட்டாயம்!")
+
+        ex = supabase.table("mg_staff_users").select("id").eq("username", username).limit(1).execute().data
+        if ex:
+            raise HTTPException(status_code=400, detail=f"❌ '{username}' என்ற Username ஏற்கனவே உள்ளது!")
+
+        next_code = _generate_next_sg_emp_code()
+        basic = float(data.get("basic_salary") or 0)
+
+        row = {
+            "username": username,
+            "password": password,
+            "full_name": full_name,
+            "mobile": mobile,
+            "branch_id": int(data.get("branch_id") or 1),
+            "role_key": str(data.get("role_key") or "BRANCH_STAFF"),
+            "emp_code": next_code,
+            "designation": str(data.get("designation") or "Staff").strip(),
+            "joining_date": data.get("joining_date") or None,
+            "shift_start_time": str(data.get("shift_start_time") or "09:30"),
+            "shift_end_time": str(data.get("shift_end_time") or "18:30"),
+            "basic_salary": basic,
+            "gross_salary": basic,
+            "is_active": True,
+            "aadhaar_no": str(data.get("aadhaar_no") or "").strip(),
+            "pan_no": str(data.get("pan_no") or "").strip().upper(),
+            "dob": data.get("dob") or None,
+            "emergency_contact": str(data.get("emergency_contact") or "").strip(),
+            "address": str(data.get("address") or "").strip(),
+            "photo_data": data.get("photo_data") or None,
+            "education_details": data.get("education_details") or {},
+            "experience_details": data.get("experience_details") or {},
+            "family_details": data.get("family_details") or [],
+            "references_details": data.get("references_details") or []
+        }
+        res = supabase.table("mg_staff_users").insert(row).execute()
+        return {
+            "status": "success",
+            "emp_code": next_code,
+            "message": f"✅ புதிய பணியாளர் '{full_name}' ({next_code}) முழு விவரங்களுடன் உருவாக்கப்பட்டார்!",
+            "data": res.data
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"பணியாளர் உருவாக்கப் பிழை: {str(e)}")
+
+@app.put("/api/hrms/staff/{staff_id}/kyc-bio")
+def hrms_update_staff_kyc_bio(staff_id: int, data: dict):
+    """ஏற்கனவே உள்ள பணியாளரின் ஆதார், படம், குடும்பம், கல்வி, அனுபவம் & 2 ரெஃபரன்ஸ் விவரங்களைப் புதுப்பித்தல்."""
+    try:
+        upd = {
+            "aadhaar_no": str(data.get("aadhaar_no") or "").strip(),
+            "dob": data.get("dob") or None,
+            "education_details": data.get("education_details") or {},
+            "experience_details": data.get("experience_details") or {},
+            "family_details": data.get("family_details") or [],
+            "references_details": data.get("references_details") or []
+        }
+        if data.get("photo_data"):
+            upd["photo_data"] = data.get("photo_data")
+        if data.get("emergency_contact") is not None:
+            upd["emergency_contact"] = str(data.get("emergency_contact") or "").strip()
+        if data.get("address") is not None:
+            upd["address"] = str(data.get("address") or "").strip()
+        if data.get("pan_no") is not None:
+            upd["pan_no"] = str(data.get("pan_no") or "").strip().upper()
+
+        supabase.table("mg_staff_users").update(upd).eq("id", staff_id).execute()
+        return {"status": "success", "message": "✅ பணியாளர் KYC & முழு Bio-Data விவரங்கள் சேமிக்கப்பட்டன!"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"KYC சேமிப்புப் பிழை: {str(e)}")

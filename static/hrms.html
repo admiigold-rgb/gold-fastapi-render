@@ -2619,5 +2619,149 @@ window.submitAdminExempt = async function() {
   }
 };
 </script>
+
+  <!-- 🖨️ பணியாளர் பணி பொறுப்பு உறுதிமொழிப் பத்திரம் (A4 Print) -->
+<script>
+(function initStaffUndertakingPrint() {
+  if (window._hrmsUndertakingInit) return;
+  window._hrmsUndertakingInit = true;
+
+  window.printStaffUndertaking = function(staffId) {
+    const s = (typeof hrmsData !== 'undefined' && hrmsData.staff)
+      ? hrmsData.staff.find(x => Number(x.id) === Number(staffId))
+      : null;
+    if (!s) return alert('பணியாளர் விபரம் கிடைக்கவில்லை!');
+
+    const logoUrl = `${window.location.origin}/static/logo.png`;
+    const todayStr = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10).split('-').reverse().join('-');
+    const empCode = s.emp_code || s.username || '-';
+    const desig = s.designation || s.role_key || 'Staff';
+    const mob = s.mobile || '__________________';
+    const pan = s.pan_no || '__________________';
+    const addr = s.address || '____________________________________________________________';
+
+    const win = window.open('', '_blank', 'width=850,height=1000');
+    win.document.write(`
+      <!DOCTYPE html><html lang="ta"><head><meta charset="UTF-8">
+      <title>பணி பொறுப்பு உறுதிமொழிப் பத்திரம் — ${s.full_name}</title>
+      <style>
+        @page { size: A4; margin: 12mm 14mm; }
+        body { font-family: 'Noto Sans Tamil', 'Segoe UI', Arial, sans-serif; color: #111827; font-size: 11.5px; line-height: 1.48; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .hdr { display: flex; align-items: center; gap: 12px; border-bottom: 2.5px solid #723a91; padding-bottom: 8px; margin-bottom: 10px; }
+        .hdr img { width: 52px; height: 52px; object-fit: contain; }
+        .comp-name { font-size: 16px; font-weight: 900; color: #723a91; }
+        .comp-sub { font-size: 11px; font-weight: 800; color: #92400e; }
+        .comp-addr { font-size: 10.5px; color: #334155; font-weight: 600; }
+        .title-bar { text-align: center; background: #723a91; color: #fde047; font-weight: 900; font-size: 13px; padding: 5px; border-radius: 6px; margin: 8px 0 10px; letter-spacing: 0.3px; }
+        .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 10px; font-size: 11px; }
+        .box { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; background: #faf5ff; }
+        .box b.hd { color: #581c87; display: block; margin-bottom: 3px; border-bottom: 1px dashed #d8b4fe; padding-bottom: 2px; }
+        ol { margin: 6px 0 10px 18px; padding: 0; }
+        ol li { margin-bottom: 4.5px; text-align: justify; }
+        table.sig { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 11px; }
+        table.sig td { width: 50%; border: 1px solid #94a3b8; padding: 8px 10px; vertical-align: top; }
+        .office-box { margin-top: 10px; border: 1.5px dashed #723a91; border-radius: 8px; padding: 8px 10px; background: #fffbeb; font-size: 10.5px; }
+      </style></head><body>
+        <div class="hdr">
+          <img src="${logoUrl}" alt="Logo" />
+          <div>
+            <div class="comp-name">முத்துசைஸ் கோல்டு புராடக்ட் பிரைவேட் லிமிடெட்</div>
+            <div class="comp-sub">(இந்தியன் கோல்டு பைனான்ஸ்)</div>
+            <div class="comp-addr">தலைமையகம்: 435, 2-வது தளம், கே.பி. ரோடு (KP Road), செட்டிகுளம் சந்திப்பு, நாகர்கோவில் – 629002.</div>
+          </div>
+        </div>
+
+        <div class="title-bar">பணி பொறுப்பு உறுதிமொழிப் பத்திரம் (EMPLOYEE UNDERTAKING)</div>
+
+        <div class="grid2">
+          <div class="box">
+            <b class="hd">அனுப்புநர் (பணியாளர் விவரம்):</b>
+            <div><b>பெயர்:</b> ${s.full_name || '-'}</div>
+            <div><b>பதவி / எண்:</b> ${desig} (${empCode})</div>
+            <div><b>மொபைல்:</b> ${mob} | <b>PAN:</b> ${pan}</div>
+            <div><b>முகவரி:</b> ${addr}</div>
+          </div>
+          <div class="box">
+            <b class="hd">பெறுநர் (தலைமையகம்):</b>
+            <div><b>முத்துசைஸ் கோல்டு புராடக்ட் பிரைவேட் லிமிடெட்.,</b></div>
+            <div>(இந்தியன் கோல்டு பைனான்ஸ்)</div>
+            <div>435, 2-வது தளம், கே.பி. ரோடு (KP Road),</div>
+            <div>செட்டிகுளம் சந்திப்பு, நாகர்கோவில் – 629002.</div>
+          </div>
+        </div>
+
+        <div><b>ஐயா,</b> எனக்கு இந்த வேலை வாய்ப்பினை அளித்தமைக்கு மனமார்ந்த நன்றி. நிறுவனத்தில் பணியாற்றும் காலத்திலும், அதன் பின்பும் கீழ்க்காணும் விதிமுறைகளுக்கு முழுமையாகக் கட்டுப்பட்டு நடப்பேன் என மனப்பூர்வமாக உறுதியளிக்கிறேன்:</div>
+
+        <ol>
+          <li><b>நம்பகத்தன்மை & ஒழுக்கம்:</b> இந்தப் பணியில் முழு உண்மையுடனும், நம்பகத்தன்மையுடனும் பணியாற்றுவேன். பணியிடத்தில் சாதி, மத, இன, அரசியல் வேறுபாடின்றி சுய கட்டுப்பாட்டுடனும், ஒழுக்கத்துடனும், அனைவருடனும் மரியாதையுடனும் நடந்து கொள்வேன்.</li>
+          <li><b>நிறுவன விதிமுறைகள்:</b> நிறுவனம் வகுத்துள்ள அனைத்து விதிமுறைகளையும், நடைமுறைகளையும் தவறாமல் கடைப்பிடித்துப் பணியாற்றுவேன்.</li>
+          <li><b>நகை & பணப் பொறுப்பு:</b> நிறுவனத்தின் முக்கியப் பரிவர்த்தனைகளான நகை மற்றும் பணம் ஆகியவற்றைக் கையாளும்போது கண்ணும் கருத்துமாகச் செயலாற்றுவேன். எனக்கு அளிக்கப்பட்ட பணியைத் திறம்படச் செய்யாது, எனது கவனக்குறைவால் அல்லது அஜாக்கிரதையால் ஏற்படும் நகை, பண இழப்புகளுக்கு நானே முழுப் பொறுப்பேற்பேன் என்பதையும் நன்கு அறிவேன்.</li>
+          <li><b>உண்மைத் தன்மை ஆய்வு & CCTV கண்காணிப்பு:</b> நிறுவனத்தில் நகை, பணம், வாடிக்கையாளர் விவரம், தொடர்பு எண் மற்றும் சான்றிதழ்கள் ஆகியவற்றை நிறுவனம் வகுத்துள்ள விதிமுறைகளின்படி சரிபார்த்து உண்மைத் தன்மையை ஆய்வு செய்வேன். நகை மதிப்பீடு, எடை சரிபார்ப்பு, பாக்கெட் சீல் வைத்தல் மற்றும் பணப் பரிவர்த்தனை ஆகிய அனைத்தையும் CCTV கேமரா பார்வைக்குள்ளேயே மேற்கொள்வேன்.</li>
+          <li><b>நிறுவனச் சொத்துக்கள் பாதுகாப்பு:</b> நிறுவனத்தின் அனைத்துச் சொத்துக்களையும் எனது சொத்தாகப் பேணிப் பாதுகாத்துப் பராமரிப்பேன். எனது அஜாக்கிரதையால் அல்லது தவறால் ஏற்படும் இழப்புகளுக்கு நானே பொறுப்பேற்பேன்.</li>
+          <li><b>மென்பொருள், Login & OTP பாதுகாப்பு:</b> நிறுவன மென்பொருளை மிகுந்த கவனமுடன் கையாளுவேன்; அதில் மேற்கொள்ளும் பதிவுகளில் என்னால் ஏற்படும் பிழைகளுக்கும், அதனால் ஏற்படும் இழப்புகளுக்கும் நானே பொறுப்பு. எனக்கு வழங்கப்படும் மென்பொருள் Username, Password மற்றும் Telegram OTP ஆகியவற்றை மற்ற பணியாளர்களுடனோ வெளிநபர்களுடனோ பகிர்ந்து கொள்ளமாட்டேன். எனது Login வழியாகப் பதிவாகும் அனைத்துப் பரிவர்த்தனைகளுக்கும் நானே முழுப் பொறுப்பேற்பேன்.</li>
+          <li><b>தனிப்பட்ட வியாபாரம் & கமிஷன் தடை:</b> வாடிக்கையாளர்களிடம் தனிப்பட்ட முறையில் பணம் அல்லது நகைப் பரிவர்த்தனை செய்வதோ, கமிஷன் பெறுவதோ, நிறுவனத்திற்குப் போட்டியாகத் தனிப்பட்ட தொழில் செய்வதோ கூடாது என்பதை அறிவேன். எனது சொந்த நகையையோ அல்லது குடும்பத்தினர் நகையையோ தலைமையகத்தின் (HQ) முன் அனுமதியின்றி நானே மதிப்பீடு செய்து கடன் பதிவு செய்யமாட்டேன்.</li>
+          <li><b>ரகசியக் காப்பு (NDA):</b> பணி புரியும் காலத்திலும், பணியிலிருந்து விலகிய பின்பும் நிறுவனத்தின் முக்கியப் பரிவர்த்தனைகள், நகை மற்றும் பண விவரங்கள், வாடிக்கையாளர் தரவுகள் மற்றும் நிறுவனம் தொடர்புடைய பிற ரகசிய விவரங்களை எவருடனும் பகிர்ந்து கொள்ளமாட்டேன்.</li>
+          <li><b>சட்ட & அரசு ஏஜென்சி ஒத்துழைப்பு:</b> நான் பணியாற்றும் காலத்தில் நிறுவனத்தின் வியாபார நடவடிக்கைகளில் ஏதேனும் பிரச்சினை எழுந்து, அதனால் காவல்நிலையம், நீதிமன்றம் அல்லது பிற அரசு ஏஜென்சிகளிடம் ஆஜராக வேண்டிய நிலை ஏற்பட்டால், நிறுவனத்தின் சார்பில் நிறுவன அனுமதியுடன் ஆஜராகித் தேவையான உண்மை விவரங்களை அளித்து முழு ஒத்துழைப்பு வழங்குவேன்.</li>
+          <li><b>பணி நிபந்தனைகள்:</b> சம்பளம், விடுப்பு, விடுமுறை, பணி இடம், பணி இடமாற்றம் மற்றும் பணி நேரம் ஆகியவற்றில் நிறுவனத்தின் முடிவுகளுக்குக் கட்டுப்பட்டுச் செயல்படுவேன்.</li>
+          <li><b>பணி விலகல் & பொருட்கள் ஒப்படைப்பு:</b> இந்தப் பணியிலிருந்து விலக விரும்பினால் <b>30 நாட்கள் முன்பாக</b> எழுத்துப்பூர்வமாகத் தெரிவிப்பேன்; தவறினால் எனது ஒரு மாதச் சம்பளத்தை நிறுவனத்திற்குச் சமர்ப்பிப்பேன். மேலும், எனது பொறுப்பில் உள்ள வியாபாரச் செயல்பாடுகள் அனைத்தையும் முழுமையாகத் தணிக்கை (Audit) செய்து முடித்து, கிளை/லாக்கர் சாவிகள், அடையாள அட்டை, நிறுவன சிம் கார்டு மற்றும் பிற பொருட்களை ஒப்படைத்த பின்பே நிறுவன ஒப்புதலுடன் விலகுவேன்.</li>
+          <li><b>நடவடிக்கைக்குக் கட்டுப்படுதல்:</b> மேலே குறிப்பிட்டுள்ள எந்தவொரு உறுதிமொழியையும் மீறினால், நிறுவனம் எடுக்கும் நிர்வாக முடிவுக்கும் சட்ட நடைமுறைகளுக்கும் முழுமையாகக் கட்டுப்படுவேன் என இதன் மூலம் உறுதியளிக்கிறேன்.</li>
+        </ol>
+
+        <div style="display:flex;justify-content:space-between;font-weight:700;margin-top:6px;">
+          <span>இடம்: நாகர்கோவில் / ___________________</span>
+          <span>நாள்: ${todayStr}</span>
+        </div>
+
+        <table class="sig">
+          <tr>
+            <td>
+              <b>பணியாளர் கையொப்பம் (Employee Signature)</b><br/><br/><br/>
+              பெயர்: <b>${s.full_name || ''}</b><br/>
+              மொபைல்: ${mob}
+            </td>
+            <td>
+              <b>சாட்சி கையொப்பம் (பெற்றோர் / துணைவர் / மேலாளர்)</b><br/><br/><br/>
+              பெயர்: ___________________________<br/>
+              உறவு / பதவி & மொபைல்: ___________________
+            </td>
+          </tr>
+        </table>
+
+        <div class="office-box">
+          <b>அலுவலகப் பயன்பாட்டிற்கு (For Office Use Only):</b> இந்த உறுதிமொழிப் பத்திரத்தின் அசல் நிறுவனக் கோப்பிலும், இதன் நகல் பணியாளரிடமும் வழங்கப்பட்டு மென்பொருளில் (HRMS) பதிவேற்றப்பட்டது.<br/><br/>
+          <div style="display:flex;justify-content:space-between;font-weight:800;">
+            <span>பெற்றுக்கொண்டவர் கையொப்பம் & நிறுவன முத்திரை: ________________________</span>
+            <span>தேதி: ${todayStr}</span>
+          </div>
+        </div>
+        <script>window.onload=function(){window.print();};<\/script>
+      </body></html>
+    `);
+    win.document.close();
+  };
+
+  function injectUndertakingBtns() {
+    document.querySelectorAll('#hrStaffTbody tr').forEach(tr => {
+      if (tr.dataset.undertakingBtnDone) return;
+      const hrBtn = Array.from(tr.querySelectorAll('button')).find(b => (b.getAttribute('onclick') || '').includes('openHrStaffEdit('));
+      if (!hrBtn) return;
+      const m = (hrBtn.getAttribute('onclick') || '').match(/openHrStaffEdit\((\d+)\)/);
+      if (!m) return;
+      tr.dataset.undertakingBtnDone = '1';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.innerText = '🖨️ உறுதிமொழி';
+      btn.style.cssText = 'background:#f3e8ff;color:#581c87;border:1px solid #a855f7;border-radius:7px;padding:3px 7px;font-size:11px;font-weight:800;cursor:pointer;margin-left:4px;';
+      btn.onclick = () => window.printStaffUndertaking(Number(m[1]));
+      hrBtn.parentElement.appendChild(btn);
+    });
+  }
+
+  const obs = new MutationObserver(() => injectUndertakingBtns());
+  obs.observe(document.body, { childList: true, subtree: true });
+  setTimeout(injectUndertakingBtns, 900);
+})();
+</script>
 </body>
 </html>

@@ -15696,7 +15696,7 @@ def hrms_get_next_emp_code():
 
 @app.post("/api/hrms/staff/create-full")
 def hrms_create_staff_full_kyc(data: dict):
-    """முழு KYC, குடும்பம், கல்வி, அனுபவம், 2 ரெஃபரன்ஸ் & தானியங்கி SG Emp Code உடன் புதிய பணியாளர் உருவாக்கம்."""
+    """முழு HR + KYC + குடும்பம் + கல்வி + பல அனுபவம் + 2 ரெஃபரன்ஸ் (முகவரியுடன்) + தானியங்கி SG Emp Code."""
     try:
         username = str(data.get("username") or "").strip()
         password = str(data.get("password") or "gold123").strip()
@@ -15712,6 +15712,9 @@ def hrms_create_staff_full_kyc(data: dict):
 
         next_code = _generate_next_sg_emp_code()
         basic = float(data.get("basic_salary") or 0)
+        hra = float(data.get("hra_allowance") or 0)
+        other = float(data.get("other_allowance") or 0)
+        gross = basic + hra + other
 
         row = {
             "username": username,
@@ -15725,8 +15728,17 @@ def hrms_create_staff_full_kyc(data: dict):
             "joining_date": data.get("joining_date") or None,
             "shift_start_time": str(data.get("shift_start_time") or "09:30"),
             "shift_end_time": str(data.get("shift_end_time") or "18:30"),
+            "grace_minutes": int(data.get("grace_minutes") if data.get("grace_minutes") is not None else 5),
+            "week_off_type": str(data.get("week_off_type") or "EVERY_SUNDAY"),
+            "alt_week_off_day": str(data.get("alt_week_off_day") or "TUESDAY"),
             "basic_salary": basic,
-            "gross_salary": basic,
+            "hra_allowance": hra,
+            "other_allowance": other,
+            "gross_salary": gross,
+            "bank_name": str(data.get("bank_name") or "").strip(),
+            "bank_account_no": str(data.get("bank_account_no") or "").strip(),
+            "bank_ifsc": str(data.get("bank_ifsc") or "").strip().upper(),
+            "probation_months": int(data.get("probation_months") if data.get("probation_months") is not None else 3),
             "is_active": True,
             "aadhaar_no": str(data.get("aadhaar_no") or "").strip(),
             "pan_no": str(data.get("pan_no") or "").strip().upper(),
@@ -15735,7 +15747,7 @@ def hrms_create_staff_full_kyc(data: dict):
             "address": str(data.get("address") or "").strip(),
             "photo_data": data.get("photo_data") or None,
             "education_details": data.get("education_details") or {},
-            "experience_details": data.get("experience_details") or {},
+            "experience_details": data.get("experience_details") or [],
             "family_details": data.get("family_details") or [],
             "references_details": data.get("references_details") or []
         }
